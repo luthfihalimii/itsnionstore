@@ -1,0 +1,285 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Admin {
+  id       String    @id @default(uuid())
+  email    String    @unique
+  password String
+  secret   String
+  role     String    @default("ADMIN")
+  lastStep BigInt    @default(0)
+  sessions Session[]
+}
+
+model Session {
+  hash     String   @id
+  admin    Admin    @relation(fields: [adminId], references: [id])
+  adminId  String
+  verified Boolean  @default(false)
+  expires  DateTime
+
+  @@index([expires])
+}
+
+model Audit {
+  id      Int      @id @default(autoincrement())
+  actor   String
+  action  String
+  target  String
+  changes Json
+  at      DateTime @default(now())
+}
+
+model Product {
+  id       String   @id @default(uuid())
+  name     String
+  slug     String   @unique
+  category String
+  icon     String
+  aliases  String[]
+  sort     Int
+  guide    String
+  mapping  String
+  example  String
+  zone     String
+  version  Int      @default(1)
+  skus     Sku[]
+}
+
+model Sku {
+  spec      Json?
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String
+  brand     String
+  category  String
+  cost      BigInt
+  buyer     Boolean
+  seller    Boolean
+  stock     Int?
+  start     String
+  end       String
+  synced    DateTime
+  present   Boolean  @default(true)
+  product   Product? @relation(fields: [productId], references: [id])
+  productId String?
+  label     String   @default("")
+  sort      Int      @default(0)
+  mode      String   @default("RP")
+  markup    BigInt   @default(0)
+  active    Boolean  @default(false)
+  version   Int      @default(1)
+}
+
+model Account {
+  source    String?
+  id        Int       @id @default(1)
+  balance   BigInt?
+  observed  DateTime?
+  verified  Boolean   @default(false)
+  debit     BigInt    @default(0)
+  catalogAt DateTime?
+}
+
+model Reservation {
+  order      Order?
+  orderId    String    @id
+  skuId      String
+  amount     BigInt
+  releasedAt DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+model Job {
+  manual   Boolean   @default(false)
+  attempts Int       @default(0)
+  kind     String    @id
+  run      String    @unique @default(uuid())
+  state    String    @default("QUEUED")
+  due      DateTime  @default(now())
+  lease    String?
+  until    DateTime?
+  result   Json?
+
+  @@index([state, due])
+}
+
+model Guest {
+  id        String    @id @default(uuid())
+  hash      String    @unique
+  expires   DateTime
+  revokedAt DateTime?
+  orders    Order[]
+  recovered Order[]   @relation("Recovered")
+}
+
+model Order {
+  accessId          String?
+  access            Guest?      @relation("Recovered", fields: [accessId], references: [id], onDelete: Restrict)
+  recoveryHash      String?     @unique
+  recoveryExpires   DateTime?
+  lastCheck         DateTime?
+  payment           Payment?
+  delivery          Delivery?
+  cases             Review[]
+  expiredAt         DateTime?
+  refundStartedAt   DateTime?
+  id                String      @id
+  invoice           String      @unique
+  reservation       Reservation @relation(fields: [id], references: [orderId])
+  guestId           String
+  guest             Guest       @relation(fields: [guestId], references: [id])
+  attempt           String
+  fingerprint       String
+  product           String
+  slug              String
+  category          String
+  supplierCode      String
+  mapping           String
+  mappingVersion    Int
+  destination       String
+  destinationHash   String
+  destinationMasked String
+  total             BigInt
+  cost              BigInt
+  fee               BigInt
+  markup            BigInt
+  mode              String
+  priceVersion      Int
+  maxCost           BigInt
+  createdAt         DateTime
+  expiresAt         DateTime
+  updatedAt         DateTime
+  paymentStartedAt  DateTime?
+  paymentStatus     String      @default("PENDING")
+  fulfillmentStatus String      @default("WAITING_PAYMENT")
+  version           Int         @default(1)
+
+  @@unique([guestId, attempt])
+  @@index([guestId, createdAt])
+  @@index([destinationHash, paymentStatus])
+  @@index([paymentStatus, expiresAt])
+}
+
+model Payment {
+  orderId   String    @id
+  order     Order     @relation(fields: [orderId], references: [id])
+  requestId String    @unique
+  url       String?
+  receipts  Receipt[]
+}
+
+model PaymentAttempt {
+  guestId String
+  attempt String
+  orderId String
+
+  @@id([guestId, attempt])
+}
+
+model Receipt {
+  refund      Refund?
+  reviews     Review[]
+  settlements Settlement[]
+  id          String       @id @default(uuid())
+  orderId     String?
+  payment     Payment?     @relation(fields: [orderId], references: [orderId])
+  reference   String       @unique
+  amount      BigInt
+  currency    String
+  channel     String
+  paidAt      DateTime
+  primary     Boolean
+  eventId     String
+
+  @@index([orderId])
+}
+
+model Delivery {
+  orderId      String    @id
+  order        Order     @relation(fields: [orderId], references: [id])
+  ref          String    @unique
+  started      DateTime
+  lastSent     DateTime
+  checks       Int       @default(0)
+  finished     DateTime?
+  actualCost   BigInt?
+  serial       String?
+  debitPending Boolean   @default(false)
+}
+
+model Review {
+  version   Int       @default(1)
+  assignee  String?
+  editor    String?
+  note      String?
+  summary   String?
+  proof     String?
+  receipt   Receipt?  @relation(fields: [receiptId], references: [id])
+  id        String    @id @default(uuid())
+  identity  String    @unique
+  orderId   String?
+  order     Order?    @relation(fields: [orderId], references: [id])
+  reason    String
+  receiptId String?
+  eventId   String?
+  blocks    Boolean
+  opened    DateTime
+  resolved  DateTime?
+
+  @@index([orderId, resolved])
+}
+
+model Settlement {
+  id        Int      @id @default(autoincrement())
+  receiptId String
+  receipt   Receipt  @relation(fields: [receiptId], references: [id])
+  fee       BigInt
+  settledAt DateTime
+  proof     String
+  actor     String
+  at        DateTime @default(now())
+
+  @@index([receiptId, id])
+}
+
+model Refund {
+  id        String          @id @default(uuid())
+  receiptId String          @unique
+  receipt   Receipt         @relation(fields: [receiptId], references: [id])
+  status    String
+  reason    String
+  channel   String
+  requested DateTime
+  started   DateTime?
+  confirmed DateTime?
+  returned  DateTime?
+  proof     String?
+  attempts  RefundAttempt[]
+}
+
+model RefundAttempt {
+  key         String @id
+  fingerprint String
+  refundId    String
+  refund      Refund @relation(fields: [refundId], references: [id])
+  status      String
+}
+
+model ProviderEvent {
+  duplicates Int       @default(0)
+  orderId    String?
+  id         String    @id
+  provider   String
+  body       String
+  received   DateTime
+  processed  DateTime?
+
+  @@index([orderId])
+}

@@ -1,0 +1,116 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const {
+  randomUUID,
+  randomBytes,
+  createHash,
+  createHmac,
+} = require('node:crypto')
+const { seal, key } = require('../dist/modules/auth/security')
+const doku = require('../dist/modules/payments/doku')
+const digi = require('../dist/modules/fulfillment/digiflazz')
+Object.assign(process.env, {
+  SUPPLIER: 'digiflazz',
+  WEB_ORIGIN: 'https://shop.example.test',
+  DOKU_SECRET: randomUUID(),
+  DOKU_CLIENT_ID: randomUUID(),
+  DIGIFLAZZ_USERNAME: randomUUID(),
+  DIGIFLAZZ_KEY: randomUUID(),
+  DESTINATION_KEY: randomBytes(32).toString('hex'),
+})
+const order = {
+  invoice: 'INV-DEMO',
+  total: 24500n,
+  maxCost: 22500n,
+  supplierCode: 'GAME85',
+  destination: seal(
+    JSON.stringify({ target: '001234567123' }),
+    key('DESTINATION_KEY'),
+  ),
+}
+test('F14 F16 P04 sandbox DOKU, tanda tangan, waktu WIB dan domain', async (t) => {
+  const url = 'https://sandbox.doku.com/checkout-link-v2/test'
+  const id = randomUUID()
+  let corrupt = false
+  const sign = (path, stamp, data, response) => {
+    const parts = [
+      'Client-Id:' + process.env.DOKU_CLIENT_ID,
+      'Request-Id:' + id,
+      (response ? 'Response' : 'Request') + '-Timestamp:' + stamp,
+      'Request-Target:' + path,
+    ]
+    if (data)
+      parts.push('Digest:' + createHash('sha256').update(data).digest('base64'))
+    return (
+      'HMACSHA256=' +
+      createHmac('sha256', process.env.DOKU_SECRET)
+        .update(parts.join('\n'))
+        .digest('base64')
+    )
+  }
+  t.mock.method(global, 'fetch', async (target, { headers, body, method }) => {
+    const path =
+      method === 'POST' ? '/checkout/v1/payment' : '/orders/v1/status/INV-DEMO'
+    assert.equal(target, 'https://api-sandbox.doku.com' + path)
+    assert.equal(
+      headers.Signature,
+      sign(path, headers['Request-Timestamp'], body, false),
+    )
+    if (body) assert.equal(JSON.parse(body).order.amount, 24500)
+    const raw = JSON.stringify({
+      response: {
+        order: {
+          invoice_number: order.invoice,
+          amount: '24500',
+          currency: 'IDR',
+        },
+        payment: { url, expired_date: '20261226210000' },
+      },
+    })
+    const date = new Date().toISOString()
+    return new Response(raw, {
+      headers: {
+        'client-id': process.env.DOKU_CLIENT_ID,
+        'request-id': id,
+        'response-timestamp': date,
+        signature: corrupt
+          ? 'bad'
+          : sign(path, date, body ? raw : undefined, true),
+      },
+    })
+  })
+  const create = () =>
+    doku.createSession(
+      { ...order, expiresAt: new Date(Date.now() + 900000) },
+      id,
+    )
+  assert.equal(
+    (await create()).expiresAt.toISOString(),
+    '2026-12-26T14:00:00.000Z',
+  )
+  await doku.check(order, id)
+  corrupt = true
+  await assert.rejects(create(), /terverifikasi/)
+  assert.throws(() =>
+    doku.safeUrl(
+      'https://sandbox.doku.com.invalid/checkout-link-v2/test',
+      order.invoice,
+    ),
+  )
+})
+test('F17 F18 P05 DigiFlazz selalu testing, parameter tetap dan max_price terkunci', async (t) => {
+  const ref = randomUUID()
+  const calls = []
+  t.mock.method(global, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://api.digiflazz.com/v1/transaction')
+    calls.push(JSON.parse(options.body))
+    return Response.json({ data: { status: 'Pending' } })
+  })
+  await digi.send(order, ref)
+  await digi.send(order, ref)
+  assert.deepEqual(calls[0], calls[1])
+  assert.equal(calls[0].max_price, 22500)
+  assert.equal(calls[0].testing, true)
+  assert.equal(calls[0].customer_no, '001234567123')
+  assert.equal(calls[0].ref_id, ref)
+})

@@ -1,0 +1,23 @@
+{
+  "type": "module",
+  "name": "@topup/web",
+  "private": true,
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "build:worker": "NITRO_PRESET=cloudflare_module nuxt build",
+    "typecheck": "nuxt typecheck"
+  },
+  "dependencies": {
+    "@nuxt/ui": "^4",
+    "@topup/shared": "workspace:*",
+    "nuxt": "^4",
+    "tailwindcss": "^4",
+    "vue": "^3",
+    "vue-router": "5.7.7"
+  },
+  "devDependencies": {
+    "vue-tsc": "^3",
+    "typescript": "5.9.3"
+  }
+}

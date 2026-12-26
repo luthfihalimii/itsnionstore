@@ -1,0 +1,269 @@
+import { BadRequestException, Controller, Get, Query } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
+import { db, type Tx } from '../../db'
+import { balance } from '../catalog/rules'
+import { fixture } from '../catalog/provider'
+import { minute } from '../../jobs/state'
+
+export type Filters = Record<string, string>
+export const today = (d = new Date()) =>
+  new Date(+d + 7 * 60 * minute).toISOString().slice(0, 10)
+export function range(q: Filters, defaultDay?: string) {
+  if (Object.values(q).some((v) => typeof v !== 'string' || v.length > 128))
+    throw new BadRequestException()
+  function day(s: string) {
+    const d = new Date(s + 'T00:00:00+07:00')
+    if (!Number.isFinite(+d) || today(d) !== s)
+      throw new BadRequestException('Tanggal WIB tidak valid.')
+    return d
+  }
+  const start = q.from || q.to || defaultDay,
+    end = q.to || q.from || defaultDay
+  if (!start || !end) return undefined
+  if (start > end) throw new BadRequestException('Periksa rentang tanggal.')
+  return { gte: day(start), lt: new Date(+day(end) + 86400000) }
+}
+export const pending = {
+  paymentStatus: 'PAID',
+  fulfillmentStatus: { in: ['QUEUED', 'PROCESSING', 'WAITING_PAYMENT'] },
+}
+export const aged = (at: Date) => ({
+  resolved: null,
+  opened: { lt: new Date(+at - 15 * minute) },
+})
+export const openRefund = { confirmed: null }
+export const metrics = [
+  'receipts',
+  'sales',
+  'cost',
+  'fees',
+  'estimated',
+  'refunds',
+  'contribution',
+  'cases',
+] as const
+type Metric = (typeof metrics)[number]
+type Entry = {
+  metric: Metric
+  invoice: string | null
+  sku: string | null
+  at: Date
+  value: bigint | null
+  estimated: boolean
+  reference: string
+}
+async function report(tx: Tx, q: Filters, at: Date) {
+  const period = range(q, today(at))!
+  const category = q.category || undefined
+  const entries: Entry[] = []
+  const order = { invoice: true, supplierCode: true, fee: true } as const
+  const receipts = await tx.receipt.findMany({
+    where: {
+      currency: 'IDR',
+      payment: category ? { order: { category } } : undefined,
+      OR: [
+        { paidAt: period },
+        { refund: { confirmed: period } },
+        { settlements: { some: { settledAt: period } } },
+      ],
+    },
+    select: {
+      reference: true,
+      amount: true,
+      primary: true,
+      paidAt: true,
+      payment: { select: { order: { select: order } } },
+      refund: { select: { confirmed: true } },
+      settlements: {
+        orderBy: { id: 'desc' },
+        take: 1,
+        select: { fee: true, settledAt: true },
+      },
+    },
+  })
+  const within = (d: Date) => d >= period.gte && d < period.lt
+  for (const r of receipts) {
+    const o = r.payment?.order,
+      s = r.settlements[0]
+    const base = {
+      invoice: o?.invoice ?? null,
+      sku: o?.supplierCode ?? null,
+      reference: '…' + r.reference.slice(-8),
+      estimated: false,
+    }
+    if (within(r.paidAt)) {
+      entries.push({
+        ...base,
+        metric: 'receipts',
+        at: r.paidAt,
+        value: r.amount,
+      })
+      if (!s && o)
+        entries.push({
+          ...base,
+          metric: 'estimated',
+          at: r.paidAt,
+          value: o.fee,
+          estimated: true,
+        })
+    }
+    if (s && within(s.settledAt))
+      entries.push({ ...base, metric: 'fees', at: s.settledAt, value: s.fee })
+    if (r.refund?.confirmed && within(r.refund.confirmed))
+      entries.push({
+        ...base,
+        metric: 'refunds',
+        at: r.refund.confirmed,
+        value: r.amount,
+      })
+  }
+  const delivered = await tx.order.findMany({
+    where: {
+      category,
+      fulfillmentStatus: 'SUCCESS',
+      delivery: { finished: period },
+    },
+    select: {
+      ...order,
+      total: true,
+      delivery: { select: { actualCost: true, finished: true } },
+      payment: {
+        select: {
+          receipts: {
+            where: { currency: 'IDR' },
+            select: {
+              primary: true,
+              settlements: {
+                orderBy: { id: 'desc' },
+                take: 1,
+                select: { fee: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  for (const o of delivered) {
+    const base = {
+      invoice: o.invoice,
+      sku: o.supplierCode,
+      at: o.delivery!.finished!,
+      reference: '',
+      estimated: false,
+    }
+    const cost = o.delivery!.actualCost
+    const funds = o.payment?.receipts || []
+    const fee = funds.reduce(
+      (sum, r) => sum + (r.settlements[0]?.fee ?? (r.primary ? o.fee : 0n)),
+      0n,
+    )
+    entries.push(
+      { ...base, metric: 'sales', value: o.total },
+      { ...base, metric: 'cost', value: cost },
+      {
+        ...base,
+        metric: 'contribution',
+        estimated: funds.some((r) => !r.settlements.length),
+        value:
+          cost === null || !funds.some((r) => r.primary)
+            ? null
+            : o.total - cost - fee,
+      },
+    )
+  }
+  const cases = await tx.review.findMany({
+    where: {
+      opened: period,
+      resolved: null,
+      order: category ? { category } : undefined,
+    },
+    select: { id: true, opened: true, order: { select: order } },
+  })
+  for (const c of cases)
+    entries.push({
+      metric: 'cases',
+      invoice: c.order?.invoice ?? null,
+      sku: c.order?.supplierCode ?? null,
+      at: c.opened,
+      value: 1n,
+      reference: c.id,
+      estimated: false,
+    })
+  const totals = Object.fromEntries(
+    metrics.map((m) => {
+      const rows = entries.filter((e) => e.metric === m)
+      return [
+        m,
+        rows.some((e) => e.value === null)
+          ? null
+          : rows.reduce((v, e) => v + e.value!, 0n),
+      ]
+    }),
+  )
+  return {
+    at,
+    totals,
+    estimated: entries.some((e) => e.metric === 'contribution' && e.estimated),
+    entries,
+  }
+}
+@Controller('admin')
+export class Reports {
+  @Get('overview') overview() {
+    return db.$transaction(
+      async (tx) => {
+        const at = new Date()
+        const { totals, estimated } = await report(tx, {}, at)
+        return {
+          at,
+          day: today(at),
+          balance: { ...(await balance(tx)), fixture: fixture() },
+          pending: await tx.order.count({ where: pending }),
+          aged: await tx.review.count({ where: aged(at) }),
+          refunds: await tx.refund.count({ where: openRefund }),
+          contribution: totals.contribution,
+          estimated,
+          queue: await tx.review.findMany({
+            where: { resolved: null },
+            orderBy: [{ opened: 'asc' }, { id: 'asc' }],
+            take: 5,
+            select: {
+              id: true,
+              opened: true,
+              reason: true,
+              assignee: true,
+              order: {
+                select: {
+                  invoice: true,
+                  product: true,
+                  total: true,
+                  paymentStatus: true,
+                  fulfillmentStatus: true,
+                },
+              },
+            },
+          }),
+        }
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    )
+  }
+  @Get('reports') async summary(@Query() q: Filters) {
+    const { at, totals, estimated } = await db.$transaction(
+      (tx) => report(tx, q, new Date()),
+      { isolationLevel: 'RepeatableRead' },
+    )
+    return { at, totals, estimated }
+  }
+  @Get('reports/entries') async entries(@Query() q: Filters) {
+    if (!metrics.some((m) => m === q.metric)) throw new BadRequestException()
+    const { entries } = await db.$transaction(
+      (tx) => report(tx, q, new Date()),
+      { isolationLevel: 'RepeatableRead' },
+    )
+    return entries
+      .filter((e) => e.metric === q.metric)
+      .sort((a, b) => +b.at - +a.at)
+  }
+}

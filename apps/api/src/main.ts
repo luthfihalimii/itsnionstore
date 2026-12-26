@@ -1,0 +1,168 @@
+import 'reflect-metadata'
+import { Operations } from './modules/operations/operations'
+import { Actions } from './modules/operations/actions'
+import { Reports } from './modules/operations/reports'
+import { Reconciliation } from './modules/operations/reconciliation'
+import { Worker } from './jobs/worker'
+import { Payments } from './modules/payments/payments'
+import { Webhooks } from './modules/payments/webhooks'
+import { configure } from './modules/payments/doku'
+import { Expiry } from './modules/orders/expire'
+import { Shop } from './modules/catalog/shop'
+import { Orders, checkOrderSettings } from './modules/orders/orders'
+import { Module, HttpException, ValidationPipe } from '@nestjs/common'
+import { APP_GUARD, NestFactory } from '@nestjs/core'
+import { ScheduleModule } from '@nestjs/schedule'
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
+import { Prisma } from '@prisma/client'
+import {
+  BadRequestException,
+  UnprocessableEntityException,
+} from '@nestjs/common'
+import type { Request, Response, NextFunction } from 'express'
+import { randomUUID } from 'node:crypto'
+import { Auth, Guard } from './modules/auth/auth'
+import { key } from './modules/auth/security'
+import { CatalogController } from './modules/catalog/catalog'
+import { fixture } from './modules/catalog/provider'
+import { Scheduler } from './modules/catalog/sync'
+import { db, amount, setting } from './db'
+
+@Module({
+  controllers: [
+    Auth,
+    CatalogController,
+    Shop,
+    Orders,
+    Payments,
+    Webhooks,
+    Operations,
+    Actions,
+    Reports,
+  ],
+  providers: [{ provide: APP_GUARD, useClass: Guard }],
+})
+class AdminModule {}
+@Module({
+  imports: [AdminModule, ScheduleModule.forRoot()],
+  providers: [Scheduler, Expiry, Worker, Reconciliation],
+})
+class App {}
+export async function createApp(jobs = true) {
+  key()
+  checkOrderSettings()
+  configure()
+  const source = fixture()
+    ? 'fixture'
+    : 'digiflazz:' + setting('DIGIFLAZZ_USERNAME')
+  if (source !== 'fixture') setting('DIGIFLAZZ_KEY')
+  for (const k of [
+    'CHANNEL_FEE',
+    'MIN_MARGIN',
+    'BALANCE_BUFFER',
+    'BALANCE_WARNING',
+  ])
+    amount(k)
+  for (const k of ['SESSION_MINUTES', 'CHALLENGE_MINUTES'])
+    if (!amount(k) || amount(k) > 525600n) throw Error(k)
+  const bound = await db.account.updateMany({
+    where: { id: 1, OR: [{ source: null }, { source }] },
+    data: { source },
+  })
+  if (!bound.count)
+    throw Error(
+      'Gunakan database terpisah untuk setiap akun supplier dan simulasi.',
+    )
+  const app = await NestFactory.create(jobs ? App : AdminModule, {
+    rawBody: true,
+    logger: ['error', 'warn'],
+  })
+  app.setGlobalPrefix('api/v1')
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .set('json replacer', (_: string, v: unknown) =>
+      typeof v === 'bigint' ? String(v) : v,
+    )
+  app.enableCors({ origin: setting('WEB_ORIGIN'), credentials: true })
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.set('Cache-Control', 'private, no-store')
+    next()
+  })
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      exceptionFactory: (errors) =>
+        errors.some((e) => e.property === 'destination')
+          ? new UnprocessableEntityException({
+              code: 'INVALID_DESTINATION',
+              message: 'Periksa ID pemain dan zona.',
+            })
+          : new BadRequestException('Periksa isian formulir.'),
+      transform: true,
+    }),
+  )
+  app.useGlobalFilters({
+    catch(error: unknown, host) {
+      const res = host.switchToHttp().getResponse<Response>()
+      const traceId = randomUUID()
+      let status = 500,
+        message = 'Terjadi gangguan. Coba lagi.'
+      if (error instanceof HttpException) {
+        status = error.getStatus()
+        message = error.message
+      } else if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        ['P2025', 'P2002'].includes(error.code)
+      ) {
+        status = error.code === 'P2025' ? 404 : 409
+        message =
+          status === 404 ? 'Data tidak ditemukan.' : 'Data sudah terdaftar.'
+      }
+      const detail = error instanceof HttpException ? error.getResponse() : null
+      if (detail && typeof detail === 'object' && 'code' in detail) {
+        res.status(status).json({ ...detail, traceId })
+        return
+      }
+      if (status === 401) message = 'Sesi, sandi, atau kode tidak valid.'
+      if (status === 400 && message === 'Bad Request Exception')
+        message = 'Periksa isian formulir.'
+      if (status === 500)
+        console.error(traceId, error instanceof Error ? error.name : 'Error')
+      res.status(status).json({
+        traceId,
+        message,
+        code:
+          message === 'VERSION_CONFLICT'
+            ? message
+            : (
+                {
+                  400: 'INVALID_INPUT',
+                  401: 'UNAUTHORIZED',
+                  403: 'FORBIDDEN',
+                  404: 'NOT_FOUND',
+                  409: 'CONFLICT',
+                  429: 'RATE_LIMIT',
+                } as Record<number, string>
+              )[status] || 'INTERNAL',
+      })
+    },
+  })
+  if (process.env.NODE_ENV !== 'production') {
+    const spec = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder()
+        .setTitle('Toko • Tahap A–E')
+        .setVersion('1')
+        .addCookieAuth('__Host-admin', undefined, '__Host-admin')
+        .addCookieAuth('__Host-guest', undefined, '__Host-guest')
+        .build(),
+    )
+    SwaggerModule.setup('docs', app, spec)
+  }
+  return app
+}
+if (require.main === module)
+  createApp().then((app) => app.listen(Number(process.env.PORT || 3001)))
+

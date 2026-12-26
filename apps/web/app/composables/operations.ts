@@ -1,0 +1,71 @@
+export const labels: Record<string, string> = {
+  PENDING: 'Belum dibayar',
+  PAID: 'Dibayar',
+  EXPIRED: 'Kedaluwarsa',
+  WAITING_PAYMENT: 'Menunggu pembayaran',
+  QUEUED: 'Antre',
+  PROCESSING: 'Diproses',
+  SUCCESS: 'Terkirim',
+  FAILED: 'Gagal',
+  CANCELLED: 'Dibatalkan',
+  REQUESTED: 'Diajukan',
+  IN_PROGRESS: 'Dalam proses',
+  REFUNDED: 'Dana kembali',
+  MANUAL: 'Laporan admin',
+  EXTRA_PAYMENT: 'Pembayaran tambahan',
+  PAYMENT_MISMATCH: 'Dana tidak cocok',
+  LATE_PAYMENT: 'Dana terlambat',
+  FEE_DIFFERENCE: 'Selisih biaya',
+  DELIVERY_PENDING: 'Hasil belum pasti',
+  CHECK_BLOCKED: 'Hubungi supplier',
+  SUPPLIER_COST: 'Periksa modal',
+  MISSING_RESULT: 'Bukti pengiriman belum ada',
+  WAITING_NOTIFICATION: 'Menunggu notifikasi',
+  UNKNOWN_REFERENCE: 'Referensi tidak dikenal',
+  CONFLICTING_RESULT: 'Hasil bertentangan',
+  PAYMENT_REVIEW: 'Periksa pembayaran',
+  MISSING_REFERENCE: 'Referensi hilang',
+  QUEUE_DELAY: 'Antrean tertunda',
+}
+export function useList<T>(path: () => string) {
+  const { api } = useAdmin()
+  const data = ref<T>(),
+    error = ref(''),
+    busy = ref(false)
+  let latest = 0
+  async function load() {
+    const id = ++latest
+    busy.value = true
+    try {
+      const result = await api<T>(path())
+      if (id === latest) {
+        data.value = result
+        error.value = ''
+      }
+    } catch (e) {
+      if (id === latest) error.value = (e as Error).message
+    } finally {
+      if (id === latest) busy.value = false
+    }
+  }
+  onMounted(load)
+  watch(path, load)
+  return { data, error, load, busy }
+}
+export function queryString(filters: Record<string, unknown>) {
+  const params = new URLSearchParams()
+  for (const [k, v] of Object.entries(filters))
+    if (typeof v === 'string' && v) params.set(k, v)
+  return '?' + params.toString()
+}
+export function wibDay() {
+  return new Date(Date.now() + 25200000).toISOString().slice(0, 10)
+}
+export interface HistoryRow {
+  id: number
+  action: string
+  actor: string
+  at: string
+  target: string
+  changes: Record<string, unknown>
+}

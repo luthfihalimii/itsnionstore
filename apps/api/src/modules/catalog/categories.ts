@@ -1,0 +1,136 @@
+import { BadRequestException } from '@nestjs/common'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import {
+  Equals,
+  Matches,
+  ValidateIf,
+  IsIn,
+  IsInt,
+  Min,
+  Max,
+  Length,
+} from 'class-validator'
+import type { Sku } from '@prisma/client'
+import type { Specification } from '@topup/shared'
+
+export function category(source: string) {
+  switch (source.trim().toLowerCase()) {
+    case 'games':
+    case 'game':
+      return 'Game'
+    case 'pulsa':
+      return 'Pulsa'
+    case 'data':
+    case 'paket data':
+      return 'Paket data'
+    case 'pln':
+    case 'token pln':
+      return 'Token PLN'
+    default:
+      return null
+  }
+}
+export class SpecInput implements Specification {
+  @ApiProperty() @Equals(true) verified!: true
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^08\d{1,4}(,08\d{1,4}){0,49}$/)
+  prefixes?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^(?:[1-9]\d{0,4}(?:[.,]\d{1,2})?|0[.,]\d?[1-9]) (MB|GB)$/)
+  quota?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(3660)
+  days?: number
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Length(3, 200)
+  @Matches(/\p{L}/u)
+  bonus?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Length(3, 200)
+  @Matches(/\p{L}/u)
+  restrictions?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @IsIn(['Nomor meter', 'ID pelanggan'])
+  destination?: 'Nomor meter' | 'ID pelanggan'
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt()
+  @Min(5)
+  @Max(32)
+  digits?: number
+}
+export function checkSpec(s: Sku, spec: SpecInput) {
+  const kind = category(s.category)
+  const allowed =
+    kind === 'Token PLN'
+      ? ['destination', 'digits']
+      : kind === 'Paket data'
+        ? ['prefixes', 'quota', 'days', 'bonus', 'restrictions']
+        : kind === 'Pulsa'
+          ? ['prefixes']
+          : []
+  const given = Object.entries(spec)
+    .filter(([, v]) => v !== undefined)
+    .map(([key]) => key)
+    .filter((k) => k !== 'verified')
+  if (
+    !allowed.length ||
+    given.length !== allowed.length ||
+    given.some((k) => !allowed.includes(k))
+  )
+    throw new BadRequestException('Lengkapi spesifikasi sesuai kategori SKU.')
+  if (
+    [spec.bonus, spec.restrictions].some(
+      (v) =>
+        v &&
+        /^(unknown|tidak tahu|belum jelas|tbd|belum diketahui)$/i.test(
+          v.trim(),
+        ),
+    )
+  )
+    throw new BadRequestException('Periksa bonus dan syarat paket.')
+}
+export function describe(s: Sku) {
+  const kind = category(s.category)
+  const spec = s.spec as Specification | null
+  if (!spec?.verified || kind === 'Game' || !kind) return { label: s.label }
+  if (kind === 'Token PLN')
+    return {
+      label: 'Token Rp' + BigInt(s.label).toLocaleString('id-ID'),
+      destination: spec.destination,
+      digits: spec.digits,
+    }
+  const label =
+    kind === 'Pulsa'
+      ? 'Pulsa Rp' + BigInt(s.label).toLocaleString('id-ID')
+      : spec.quota + ' · ' + spec.days + ' hari · ' + s.label
+  const terms =
+    kind === 'Paket data'
+      ? 'Bonus: ' + spec.bonus + ' · Syarat: ' + spec.restrictions
+      : undefined
+  return {
+    label,
+    terms,
+    operator: s.brand,
+    prefixes: spec.prefixes?.split(','),
+  }
+}
+export function validTarget(s: Sku, value: string) {
+  const kind = category(s.category)
+  const spec = s.spec as Specification | null
+  if (kind === 'Game') return true
+  if (!spec?.verified) return false
+  if (kind === 'Token PLN') return value.length === spec.digits
+  return (
+    /^08\d{8,11}$/.test(value) &&
+    spec.prefixes?.split(',').some((p) => value.startsWith(p))
+  )
+}

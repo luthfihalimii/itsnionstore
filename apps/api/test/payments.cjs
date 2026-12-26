@@ -1,0 +1,340 @@
+const assert = require('node:assert/strict')
+const { randomUUID, createHmac, createHash } = require('node:crypto')
+const { Worker } = require('../dist/jobs/worker')
+const doku = require('../dist/modules/payments/doku')
+const digi = require('../dist/modules/fulfillment/digiflazz')
+const { deliver } = require('../dist/modules/fulfillment/delivery')
+const { reconcile } = require('../dist/modules/payments/receipts')
+module.exports = async function payments(t, db, root, call, input, api) {
+  const worker = new Worker()
+  const make = () => call('orders', 201, input, randomUUID())
+  const pay = (invoice, key = randomUUID(), status = 200) =>
+    call('payments', status, { invoice }, key)
+  async function hook(provider, payload, bad = false) {
+    const path = '/api/v1/webhooks/' + provider
+    const body = JSON.stringify(payload, null, 1)
+    const headers = { 'content-type': 'application/json' }
+    if (provider === 'doku') {
+      const id = randomUUID(),
+        date = new Date().toISOString()
+      const digest = createHash('sha256').update(body).digest('base64')
+      const sign = [
+        'Client-Id:fixture',
+        'Request-Id:' + id,
+        'Request-Timestamp:' + date,
+        'Request-Target:' + path,
+        'Digest:' + digest,
+      ].join('\n')
+      Object.assign(headers, {
+        'client-id': 'fixture',
+        'request-id': id,
+        'request-timestamp': date,
+        signature:
+          'HMACSHA256=' +
+          createHmac('sha256', doku.secret(provider))
+            .update(sign)
+            .digest('base64'),
+      })
+    } else
+      Object.assign(headers, {
+        'x-digiflazz-event': 'update',
+        'user-agent': 'Digiflazz-Hookshot',
+        'x-hub-signature':
+          'sha1=' +
+          createHmac('sha1', doku.secret(provider)).update(body).digest('hex'),
+      })
+    const res = await fetch(new URL(path, root), {
+      method: 'POST',
+      headers,
+      body: bad ? body + ' ' : body,
+    })
+    assert.equal(res.status, bad ? 403 : 200)
+  }
+  const payment = (invoice, value = '24500', status = 'SUCCESS') => ({
+    order: { invoice_number: invoice, currency: 'IDR', amount: value },
+    service: { id: 'QRIS' },
+    channel: { id: 'QRIS_DOKU' },
+    transaction: { date: new Date().toISOString(), status },
+    emoney_payment: { approval_code: randomUUID() },
+  })
+  const read = (invoice) => call('orders/' + invoice)
+  const order = (invoice) => db.order.findUniqueOrThrow({ where: { invoice } })
+  const process = async () => assert.equal(await worker.run(), true)
+  const balance = await db.account.findUniqueOrThrow({ where: { id: 1 } })
+  await db.account.update({ where: { id: 1 }, data: { balance: 1000000 } })
+  const originalCreate = doku.createSession,
+    originalSend = digi.send
+  const env = global.process.env
+  env.OPEN_PER_GUEST = '20'
+  env.OPEN_PER_DESTINATION = '20'
+  let first, attempt
+  await t.test('F14 P04 sesi tunggal, URL privat dan timeout', async () => {
+    first = (await make()).invoice
+    attempt = randomUUID()
+    const [a, b] = await Promise.all([
+      pay(first, attempt, [200, 202]),
+      pay(first, attempt, [200, 202]),
+    ])
+    assert.ok(a.url || b.url)
+    assert.equal((await pay(first)).url, a.url || b.url)
+    assert.equal(await db.payment.count(), 1)
+    assert.equal((await read(first)).url, undefined)
+    assert.throws(() => doku.safeUrl('https://example.org/', first))
+    const second = (await make()).invoice
+    await pay(second, attempt, 409)
+    let calls = 0
+    doku.createSession = async () => {
+      calls++
+      throw Error('timeout')
+    }
+    try {
+      assert.equal(
+        (await pay(second, randomUUID(), 202)).code,
+        'PAYMENT_VERIFYING',
+      )
+      await pay(second, randomUUID(), 202)
+      assert.equal(calls, 1)
+      assert.equal((await read(second)).verifying, true)
+    } finally {
+      doku.createSession = originalCreate
+    }
+  })
+  await t.test(
+    'F15 F16 P04 P05 webhook mentah, gagal sementara, notifikasi ganda',
+    async () => {
+      const success = payment(first)
+      await hook('doku', success, true)
+      assert.equal(await db.providerEvent.count(), 0)
+      await hook('doku', payment(first, '24500', 'FAILED'))
+      await process()
+      assert.equal((await read(first)).paymentStatus, 'PENDING')
+      await Promise.all([hook('doku', success), hook('doku', success)])
+      assert.equal(await db.receipt.count(), 0)
+      await process()
+      assert.equal((await read(first)).fulfillmentStatus, 'QUEUED')
+      assert.equal(await db.receipt.count(), 1)
+    },
+  )
+  await t.test(
+    'F17 F19 F20 P05 P06 satu pengiriman dan dana tambahan',
+    async () => {
+      await Promise.all([worker.run(), worker.run()])
+      const ticket = await read(first)
+      assert.equal(ticket.fulfillmentStatus, 'SUCCESS')
+      assert.ok(ticket.reference)
+      assert.equal(await db.delivery.count(), 1)
+      await pay(first, randomUUID(), 409)
+      await hook('doku', payment(first))
+      await process()
+      const extra = await read(first)
+      assert.deepEqual(extra.additionalPayments, ['24500'])
+      assert.equal(extra.caseStatus, 'NONE')
+      assert.equal(extra.fulfillmentStatus, 'SUCCESS')
+      assert.equal(await db.delivery.count(), 1)
+    },
+  )
+  await t.test(
+    'F15 F16 P07 selisih, dana terlambat, tanpa pasangan',
+    async () => {
+      const { invoice } = await make()
+      await pay(invoice)
+      await hook('doku', payment(invoice, '5000'))
+      await process()
+      assert.equal((await read(invoice)).caseStatus, 'OPEN')
+      assert.ok(!(await read(invoice)).actions.includes('RESUME'))
+      await hook('doku', payment('MISSING'))
+      await process()
+      assert.equal(await db.receipt.count({ where: { orderId: null } }), 1)
+      const late = (await make()).invoice
+      await pay(late)
+      const o = await db.order.update({
+        where: { invoice: late },
+        data: {
+          paymentStartedAt: new Date(Date.now() - 120000),
+          expiresAt: new Date(Date.now() - 30000),
+        },
+      })
+      await reconcile(o.id)
+      assert.equal((await read(late)).paymentStatus, 'EXPIRED')
+      await hook('doku', payment(late))
+      await process()
+      const held = await read(late)
+      assert.equal(held.caseStatus, 'OPEN')
+      assert.equal(held.fulfillmentStatus, 'CANCELLED')
+      assert.ok(!held.actions.includes('NEW_ORDER'))
+    },
+  )
+  async function queued() {
+    const { invoice } = await make()
+    await pay(invoice)
+    await hook('doku', payment(invoice))
+    await process()
+    return order(invoice)
+  }
+  await t.test(
+    'F17 F18 P05 P07 timeout, referensi sama, callback mendahului respons',
+    async () => {
+      const o = await queued()
+      let ref
+      digi.send = async (_, id) => {
+        ref = id
+        throw Error('timeout')
+      }
+      try {
+        await process()
+        assert.equal((await read(o.invoice)).fulfillmentStatus, 'PROCESSING')
+        assert.ok((await deliver(o.id)) > new Date())
+        await db.delivery.update({
+          where: { orderId: o.id },
+          data: { lastSent: new Date(Date.now() - 61000) },
+        })
+        digi.send = async (order, id) => {
+          assert.equal(id, ref)
+          const data = await originalSend(order, id)
+          await hook('digiflazz', { data }, true)
+          await hook('digiflazz', { data })
+          await process()
+          return { ...data, status: 'Pending', rc: '03' }
+        }
+        await deliver(o.id)
+        assert.equal((await read(o.invoice)).fulfillmentStatus, 'SUCCESS')
+      } finally {
+        digi.send = originalSend
+      }
+    },
+  )
+  await t.test('F18 F20 P07 hasil wajib kosong dan batas 24 jam', async () => {
+    const o = await queued()
+    digi.send = async (...args) => ({
+      ...(await originalSend(...args)),
+      sn: '',
+    })
+    try {
+      await process()
+    } finally {
+      digi.send = originalSend
+    }
+    const missing = await read(o.invoice)
+    assert.equal(missing.caseStatus, 'OPEN')
+    assert.equal(missing.fulfillmentStatus, 'SUCCESS')
+    assert.equal(missing.resultAvailable, false)
+    const old = await queued()
+    digi.send = async () => null
+    try {
+      await process()
+    } finally {
+      digi.send = originalSend
+    }
+    await db.delivery.update({
+      where: { orderId: old.id },
+      data: { started: new Date(Date.now() - 86401000) },
+    })
+    await deliver(old.id)
+    assert.equal((await read(old.invoice)).caseStatus, 'OPEN')
+    assert.equal((await read(old.invoice)).fulfillmentStatus, 'PROCESSING')
+  })
+  await t.test(
+    'F16 F17 P04 P05 status sukses menahan tombol hingga webhook, gagal final',
+    async () => {
+      const { invoice } = await make()
+      await pay(invoice)
+      const o = await db.order.update({
+        where: { invoice },
+        data: { paymentStartedAt: new Date(Date.now() - 61000) },
+      })
+      const check = doku.check
+      const success = payment(invoice)
+      doku.check = async () => success
+      try {
+        await reconcile(o.id)
+      } finally {
+        doku.check = check
+      }
+      const held = await read(invoice)
+      assert.equal(held.caseStatus, 'OPEN')
+      assert.equal(held.paymentStatus, 'PENDING')
+      await pay(invoice, randomUUID(), 409)
+      await hook('doku', success)
+      await process()
+      assert.equal((await read(invoice)).fulfillmentStatus, 'QUEUED')
+      digi.send = async (...args) => ({
+        ...(await originalSend(...args)),
+        status: 'Gagal',
+        rc: '02',
+        sn: '',
+      })
+      try {
+        await process()
+      } finally {
+        digi.send = originalSend
+      }
+      assert.equal((await read(invoice)).fulfillmentStatus, 'FAILED')
+      assert.ok(
+        (await db.reservation.findUnique({ where: { orderId: o.id } }))
+          .releasedAt,
+      )
+    },
+  )
+  await t.test(
+    'F18 F23 P07 eskalasi 15 menit dan sukses terlambat',
+    async () => {
+      const o = await queued()
+      digi.send = async () => null
+      try {
+        await process()
+      } finally {
+        digi.send = originalSend
+      }
+      const delivery = await db.delivery.update({
+        where: { orderId: o.id },
+        data: { started: new Date(Date.now() - 901000) },
+      })
+      await deliver(o.id)
+      assert.equal((await read(o.invoice)).caseStatus, 'OPEN')
+      const check = (status) =>
+        api(
+          'orders/' + o.invoice + '/check',
+          { note: 'Cek melalui admin' },
+          status,
+        )
+      await check(429)
+      await db.delivery.update({
+        where: { orderId: o.id },
+        data: { lastSent: new Date(Date.now() - 61000) },
+      })
+      await db.job.update({
+        where: { kind: 'send:' + o.id },
+        data: { state: 'DONE' },
+      })
+      await check(202)
+      let ref
+      digi.send = async (_, id) => {
+        ref = id
+        return null
+      }
+      try {
+        await process()
+      } finally {
+        digi.send = originalSend
+      }
+      assert.equal(ref, delivery.ref)
+      await check(429)
+      await hook('digiflazz', { data: await originalSend(o, delivery.ref) })
+      await process()
+      const end = await read(o.invoice)
+      assert.equal(end.caseStatus, 'NONE')
+      assert.equal(end.fulfillmentStatus, 'SUCCESS')
+    },
+  )
+  await db.reservation.updateMany({
+    where: { releasedAt: null },
+    data: { releasedAt: new Date() },
+  })
+  await db.account.update({
+    where: { id: 1 },
+    data: { balance: balance.balance, debit: balance.debit },
+  })
+  await db.delivery.updateMany({ data: { debitPending: false } })
+  env.OPEN_PER_GUEST = '3'
+  env.OPEN_PER_DESTINATION = '2'
+}

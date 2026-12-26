@@ -1,0 +1,5 @@
+{
+  "name": "@topup/shared",
+  "private": true,
+  "types": "index.ts"
+}

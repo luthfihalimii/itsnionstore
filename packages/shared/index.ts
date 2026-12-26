@@ -1,0 +1,169 @@
+export type Mode = 'RP' | 'PERCENT'
+export type Mapping = 'ID' | 'ID_ZONE' | 'ID_PIPE_ZONE'
+export interface Product {
+  id: string
+  version: number
+  name: string
+  slug: string
+  category: string
+  aliases: string[]
+  icon: string
+  sort: number
+  guide: string
+  mapping: Mapping
+  example: string
+  zone: string
+}
+export interface Price {
+  total: string
+  fee: string
+  minimum: string
+  contribution: string
+  maxCost: string
+  shortfall: string
+}
+export interface Specification {
+  verified: boolean
+  prefixes?: string
+  quota?: string
+  days?: number
+  bonus?: string
+  restrictions?: string
+  destination?: 'Nomor meter' | 'ID pelanggan'
+  digits?: number
+}
+export interface Sku {
+  spec: Specification | null
+  id: string
+  version: number
+  code: string
+  name: string
+  brand: string
+  category: string
+  cost: string
+  buyer: boolean
+  seller: boolean
+  stock: number | null
+  present: boolean
+  synced: string
+  active: boolean
+  available: boolean
+  reasons: string[]
+  label: string
+  sort: number
+  productId: string | null
+  mode: Mode
+  markup: string
+  price: Price
+}
+export interface Balance {
+  fixture?: boolean
+  balance: string | null
+  observed: string | null
+  catalogAt: string | null
+  buffer: string
+  warning: string
+  reserved: string
+  debit: string
+  effective: string | null
+  valid: boolean
+  low: boolean
+  catalogValid: boolean
+  verified: boolean
+}
+export interface Sync {
+  run: string
+  state: 'RUNNING' | 'QUEUED' | 'DONE' | 'FAILED'
+  result: null | {
+    added: number
+    changed: number
+    missing: number
+    problems: number
+  }
+}
+export interface Catalog {
+  skus: Sku[]
+  products: Product[]
+  balance: Balance
+  sync: Sync | null
+  fixture: boolean
+}
+export interface Card {
+  name: string
+  slug: string
+  category: string
+  icon: string
+  minimum: string | null
+}
+export interface Listing {
+  categories: string[]
+  products: Card[]
+  hasMore: boolean
+}
+export interface Choice {
+  operator?: string
+  terms?: string
+  prefixes?: string[]
+  destination?: string
+  digits?: number
+  skuId: string
+  label: string
+  priceVersion: number
+  total: string
+  available: boolean
+}
+export interface Detail extends Card {
+  choices: Choice[]
+  example: string
+  zone: string | null
+  guide: string
+}
+export interface Purchase {
+  skuId: string
+  priceVersion: number
+  expectedTotal: string
+  destination: {
+    playerId?: string
+    zoneId?: string
+    phone?: string
+    meter?: string
+    customerId?: string
+  }
+}
+export interface Ticket {
+  invoice: string
+  product: string
+  slug: string
+  destinationMasked: string
+  total: string
+  createdAt: string
+  expiresAt: string
+  updatedAt: string
+  paymentStatus: 'PENDING' | 'EXPIRED' | 'PAID'
+  fulfillmentStatus:
+    | 'WAITING_PAYMENT'
+    | 'QUEUED'
+    | 'PROCESSING'
+    | 'SUCCESS'
+    | 'FAILED'
+    | 'CANCELLED'
+  caseStatus: 'NONE' | 'OPEN' | 'RESOLVED'
+  additionalPayments: string[]
+  refunds: {
+    primary: boolean
+    reference: string
+    amount: string
+    status: 'REQUESTED' | 'IN_PROGRESS' | 'REFUNDED'
+    requested: string
+    started: string | null
+    confirmed: string | null
+  }[]
+  completedAt: string | null
+  resultAvailable: boolean
+  reference: string | null
+  support: string | null
+  serverTime: string
+  verifying: boolean
+  actions: string[]
+  version: number
+}

@@ -1,0 +1,95 @@
+import { randomUUID } from 'node:crypto'
+import { Injectable } from '@nestjs/common'
+import { Interval } from '@nestjs/schedule'
+import { db } from '../db'
+import { lock } from '../modules/catalog/rules'
+import { receive, reconcile } from '../modules/payments/receipts'
+import { deliver, result } from '../modules/fulfillment/delivery'
+import { minute, reveal, review, locked } from './state'
+
+async function processEvent(id: string) {
+  await db.$transaction(async (tx) => {
+    await lock(tx)
+    const event = await tx.providerEvent.findUniqueOrThrow({ where: { id } })
+    if (event.processed) return
+    const data = JSON.parse(reveal(event.body))
+    if (event.provider === 'doku') await receive(tx, data, id)
+    else await result(tx, data.data, id)
+    await tx.providerEvent.update({
+      where: { id },
+      data: {
+        processed: new Date(),
+        orderId:
+          event.provider === 'doku'
+            ? typeof data.order?.invoice_number === 'string'
+              ? (
+                  await tx.order.findUnique({
+                    where: { invoice: data.order.invoice_number },
+                  })
+                )?.id
+              : null
+            : typeof data.data?.ref_id === 'string'
+              ? (
+                  await tx.delivery.findUnique({
+                    where: { ref: data.data.ref_id },
+                  })
+                )?.orderId
+              : null,
+      },
+    })
+  })
+}
+@Injectable()
+export class Worker {
+  @Interval(2000) async tick() {
+    await Promise.all(Array.from({ length: 4 }, () => this.run()))
+  }
+  async run() {
+    const lease = randomUUID()
+    const job = await db.$transaction(async (tx) => {
+      const [row] = await tx.$queryRaw<
+        { kind: string }[]
+      >`SELECT kind FROM "Job"
+ WHERE (kind LIKE 'event:%' OR (kind LIKE 'send:%' AND ${process.env.DELIVERY_PAUSED !== 'true'}) OR kind LIKE 'pay:%')
+ AND state IN ('QUEUED','RUNNING') AND due<=timezone('UTC',statement_timestamp())
+ AND (until IS NULL OR until<timezone('UTC',statement_timestamp()))
+ ORDER BY due,kind FOR UPDATE SKIP LOCKED LIMIT 1`
+      if (!row) return
+      return tx.job.update({
+        where: row,
+        data: { lease, state: 'RUNNING', until: new Date(Date.now() + 90000) },
+      })
+    })
+    if (!job) return false
+    const [type, id] = job.kind.split(':')
+    let next: Date | void = undefined
+    let attempts = 0
+    try {
+      if (type === 'event') await processEvent(id)
+      if (type === 'send') next = await deliver(id, job.manual)
+      if (type === 'pay') next = await reconcile(id)
+    } catch {
+      attempts = job.attempts + 1
+      if (attempts < 5) next = new Date(Date.now() + minute)
+    }
+    await db.$transaction(async (tx) => {
+      const failed = attempts >= 5
+      const done = await tx.job.updateMany({
+        where: { kind: job.kind, lease, until: { gt: new Date() } },
+        data: {
+          state: failed ? 'FAILED' : next ? 'QUEUED' : 'DONE',
+          manual: false,
+          due: next || job.due,
+          lease: null,
+          until: null,
+          attempts,
+        },
+      })
+      if (done.count && failed) {
+        if (type === 'event') await review(tx, 'EVENT_FAILED', undefined, id)
+        else await review(tx, 'JOB_FAILED', await locked(tx, id))
+      }
+    })
+    return true
+  }
+}

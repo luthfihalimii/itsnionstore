@@ -1,0 +1,217 @@
+<script setup lang="ts">
+import type { Detail } from '@topup/shared'
+definePageMeta({ key: (route) => route.path })
+const slug = String(useRoute().params.slug)
+const { get } = useStore()
+const draft = useDraft()
+const {
+  data: product,
+  error,
+  refresh,
+} = await useAsyncData('product:' + slug, () =>
+  get<Detail>('products/' + encodeURIComponent(slug)),
+)
+const old = draft.value?.product.slug === slug ? draft.value : null
+const player = ref(old?.playerId || ''),
+  zone = ref(old?.zoneId || ''),
+  selected = ref(old?.choice.skuId || '')
+const paused = useState('paused', () => false)
+const operator = ref(old?.choice.operator || '')
+const phone = computed(() =>
+  ['Pulsa', 'Paket data'].includes(product.value?.category || ''),
+)
+const pln = computed(() => product.value?.category === 'Token PLN')
+const operators = computed(() => [
+  ...new Set(product.value?.choices.map((c) => c.operator).filter(Boolean)),
+])
+const options = computed(
+  () =>
+    product.value?.choices.filter(
+      (c) => !phone.value || c.operator === operator.value,
+    ) || [],
+)
+const targetLabel = computed(() =>
+  phone.value
+    ? 'Nomor HP'
+    : pln.value
+      ? choice.value?.destination || 'Nomor meter atau ID pelanggan'
+      : 'ID pemain',
+)
+const validPlayer = computed(() => {
+  if (phone.value)
+    return (
+      /^08\d{8,11}$/.test(player.value) &&
+      (!choice.value ||
+        choice.value.prefixes?.some((p) => player.value.startsWith(p)))
+    )
+  if (pln.value && choice.value)
+    return (
+      /^\d+$/.test(player.value) && player.value.length === choice.value.digits
+    )
+  return /^\d{1,32}$/.test(player.value)
+})
+function changeOperator() {
+  selected.value = ''
+  draft.value = null
+  notice.value = ''
+}
+const zoned = computed(() => product.value?.zone != null)
+const validZone = computed(() => !zoned.value || /^\d{1,16}$/.test(zone.value))
+const choice = computed(() =>
+  options.value.find((c) => c.available && c.skuId === selected.value),
+)
+const notice = ref('')
+function reconcile() {
+  if (selected.value && !choice.value) {
+    selected.value = ''
+    notice.value = 'Pilihan ini sedang tidak tersedia.'
+  }
+  if (!zoned.value) zone.value = ''
+}
+watch(product, reconcile, { immediate: true })
+function review() {
+  if (
+    paused.value ||
+    !product.value ||
+    !choice.value ||
+    !validPlayer.value ||
+    !validZone.value
+  )
+    return
+  draft.value = {
+    product: product.value,
+    choice: choice.value,
+    playerId: player.value,
+    zoneId: zoned.value ? zone.value : '',
+  }
+  navigateTo('/checkout')
+}
+function focus() {
+  if (!document.hidden) refresh()
+}
+onMounted(() => {
+  if (!old) draft.value = null
+  document.addEventListener('visibilitychange', focus)
+})
+onUnmounted(() => document.removeEventListener('visibilitychange', focus))
+</script>
+<template>
+  <NuxtLink to="/">Kembali ke katalog</NuxtLink>
+  <div v-if="error" role="alert">
+    Produk tidak tersedia atau belum bisa dimuat.
+    <UButton variant="link" @click="refresh()">Coba lagi</UButton>
+  </div>
+  <template v-else-if="product">
+    <h1>{{ product.name }}</h1>
+    <form class="purchase" @submit.prevent="review">
+      <section class="stack">
+        <div class="panel stack">
+          <h2>1. Masukkan tujuan</h2>
+          <p>{{ product.guide }}</p>
+          <label v-if="phone"
+            >Operator<select
+              v-model="operator"
+              required
+              @change="changeOperator"
+            >
+              <option value="">Pilih operator</option>
+              <option v-for="name in operators" :key="name" :value="name">
+                {{ name }}
+              </option>
+            </select></label
+          >
+          <div class="pair">
+            <label
+              >{{ targetLabel
+              }}<UInput
+                :aria-label="targetLabel"
+                v-model="player"
+                inputmode="numeric"
+                autocomplete="off"
+                maxlength="32"
+                :placeholder="'Contoh ' + product.example"
+                required
+                aria-describedby="player-help"
+                :aria-invalid="!!player && !validPlayer"
+              />
+              <span id="player-help" class="hold">{{
+                player && !validPlayer
+                  ? phone
+                    ? 'Periksa nomor 08 dan pilihan operator.'
+                    : pln && choice
+                      ? 'Gunakan ' + choice.digits + ' digit.'
+                      : 'Gunakan angka saja.'
+                  : ''
+              }}</span></label
+            >
+            <label v-if="zoned"
+              >Zona<UInput
+                aria-label="Zona"
+                v-model="zone"
+                inputmode="numeric"
+                autocomplete="off"
+                maxlength="16"
+                :placeholder="'Contoh ' + product.zone"
+                required
+                aria-describedby="zone-help"
+                :aria-invalid="!!zone && !validZone"
+              />
+              <span id="zone-help" class="hold">{{
+                zone && !validZone ? 'Gunakan angka saja.' : ''
+              }}</span></label
+            >
+          </div>
+        </div>
+        <fieldset class="panel">
+          <legend class="sr-only">Nominal</legend>
+          <h2>
+            2. Pilih
+            {{ product.category === 'Paket data' ? 'paket' : 'nominal' }}
+          </h2>
+          <p v-if="phone && !operator">Pilih operator untuk melihat pilihan.</p>
+          <p v-if="notice" role="alert">{{ notice }}</p>
+          <p v-if="!product.minimum" role="status">
+            ⊘ Sedang gangguan. Belum ada nominal yang bisa dibeli.
+          </p>
+          <div class="options">
+            <label v-for="c in options" :key="c.skuId" class="nominal">
+              <input
+                v-model="selected"
+                type="radio"
+                name="nominal"
+                :value="c.skuId"
+                :disabled="!c.available"
+                @change="notice = ''"
+              />
+              <strong>{{ c.label }}</strong><span v-if="c.terms">{{
+                c.terms
+              }}</span
+              ><span v-if="c.destination"
+                >{{ c.destination }} · {{ c.digits }} digit</span
+              ><span
+                >{{ phone || pln ? 'Harga jual ' : '' }}{{ rp(c.total) }}</span
+              ><span v-if="!c.available" class="hold">⊘ Gangguan</span></label
+            >
+          </div>
+        </fieldset>
+      </section>
+      <aside class="panel summary">
+        <h2>3. Periksa pesanan</h2>
+        <p>{{ choice?.label || 'Pilih satu nominal terlebih dahulu.' }}</p>
+        <p v-if="!validPlayer || !validZone">
+          Lengkapi {{ zoned ? 'ID pemain dan zona' : targetLabel }} dengan
+          angka.
+        </p>
+        <div class="bar">
+          <strong>Total {{ choice ? rp(choice.total) : '—' }}</strong>
+          <UButton
+            type="submit"
+            block
+            :disabled="paused || !choice || !validPlayer || !validZone"
+            >Periksa pesanan</UButton
+          >
+        </div>
+      </aside>
+    </form>
+  </template>
+</template>

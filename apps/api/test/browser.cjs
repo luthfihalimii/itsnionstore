@@ -1,0 +1,343 @@
+const { chromium } = require('playwright')
+const { spawn, execFileSync } = require('node:child_process')
+const { randomBytes } = require('node:crypto')
+const { generateSync } = require('otplib')
+const assert = require('node:assert/strict')
+module.exports = async function browserTest(t, root) {
+  const email = 'browser@example.test',
+    password = randomBytes(20).toString('hex')
+  const secret = execFileSync(process.execPath, ['dist/admin.js'], {
+    env: { ...process.env, ADMIN_EMAIL: email, ADMIN_PASSWORD: password },
+  })
+    .toString()
+    .trim()
+    .split(' ')
+    .at(-1)
+  const server = spawn(process.execPath, ['../web/.output/server/index.mjs'], {
+    env: {
+      PATH: process.env.PATH,
+      HOST: '127.0.0.1',
+      PORT: '3107',
+      NUXT_PUBLIC_API: root,
+      NUXT_PUBLIC_SUPPORT_URL: 'https://support.example.test/',
+      NUXT_PUBLIC_SUPPORT_HOURS: '08.00–16.00 WIB',
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  t.after(() => server.kill())
+  await new Promise((resolve, reject) => {
+    server.stdout.once('data', resolve)
+    server.once('exit', () => reject(Error('Nuxt gagal dimulai')))
+  })
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(6000)
+  page.on('pageerror', (e) => console.error(e.message))
+  const click = (name) =>
+    page.getByRole('button', { name, exact: true }).first().click()
+  const fill = (label, value) =>
+    page.getByLabel(label, { exact: true }).fill(value)
+  const text = (value) =>
+    page.getByText(value, { exact: true }).first().waitFor()
+  async function widths() {
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        'Overflow ' + width,
+      )
+    }
+  }
+  try {
+    await page.goto(process.env.WEB_ORIGIN + '/admin/produk')
+    await fill('Email', email)
+    await fill('Kata sandi', password)
+    await click('Lanjut')
+    await fill(
+      'Kode 6 digit dari aplikasi autentikator',
+      generateSync({ secret }),
+    )
+    await click('Verifikasi kode')
+    await text('Produk dan nominal')
+    await widths()
+    await page.getByRole('link', { name: 'Susun produk' }).click()
+    await fill('Nama produk', 'Tes Browser')
+    await fill('Slug halaman', 'tes-browser')
+    await fill('Ikon atau inisial', 'TB')
+    await fill('Petunjuk tujuan', 'Buka profil')
+    await fill('Contoh ID pemain', '00123')
+    await page
+      .getByLabel('Tambah SKU')
+      .selectOption({ label: 'GAME85 · Arena Demo 85 Koin' })
+    await page.getByPlaceholder('Label nominal').fill('85 Koin')
+    await widths()
+    await click('Simpan dan atur harga')
+    await text('Harga dan margin')
+    await fill('Markup', '2500')
+    await click('Simulasikan harga')
+    await click('Simpan harga')
+    await text('Harga tersimpan.')
+    await page.getByRole('link', { name: 'Kembali ke produk' }).click()
+    await page.getByRole('switch', { name: 'Aktif di toko GAME85' }).click()
+    await text('✓ Bisa dibeli')
+    await widths()
+    if (process.env.UI_CAPTURE)
+      await page.screenshot({ path: process.env.UI_CAPTURE })
+    await page.getByRole('link', { name: 'Saldo' }).click()
+    await text('Saldo efektif')
+    await widths()
+    const link = async (name) =>
+      page.getByRole('link', { name, exact: true }).first().click()
+    await link('Pesanan')
+    await text('Cari pesanan')
+    await page.locator('select').nth(1).selectOption('FAILED')
+    await click('Cari pesanan')
+    await page.waitForURL(/delivery=FAILED/)
+    await page.getByRole('link', { name: /^INV-/ }).first().click()
+    await text('Kronologi tindakan')
+    await widths()
+    await click('Pulihkan akses')
+    await text('Terbitkan kode')
+    await widths()
+    await fill('Alasan', 'Pembeli terverifikasi')
+    await page.getByRole('checkbox').check()
+    await fill('Kata sandi admin', password)
+    await click('Terbitkan kode')
+    const code = await page.locator('dialog strong').innerText()
+    await click('Tutup')
+    await link('Kembali ke pesanan')
+    await text('Cari pesanan')
+    assert.equal(await page.locator('select').nth(1).inputValue(), 'FAILED')
+    await link('Kasus')
+    await text('Tangani kasus')
+    await click('Tangani kasus')
+    await widths()
+    await link('Laporan')
+    await text('Penerimaan bruto')
+    await widths()
+    await link('Rekonsiliasi')
+    await text('Tanpa invoice')
+    await widths()
+    await click('Keluar')
+    await text('Masuk sebagai admin')
+    await page.goBack()
+    await text('Masuk sebagai admin')
+    assert.equal(await page.getByText('Produk dan nominal').count(), 0)
+    const { db } = require('../dist/db')
+    await page.goto(process.env.WEB_ORIGIN + '/')
+    await page.getByRole('searchbox').fill('TES BROWSER')
+    await text('Mulai Rp24.500')
+    if (process.env.UI_CAPTURE)
+      await page.screenshot({ path: '/tmp/its-home.png' })
+    await widths()
+    await page.getByRole('link', { name: 'Game', exact: true }).click()
+    await page.getByRole('link', { name: /Tes Browser/ }).click()
+    await fill('ID pemain', '001234567')
+    assert.ok(
+      await page.getByRole('button', { name: 'Periksa pesanan' }).isDisabled(),
+    )
+    await page.getByRole('radio').check()
+    if (process.env.UI_CAPTURE) {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.screenshot({ path: '/tmp/its-shop.png' })
+    }
+    await widths()
+    await click('Periksa pesanan')
+    await text('001234567')
+    await page.getByText('Ubah tujuan atau nominal').click()
+    assert.equal(await page.getByLabel('ID pemain').inputValue(), '001234567')
+    await click('Periksa pesanan')
+    await widths()
+    await db.sku.update({
+      where: { code: 'GAME85' },
+      data: { markup: 3000, version: { increment: 1 } },
+    })
+    await click('Buat invoice · Rp24.500')
+    await text('Setujui Rp25.000')
+    await page.setViewportSize({ width: 390, height: 760 })
+    assert.equal(await db.reservation.count({ where: { releasedAt: null } }), 0)
+    await page.route(
+      '**/api/v1/orders',
+      async (route) => {
+        const response = await route.fetch()
+        assert.equal(response.status(), 201)
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await page
+      .getByRole('button', { name: 'Setujui Rp25.000' })
+      .evaluate((button) => {
+        button.click()
+        button.click()
+      })
+    await text(
+      'Pesanan mungkin sudah dibuat. Periksa dulu sebelum mencoba lagi.',
+    )
+    await page.reload()
+    await text('Belum dibayar')
+    await widths()
+    const url = page.url()
+    assert.match(url, /invoice\/INV-/)
+    assert.ok(!(await page.locator('body').innerText()).includes('001234567'))
+    await page.reload()
+    await text('Belum dibayar')
+    await page.getByText('Kembali ke beranda').click()
+    await text('Pesanan terakhir')
+    await page.getByText('Buka invoice').click()
+    await text('Belum dibayar')
+    assert.equal(page.url(), url)
+    const stranger = await browser.newPage()
+    await stranger.goto(url)
+    await stranger
+      .getByText('Invoice tidak dapat dibuka')
+      .waitFor({ timeout: 6000 })
+    assert.equal(await db.reservation.count({ where: { releasedAt: null } }), 1)
+    const second = await page.context().newPage()
+    await second.goto(url)
+    await second.getByText('Belum dibayar', { exact: true }).waitFor()
+    await second.close()
+    await page.bringToFront()
+    await click('Lanjut ke DOKU · Rp25.000')
+    await text('Simulasi pembayaran')
+    await page.getByText('Kembali ke invoice').click()
+    await click('Lanjutkan pembayaran · Rp25.000')
+    await click('Simulasikan bayar Rp25.000')
+    await text('Kami sedang memeriksa pembayaran. Jangan bayar ulang.')
+    const { Worker } = require('../dist/jobs/worker')
+    const worker = new Worker()
+    await worker.run()
+    await click('Perbarui status')
+    await text('Pembayaran diterima. Produk sedang dikirim.')
+    await worker.run()
+    await click('Perbarui status')
+    await text('Top-up berhasil.')
+    await widths()
+    assert.equal(await page.getByText('Salin referensi').count(), 1)
+    assert.equal(await db.order.count({ where: { slug: 'tes-browser' } }), 1)
+    const order = await db.order.findUniqueOrThrow({
+      where: { invoice: url.split('/').at(-1) },
+    })
+    for (const table of ['reservation', 'payment', 'receipt', 'delivery'])
+      assert.equal(await db[table].count({ where: { orderId: order.id } }), 1)
+    await link('Hubungi bantuan')
+    await text('Hubungi bantuan resmi')
+    await text(url.split('/').at(-1) + ' · Pembayaran belum tercatat')
+    assert.equal(
+      await page
+        .getByRole('link', { name: 'Buka kontak resmi' })
+        .getAttribute('href'),
+      'https://support.example.test/',
+    )
+    await widths()
+    await link('Pulihkan akses invoice')
+    await text('Buka invoice saya')
+    await fill('Kode sekali pakai', code)
+    await click('Buka invoice saya')
+    await text('Dana sudah dikembalikan.')
+    assert(!page.url().includes(code))
+    await widths()
+    assert.equal(await db.reservation.count({ where: { releasedAt: null } }), 0)
+    await page.setViewportSize({ width: 320, height: 660 })
+    const product = (slug) =>
+      page.goto(process.env.WEB_ORIGIN + '/produk/' + slug)
+    await product('pulsa')
+    await page.getByLabel('Operator').selectOption('Seluler A')
+    await fill('Nomor HP', '081200000000')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Space')
+    assert(await page.getByRole('radio').isChecked())
+    await page.getByLabel('Operator').selectOption('Seluler B')
+    assert(!(await page.getByRole('radio').isChecked()))
+    assert.equal(
+      await page.getByLabel('Nomor HP', { exact: true }).inputValue(),
+      '081200000000',
+    )
+    await page.getByRole('radio').check()
+    assert(
+      await page.getByRole('button', { name: 'Periksa pesanan' }).isDisabled(),
+    )
+    await fill('Nomor HP', '081300000000')
+    await click('Periksa pesanan')
+    await text('081300000000')
+    await text('Seluler B')
+    await text('Pulsa Rp10.000')
+    await text('Rp12.500')
+    await page.goBack()
+    await text('1. Masukkan tujuan')
+    await product('paket')
+    await page.getByLabel('Operator').selectOption('Seluler A')
+    await text('5 GB · 7 hari · Reguler')
+    await text('5 GB · 30 hari · Reguler')
+    await fill('Nomor HP', '081200000000')
+    await page.getByRole('radio').first().check()
+    await click('Periksa pesanan')
+    await text('081200000000')
+    await text('Bonus: 1 GB malam · Syarat: Hanya area uji')
+    await page.setViewportSize({ width: 640, height: 800 })
+    await page.evaluate(() => (document.body.style.zoom = '200%'))
+    assert(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <= innerWidth &&
+          [...document.querySelectorAll('dd')].every(
+            (n) => n.scrollWidth <= n.clientWidth + 1,
+          ),
+      ),
+    )
+    await page.evaluate(() => (document.body.style.zoom = ''))
+    await widths()
+    process.env.CHECKOUT_PAUSED = 'true'
+    try {
+      await click('Buat invoice · Rp12.500')
+      await text('Pembelian baru sedang dihentikan sementara.')
+      await page.goto(process.env.WEB_ORIGIN + '/')
+      await text('Pembelian baru dihentikan sementara.')
+      await text('Pesanan terakhir')
+    } finally {
+      process.env.CHECKOUT_PAUSED = 'false'
+    }
+    await product('pln')
+    await page.getByRole('radio').check()
+    await fill('Nomor meter', '00123456789')
+    await click('Periksa pesanan')
+    await text('00123456789')
+    await click('Buat invoice · Rp22.500')
+    await click('Lanjut ke DOKU · Rp22.500')
+    await click('Simulasikan bayar Rp22.500')
+    await text('Kami sedang memeriksa pembayaran. Jangan bayar ulang.')
+    for (let i = 0; i < 15; i++) if (!(await worker.run())) break
+    await click('Perbarui status')
+    await text('Lihat token')
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async (text) => {
+        window.copiedCorrectly = text === '01234567890123456789'
+      }
+    })
+    await click('Lihat token')
+    await text('0123 4567 8901 2345 6789')
+    await widths()
+    await click('Salin token')
+    await text('Token disalin.')
+    assert(await page.evaluate(() => window.copiedCorrectly))
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    await text('Lihat token')
+    assert(!(await page.locator('body').innerText()).includes('0123 4567'))
+    await link('Hubungi bantuan')
+    await text('Isi pesan')
+    assert(
+      !(await page.locator('body').innerText()).includes(
+        '01234567890123456789',
+      ),
+    )
+  } catch (e) {
+    console.error('Halaman uji', await page.locator('h1').allTextContents())
+    throw e
+  }
+}

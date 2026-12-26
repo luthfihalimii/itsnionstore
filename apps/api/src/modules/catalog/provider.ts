@@ -1,0 +1,106 @@
+import { createHash } from 'node:crypto'
+import { setting } from '../../db'
+export function fixture() {
+  if (setting('SUPPLIER') === 'digiflazz') return false
+  if (
+    process.env.SUPPLIER !== 'fixture' ||
+    process.env.NODE_ENV === 'production'
+  )
+    throw Error('SUPPLIER')
+  return true
+}
+export async function read(kind: string) {
+  const catalog = kind === 'catalog'
+  if (fixture()) {
+    if (!catalog) return { deposit: 40000 }
+    const games = [85, 170].map((n, i) => ({
+      buyer_sku_code: 'GAME' + n,
+      product_name: 'Arena Demo ' + n + ' Koin',
+      brand: 'Arena Demo',
+      category: 'Games',
+      price: 22000 + i * 11000,
+      buyer_product_status: true,
+      seller_product_status: true,
+      stock: 10,
+      unlimited_stock: false,
+      start_cut_off: '00:00',
+      end_cut_off: '00:00',
+    }))
+    const extras = [
+      ['PULSA-A', 'Pulsa', 'Seluler A', 'Pulsa 10.000'],
+      ['PULSA-B', 'Pulsa', 'Seluler B', 'Pulsa 10.000'],
+      ['DATA-7', 'Data', 'Seluler A', '5 GB 7 hari'],
+      ['DATA-30', 'Data', 'Seluler A', '5 GB 30 hari'],
+      ['PLN-20', 'PLN', 'PLN', 'Token 20.000'],
+    ].map(([buyer_sku_code, category, brand, product_name]) => ({
+      ...games[0],
+      buyer_sku_code,
+      category,
+      brand,
+      product_name,
+      price: category === 'PLN' ? 20000 : 10000,
+    }))
+    return [...games, ...extras]
+  }
+  const username = setting('DIGIFLAZZ_USERNAME')
+  const sign = createHash('md5')
+    .update(
+      username + setting('DIGIFLAZZ_KEY') + (catalog ? 'pricelist' : 'depo'),
+    )
+    .digest('hex')
+  const response = await fetch(
+    'https://api.digiflazz.com/v1/' + (catalog ? 'price-list' : 'cek-saldo'),
+    {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        username,
+        sign,
+        cmd: catalog ? 'prepaid' : 'deposit',
+      }),
+    },
+  )
+  if (!response.ok) throw Error('DigiFlazz')
+  return ((await response.json()) as { data: unknown }).data
+}
+export function integer(value: unknown) {
+  if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value)
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    throw Error('Angka tidak valid')
+  return value
+}
+function field(v: unknown) {
+  if (typeof v !== 'string' || !v.trim() || v.length > 512)
+    throw Error('Format katalog')
+  return v.trim()
+}
+function hour(value: unknown) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(field(value))) throw Error('Jadwal')
+  return field(value)
+}
+export function row(s: Record<string, unknown>) {
+  const buyer = s.buyer_product_status,
+    seller = s.seller_product_status,
+    cost = integer(s.price)
+  if (
+    !cost ||
+    typeof buyer !== 'boolean' ||
+    typeof seller !== 'boolean' ||
+    typeof s.unlimited_stock !== 'boolean'
+  )
+    throw Error('SKU')
+  return {
+    code: field(s.buyer_sku_code),
+    name: field(s.product_name),
+    brand: field(s.brand),
+    category: field(s.category),
+    cost,
+    buyer,
+    seller,
+    stock: s.unlimited_stock ? null : integer(s.stock),
+    start: hour(s.start_cut_off),
+    end: hour(s.end_cut_off),
+  }
+}

@@ -1,0 +1,85 @@
+import { category } from './categories'
+import type { Sku, Account } from '@prisma/client'
+import { ConflictException } from '@nestjs/common'
+import { amount, type Tx } from '../../db'
+export function price(s: Pick<Sku, 'cost' | 'markup' | 'mode'>) {
+  const total =
+    s.cost + (s.mode === 'RP' ? s.markup : (s.cost * s.markup + 9999n) / 10000n)
+  const fee = amount('CHANNEL_FEE'),
+    minimum = amount('MIN_MARGIN'),
+    contribution = total - fee - s.cost
+  return {
+    total,
+    fee,
+    minimum,
+    contribution,
+    maxCost: total - fee - minimum,
+    shortfall: contribution < minimum ? minimum - contribution : 0n,
+  }
+}
+export async function lock(tx: Tx) {
+  await tx.$queryRaw`SELECT id FROM "Account" WHERE id=1 FOR UPDATE`
+}
+export async function balance(tx: Tx) {
+  const account = await tx.account.findUniqueOrThrow({ where: { id: 1 } })
+  const sums = await tx.reservation.aggregate({
+    _sum: { amount: true },
+    where: { releasedAt: null },
+  })
+  return funds(account, sums._sum.amount ?? 0n)
+}
+function funds(a: Account, reserved: bigint) {
+  const buffer = amount('BALANCE_BUFFER'),
+    warning = amount('BALANCE_WARNING')
+  const effective =
+    a.balance === null ? null : a.balance - reserved - a.debit - buffer
+  const fresh = (date: Date | null, minutes: number) =>
+    !!date && Date.now() - date.getTime() <= minutes * 60000
+  const { source: _, ...snapshot } = a
+  return {
+    ...snapshot,
+    reserved,
+    buffer,
+    warning,
+    effective,
+    valid: a.verified && fresh(a.observed, 10) && effective !== null,
+    low: effective !== null && effective <= warning,
+    catalogValid: fresh(a.catalogAt, 30),
+  }
+}
+const clock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Jakarta',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+export function view(
+  s: Sku,
+  b: ReturnType<typeof funds>,
+  time = clock.format(new Date()),
+) {
+  const p = price(s),
+    reasons: string[] = []
+  if (!category(s.category) || (category(s.category) !== 'Game' && !s.spec))
+    reasons.push('Spesifikasi belum diverifikasi')
+  if (!s.active) reasons.push('Nonaktif di toko')
+  if (p.total > amount('MAX_TOTAL')) reasons.push('Melebihi batas transaksi')
+  if (!s.productId || !s.label) reasons.push('Belum dipetakan')
+  if (!s.present || !s.buyer || !s.seller)
+    reasons.push('Supplier tidak tersedia')
+  if (s.stock === 0) reasons.push('Stok habis')
+  if (
+    s.start < s.end
+      ? time >= s.start && time < s.end
+      : s.start > s.end && (time >= s.start || time < s.end)
+  )
+    reasons.push('Jadwal gangguan')
+  if (p.shortfall) reasons.push('Margin kurang')
+  if (!b.catalogValid) reasons.push('Katalog usang')
+  if (!b.valid) reasons.push('Saldo belum terverifikasi atau usang')
+  else if (b.effective! < p.maxCost) reasons.push('Saldo kurang')
+  return { ...s, price: p, reasons, available: !reasons.length }
+}
+export function conflict(): never {
+  throw new ConflictException('VERSION_CONFLICT')
+}

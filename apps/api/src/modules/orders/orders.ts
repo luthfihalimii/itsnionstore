@@ -1,0 +1,516 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  Headers,
+  HttpException,
+  HttpCode,
+  NotFoundException,
+  Param,
+  Post,
+  Req,
+  Res,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common'
+import {
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiHeader,
+  ApiResponse,
+  ApiCookieAuth,
+} from '@nestjs/swagger'
+import { Type } from 'class-transformer'
+import {
+  IsDefined,
+  IsInt,
+  IsObject,
+  IsUUID,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+  ValidateNested,
+  isUUID,
+} from 'class-validator'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import type { Request, Response } from 'express'
+import type { Order, Prisma } from '@prisma/client'
+import { db, audit, amount, setting } from '../../db'
+import { Storefront, cookies, opts, limit, issueCsrf } from '../auth/auth'
+import { hash, seal, key } from '../auth/security'
+import { describe, validTarget, category } from '../catalog/categories'
+import { reveal } from '../../jobs/state'
+import { reserve } from './reserve'
+
+class Destination {
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{1,32}$/)
+  playerId?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{1,32}$/)
+  phone?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{1,32}$/)
+  meter?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{1,32}$/)
+  customerId?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{1,16}$/)
+  zoneId?: string
+}
+class Purchase {
+  @ApiProperty() @IsUUID() skuId!: string
+  @ApiProperty() @IsInt() @Min(1) @Max(2147483647) priceVersion!: number
+  @ApiProperty() @Matches(/^[1-9]\d{0,18}$/) expectedTotal!: string
+  @ApiProperty()
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => Destination)
+  destination!: Destination
+}
+export function checkOrderSettings() {
+  if (key('DESTINATION_KEY').equals(key()))
+    throw Error('Pisahkan kunci tujuan dan MFA')
+  for (const k of [
+    'GUEST_MINUTES',
+    'RESERVATION_MINUTES',
+    'OPEN_PER_GUEST',
+    'OPEN_PER_DESTINATION',
+  ])
+    if (!amount(k) || amount(k) > 525600n) throw Error(k)
+  if (
+    amount('GUEST_MINUTES') <= amount('RESERVATION_MINUTES') ||
+    !amount('MAX_TOTAL')
+  )
+    throw Error('Periksa konfigurasi pesanan')
+  if (!['true', 'false'].includes(process.env.DELIVERY_PAUSED ?? 'false'))
+    throw Error('DELIVERY_PAUSED')
+  if (!['true', 'false'].includes(setting('CHECKOUT_PAUSED')))
+    throw Error('CHECKOUT_PAUSED')
+}
+const guestCookie = '__Host-guest'
+function digest(data: string) {
+  const lookupKey = createHmac('sha256', key('DESTINATION_KEY'))
+    .update('order-lookup')
+    .digest()
+  return createHmac('sha256', lookupKey).update(data).digest('hex')
+}
+export const owner = (req: Request) => ({
+  hash: hash(cookies(req)[guestCookie] || ''),
+  revokedAt: null,
+  expires: { gt: new Date() },
+})
+export function owned(req: Request) {
+  const guest = owner(req)
+  return { OR: [{ accessId: null, guest }, { access: guest }] }
+}
+class Recovery {
+  @ApiProperty() @Matches(/^.{0,128}$/) code!: string
+}
+const relations = {
+  payment: {
+    select: {
+      url: true,
+      receipts: {
+        select: {
+          primary: true,
+          amount: true,
+          currency: true,
+          refund: {
+            select: {
+              id: true,
+              status: true,
+              requested: true,
+              started: true,
+              confirmed: true,
+            },
+          },
+        },
+      },
+    },
+  },
+  delivery: { select: { finished: true, serial: true, ref: true } },
+  cases: { where: { resolved: null }, select: { reason: true, blocks: true } },
+} satisfies Prisma.OrderInclude
+function invoice(
+  o: Order & Partial<Prisma.OrderGetPayload<{ include: typeof relations }>>,
+) {
+  const now = new Date()
+  const blocked = o.cases?.some((c) => c.blocks) || false
+  const pending = o.paymentStatus === 'PENDING'
+  const verifying =
+    pending &&
+    (+now >= +o.expiresAt || (!!o.paymentStartedAt && !o.payment?.url))
+  const delivered = o.fulfillmentStatus === 'SUCCESS'
+  const actions: string[] = []
+  if (delivered && o.category === 'Token PLN' && o.delivery?.serial && !blocked)
+    actions.push('REVEAL_TOKEN')
+  if (!blocked && o.paymentStatus === 'EXPIRED') actions.push('NEW_ORDER')
+  if (
+    pending &&
+    !blocked &&
+    !verifying &&
+    !o.refundStartedAt &&
+    (o.payment?.url || process.env.CHECKOUT_PAUSED === 'false')
+  )
+    actions.push(o.payment?.url ? 'RESUME' : 'PAY')
+  if (
+    blocked ||
+    o.payment?.receipts.some((r) => r.refund && !r.refund.confirmed) ||
+    pending ||
+    ['PROCESSING', 'QUEUED'].includes(o.fulfillmentStatus)
+  )
+    actions.push('REFRESH')
+  const support = process.env.SUPPORT_URL
+  actions.push('CONTACT_SUPPORT')
+  const {
+    invoice,
+    product,
+    slug,
+    destinationMasked,
+    total,
+    createdAt,
+    updatedAt,
+    expiresAt,
+    paymentStatus,
+    fulfillmentStatus,
+    version,
+  } = o
+  return {
+    invoice,
+    product,
+    slug,
+    destinationMasked,
+    total,
+    createdAt,
+    updatedAt,
+    expiresAt,
+    paymentStatus,
+    fulfillmentStatus,
+    version,
+    currency: 'IDR',
+    caseStatus: blocked ? 'OPEN' : 'NONE',
+    additionalPayments:
+      o.paymentStatus !== 'PAID'
+        ? []
+        : o.payment?.receipts
+            .filter((r) => !r.primary && !r.refund && r.currency === 'IDR')
+            .map((r) => String(r.amount)) || [],
+    refunds:
+      o.payment?.receipts.flatMap((r) =>
+        r.refund
+          ? [
+              {
+                status: r.refund.status,
+                requested: r.refund.requested,
+                started: r.refund.started,
+                confirmed: r.refund.confirmed,
+                reference: 'RF-••••' + r.refund.id.slice(-6),
+                amount: r.amount,
+                primary: r.primary,
+              },
+            ]
+          : [],
+      ) || [],
+    verifying,
+    resultAvailable: delivered && !!o.delivery?.serial,
+    completedAt: delivered ? o.delivery?.finished : null,
+    reference:
+      delivered &&
+      o.delivery?.ref &&
+      (o.delivery.serial || ['Pulsa', 'Paket data'].includes(o.category))
+        ? 'REF-' + o.delivery.ref.slice(-12).toUpperCase()
+        : null,
+    support: support?.startsWith('https://') ? support : '/bantuan',
+    actions,
+    serverTime: now,
+  }
+}
+const invalid = () =>
+  new UnprocessableEntityException({
+    code: 'INVALID_DESTINATION',
+    message: 'Periksa format tujuan dan pilihan produk.',
+  })
+@Storefront()
+@Controller()
+export class Orders {
+  @Get('store-status') status() {
+    return { paused: setting('CHECKOUT_PAUSED') !== 'false' }
+  }
+  @Post('orders/:invoice/reveal')
+  @HttpCode(200)
+  @ApiCookieAuth(guestCookie)
+  async token(@Req() req: Request, @Param('invoice') invoice: string) {
+    limit('token:' + req.ip, 30)
+    limit('token-owner:' + owner(req).hash, 8)
+    return db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE invoice=${invoice} FOR UPDATE`
+      const order = await tx.order.findFirst({
+        where: {
+          invoice,
+          ...owned(req),
+          category: 'Token PLN',
+          paymentStatus: 'PAID',
+          fulfillmentStatus: 'SUCCESS',
+          cases: { none: { resolved: null, blocks: true } },
+        },
+        select: {
+          id: true,
+          delivery: { select: { serial: true, finished: true } },
+        },
+      })
+      if (!order?.delivery?.finished || !order.delivery.serial)
+        throw new NotFoundException()
+      const token = reveal(order.delivery.serial)
+      if (!/^\d{20}$/.test(token)) throw new NotFoundException()
+      await audit(tx, 'guest', 'TOKEN_REVEALED', order.id)
+      return { token }
+    })
+  }
+  @Get('guest-sessions/csrf') csrf(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return issueCsrf(req, res)
+  }
+  @Post('guest-sessions') async session(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    limit('guest:' + req.ip, 60)
+    const maxAge = Number(amount('GUEST_MINUTES')) * 60000
+    const expires = new Date(Date.now() + maxAge)
+    const existing = await db.guest.updateMany({
+      where: owner(req),
+      data: { expires },
+    })
+    const raw = existing.count
+      ? cookies(req)[guestCookie]!
+      : randomBytes(32).toString('hex')
+    if (!existing.count)
+      await db.guest.create({ data: { hash: hash(raw), expires } })
+    res.cookie(guestCookie, raw, { ...opts, maxAge })
+    return { expires }
+  }
+  @Post('orders/recover')
+  async recover(@Req() req: Request, @Body() b: Recovery) {
+    limit('recover:' + req.ip, 15)
+    limit('recover-session:' + owner(req).hash, 5)
+    const invalid = () =>
+      new BadRequestException({
+        code: 'RECOVERY_INVALID',
+        message: 'Kode tidak valid atau sudah kedaluwarsa.',
+      })
+    return db.$transaction(async (tx) => {
+      const guest = await tx.guest.findFirst({ where: owner(req) })
+      if (!guest) throw invalid()
+      const recoveryHash = hash(b.code.trim().toLowerCase())
+      const [o] = await tx.$queryRaw<
+        { id: string; invoice: string }[]
+      >`SELECT id,invoice FROM "Order" WHERE "recoveryHash"=${recoveryHash} FOR UPDATE`
+      if (!o) throw invalid()
+      const now = new Date()
+      const updated = await tx.order.updateMany({
+        where: { id: o.id, recoveryHash, recoveryExpires: { gt: now } },
+        data: {
+          accessId: guest.id,
+          recoveryHash: null,
+          recoveryExpires: null,
+          updatedAt: now,
+          version: { increment: 1 },
+        },
+      })
+      if (!updated.count) throw invalid()
+      await audit(tx, 'guest', 'ACCESS_RECOVERED', o.id)
+      return { invoice: o.invoice }
+    })
+  }
+  @Post('orders')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiCookieAuth(guestCookie)
+  @ApiResponse({ status: 201, description: 'Invoice baru' })
+  @ApiResponse({ status: 200, description: 'Upaya yang sama' })
+  @ApiResponse({
+    status: 409,
+    description: 'PRICE_CHANGED, SKU_UNAVAILABLE atau IDEMPOTENCY_CONFLICT',
+  })
+  @ApiResponse({ status: 422, description: 'Tujuan tidak valid' })
+  async create(
+    @Body() b: Purchase,
+    @Headers('idempotency-key') attempt: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (!isUUID(attempt, '4'))
+      throw new BadRequestException('Kunci upaya tidak valid.')
+    limit('orders:' + req.ip, 60)
+    const { playerId, zoneId, phone, meter, customerId } = b.destination
+    const destination = playerId ?? phone ?? meter ?? customerId
+    if (
+      !destination ||
+      [playerId, phone, meter, customerId].filter(Boolean).length !== 1
+    )
+      throw invalid()
+    const fingerprint = digest(
+      JSON.stringify([
+        b.skuId,
+        b.priceVersion,
+        b.expectedTotal,
+        playerId,
+        zoneId,
+        ...(playerId ? [] : [phone, meter, customerId]),
+      ]),
+    )
+    const result = await db.$transaction(async (tx) => {
+      const token = owner(req).hash
+      await tx.$queryRaw`SELECT id FROM "Guest" WHERE hash=${token} FOR UPDATE`
+      const guest = await tx.guest.findFirst({ where: owner(req) })
+      if (!guest)
+        throw new HttpException(
+          {
+            code: 'SESSION_REQUIRED',
+            message: 'Sesi pembelian sudah berakhir.',
+          },
+          401,
+        )
+      const guestId = guest.id
+      const previous = await tx.order.findUnique({
+        include: relations,
+        where: { guestId_attempt: { guestId, attempt } },
+      })
+      if (previous) {
+        if (previous.accessId && previous.accessId !== guestId)
+          throw new NotFoundException()
+        if (previous.fingerprint !== fingerprint)
+          throw new ConflictException({
+            code: 'IDEMPOTENCY_CONFLICT',
+            message: 'Isi pesanan berbeda.',
+          })
+        return { order: previous, status: 200 }
+      }
+      if (setting('CHECKOUT_PAUSED') === 'true')
+        throw new ServiceUnavailableException({
+          code: 'CHECKOUT_PAUSED',
+          message: 'Pembelian baru sedang dihentikan sementara.',
+        })
+      const id = randomUUID()
+      const { sku, product, price } = await reserve(
+        tx,
+        id,
+        b.skuId,
+        b.priceVersion,
+        BigInt(b.expectedTotal),
+      )
+      if ((product.mapping === 'ID') !== (zoneId === undefined)) throw invalid()
+      const item = describe(sku)
+      if (
+        category(sku.category) !== product.category ||
+        !validTarget(sku, destination)
+      )
+        throw invalid()
+      const expected =
+        product.category === 'Game'
+          ? playerId
+          : item.operator
+            ? phone
+            : item.destination === 'Nomor meter'
+              ? meter
+              : customerId
+      if (!expected || (!playerId && zoneId)) throw invalid()
+      const target =
+        destination +
+        (zoneId ? (product.mapping === 'ID_PIPE_ZONE' ? '|' : '') + zoneId : '')
+      const destinationHash = digest(product.id + ':' + target)
+      const open = { paymentStatus: 'PENDING' }
+      const count = await tx.order.count({ where: { ...open, ...owned(req) } })
+      const same = await tx.order.count({ where: { ...open, destinationHash } })
+      if (
+        count >= amount('OPEN_PER_GUEST') ||
+        same >= amount('OPEN_PER_DESTINATION')
+      )
+        throw new HttpException(
+          'Terlalu banyak pesanan terbuka. Periksa pesanan terakhir.',
+          429,
+        )
+      const now = new Date()
+      const order = await tx.order.create({
+        data: {
+          id,
+          invoice: 'INV-' + randomBytes(10).toString('hex').toUpperCase(),
+          guestId,
+          attempt,
+          fingerprint,
+          product: [product.name, item.operator, item.label, item.terms]
+            .filter(Boolean)
+            .join(' · '),
+          slug: product.slug,
+          category: product.category,
+          supplierCode: sku.code,
+          mapping: product.mapping,
+          mappingVersion: product.version,
+          destination: seal(
+            JSON.stringify({ ...b.destination, target }),
+            key('DESTINATION_KEY'),
+          ),
+          destinationHash,
+          destinationMasked:
+            '••••' +
+            (destination.length > 4 ? destination.slice(-4) : '') +
+            (zoneId ? ' (••••)' : ''),
+          total: price.total,
+          cost: sku.cost,
+          fee: price.fee,
+          markup: sku.markup,
+          mode: sku.mode,
+          priceVersion: sku.version,
+          maxCost: price.maxCost,
+          createdAt: now,
+          updatedAt: now,
+          expiresAt: new Date(
+            +now + Number(amount('RESERVATION_MINUTES')) * 60000,
+          ),
+        },
+      })
+      await audit(tx, 'guest', 'ORDER_CREATED', id, {
+        invoice: order.invoice,
+        total: String(order.total),
+      })
+      return { order, status: 201 }
+    })
+    res.status(result.status)
+    return invoice(result.order)
+  }
+  private async read(req: Request, where: Prisma.OrderWhereInput) {
+    limit('invoice:' + req.ip, 180)
+    const o = await db.order.findFirst({
+      include: relations,
+      where: { ...where, ...owned(req) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    })
+    if (!o) throw new NotFoundException()
+    return invoice(o)
+  }
+  @Get('orders/latest')
+  @ApiCookieAuth(guestCookie)
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  latest(@Req() req: Request, @Headers('idempotency-key') attempt?: string) {
+    if (attempt !== undefined && !isUUID(attempt, '4'))
+      throw new BadRequestException()
+    return this.read(req, { attempt })
+  }
+  @Get('orders/:invoice')
+  @ApiCookieAuth(guestCookie)
+  get(@Req() req: Request, @Param('invoice') invoice: string) {
+    return this.read(req, { invoice })
+  }
+}

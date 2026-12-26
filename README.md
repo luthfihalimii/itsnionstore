@@ -1,0 +1,121 @@
+# Toko top-up • Tahap A–E
+
+F01–F06 menyediakan login admin dengan TOTP, sinkronisasi DigiFlazz, pemetaan produk dan nominal game, simulasi harga, pengecekan saldo serta aktivasi SKU. F07–F13 menambahkan katalog, pencarian, checkout tamu, reservasi saldo dan akses invoice dari browser asal. F14–F20 mencakup sesi pembayaran, notifikasi, pengiriman, pemeriksaan transaksi dan bukti hasil. F21–F28 menambahkan penanganan kasus, refund manual, pemulihan akses, bantuan dan laporan. F29–F34 menambahkan pulsa, paket data, token PLN, penghentian transaksi dan latihan pemulihan. Gunakan mode simulasi atau akun sandbox. Jangan menerima uang pelanggan.
+
+## Menjalankan secara lokal
+
+Gunakan Node.js 24, Bun 1.4.3 dan database PostgreSQL lokal khusus pengembangan.
+
+1. Jalankan `bun install --frozen-lockfile` di root.
+2. Salin `apps/api/.env.example` ke `apps/api/.env` jika belum ada. Isi `DATABASE_URL` untuk database kosong yang Anda kelola. Buat `MFA_KEY`, `DESTINATION_KEY` dan `PROVIDER_DATA_KEY` secara terpisah dengan `openssl rand -hex 32`. Simpan kunci terpisah dari cadangan database. Mengganti kunci tanpa migrasi bisa membuat rahasia TOTP, tujuan lama, URL checkout dan bukti tidak bisa dibaca.
+3. Isi konfigurasi di bawah. Jalankan `bun run db` untuk validasi, pembuatan Prisma Client dan migrasi lokal, lalu `bun run build:api`.
+4. Buat akun awal di terminal privat. Gunakan sandi 14–128 karakter dan simpan rahasia yang muncul sekali ke aplikasi autentikator TOTP. Jangan mencatat keluaran terminal ini di log.
+
+```bash
+read -rp 'Email admin: ' ADMIN_EMAIL
+read -rsp 'Kata sandi: ' ADMIN_PASSWORD
+echo
+ADMIN_EMAIL="$ADMIN_EMAIL" ADMIN_PASSWORD="$ADMIN_PASSWORD" bun run --cwd apps/api admin
+unset ADMIN_EMAIL ADMIN_PASSWORD
+```
+
+5. Jalankan `bun run dev`. Buka [panel admin](http://localhost:3000/admin) menggunakan nama host localhost untuk kedua aplikasi. API berjalan pada port 3001. [Swagger lokal](http://localhost:3001/docs) tersedia di luar produksi. Gunakan `NUXT_PUBLIC_API` dengan akhiran `/api/v1/admin/` jika alamat API berubah. Samakan `WEB_ORIGIN` dengan origin browser. Gunakan HTTPS di luar localhost.
+6. Buka Produk, tunggu sinkronisasi, lalu pilih Susun produk. Tambahkan GAME85 dan GAME170, isi label, petunjuk dan contoh tujuan. Simpan produk, simulasikan markup Rp2.500 untuk GAME85, lalu simpan harga. Aktifkan SKU dari daftar. Matikan kembali dan jalankan Sinkronkan untuk memastikan status manual dipertahankan. Untuk mengedit pemetaan, nonaktifkan SKU produk terkait lebih dulu.
+
+## Mencoba pembelian tamu
+
+Buka [beranda](http://localhost:3000/) setelah mengaktifkan SKU. Cari produk dengan nama atau alias. Isi contoh ID, misalnya 001234567, dan zona jika diperlukan. Pilih nominal, periksa total dan buat invoice. Nominal tidak dipilih otomatis. Browser hanya menyimpan kunci upaya di sessionStorage selama pengiriman. Saat respons terputus, tekan Periksa pesanan atau muat ulang checkout untuk mencari upaya yang sama.
+
+Buka kembali invoice lewat Pesanan terakhir. Browser lain tidak mendapat akses dari nomor invoice. Pesanan yang belum pernah memulai pembayaran melepaskan cadangan lewat scheduler setelah tenggat. Gunakan data simulasi saja.
+
+API publik memakai prefiks `/api/v1`. `GET /products` menerima q, category dan page (24 produk per halaman). `GET /products/:slug` menyediakan pilihan nominal dan versi harga. Ambil token dari `GET /guest-sessions/csrf` dan kirim sebagai `X-CSRF-Token` bersama cookie dan Origin pada POST sesi serta order. `POST /orders` memerlukan `Idempotency-Key` UUID v4 yang sama untuk setiap pengulangan upaya. `GET /orders/latest` dapat menerima header tersebut untuk pencarian upaya tertentu. `GET /orders/:invoice` hanya mengembalikan tujuan tersamar.
+
+## Konfigurasi simulasi
+
+Nilai berikut hanya contoh pengujian. Semua nominal dalam rupiah. Biaya kanal memakai estimasi kanal termahal yang ditawarkan. API menerima persentase dalam basis poin, misalnya 250 untuk 2,5%. Formulir menggunakan persen dengan titik desimal.
+
+```dotenv
+SUPPLIER=fixture
+SESSION_MINUTES=30
+CHALLENGE_MINUTES=3
+CHANNEL_FEE=500
+MIN_MARGIN=1500
+BALANCE_BUFFER=0
+BALANCE_WARNING=30000
+GUEST_MINUTES=1440
+RESERVATION_MINUTES=15
+OPEN_PER_GUEST=3
+OPEN_PER_DESTINATION=2
+MAX_TOTAL=500000
+CHECKOUT_PAUSED=false
+```
+
+Mode simulasi menyediakan tujuh SKU dan saldo Rp40.000 tanpa akses jaringan supplier. Mode ini ditolak saat NODE_ENV bernilai production. Gunakan database berbeda untuk tiap akun DigiFlazz dan simulasi.
+
+## Mencoba Tahap C
+
+1. Dalam mode `SUPPLIER=fixture`, buat invoice dan tekan Lanjut ke DOKU. Halaman simulasi lokal menampilkan total. Kembali ke invoice lalu lanjutkan lagi untuk menguji penggunaan ulang sesi yang sama.
+2. Tekan Simulasikan bayar. Pekerja memproses event, mencatat dana, lalu menjalankan pengiriman uji. Tunggu pembaruan otomatis atau tekan Perbarui status. Buka Pesanan terakhir untuk melihat referensi toko. Tidak ada transfer dana atau pembelian produk nyata.
+3. Untuk menguji kedaluwarsa, biarkan sesi tanpa pembayaran. Jam perangkat hanya mengendalikan tampilan. Server melepaskan cadangan setelah status final terkonfirmasi. Pemeriksaan pembayaran dijadwalkan per menit.
+4. `POST /api/v1/payments` memerlukan cookie tamu, CSRF, Origin, Idempotency-Key UUID dan body `{"invoice":"..."}`. Jika menerima 202 PAYMENT_VERIFYING, baca invoice yang sama. Hindari mencatat URL pembayaran atau isi webhook. Kasus pengecualian tersimpan di tabel Review.
+
+### Staging dengan akun uji
+
+- Gunakan database terpisah, `SUPPLIER=digiflazz`, `DIGIFLAZZ_USERNAME`, `DIGIFLAZZ_KEY`, `DIGIFLAZZ_WEBHOOK_SECRET`, `DOKU_CLIENT_ID` dan `DOKU_SECRET` khusus pengujian. Jangan gunakan NODE_ENV=production. Setel WEB_ORIGIN ke origin HTTPS toko dan SUPPORT_URL ke tautan HTTPS resmi bila tersedia.
+- Adaptor [Checkout Non-SNAP](https://developers.doku.com/accept-payments/doku-checkout/integration-guide/backend-integration) hanya menggunakan sandbox dan QRIS. Pasang URL notifikasi HTTPS API dengan path `/api/v1/webhooks/doku`. Pertahankan path dan body asli sampai NestJS. Periksa [notifikasi QRIS](https://developers.doku.com/get-started-with-doku-api/notification/http-notification-sample-non-snap) dan [cek status](https://developers.doku.com/get-started-with-doku-api/check-status-api/non-snap) pada akun merchant sebelum pilot. Identitas penerimaan sementara menggabungkan merchant, kanal dan approval_code. Pastikan acquirer menjamin keunikan. Jika mata uang absen pada QRIS, adaptor memerlukan sesi IDR yang sudah terverifikasi.
+- [Top-up DigiFlazz](https://developer.digiflazz.com/api/buyer/topup/) mengirim testing=true. Aktifkan [webhook prabayar](https://developer.digiflazz.com/api/buyer/webhook/) dengan secret dan path `/api/v1/webhooks/digiflazz`. Verifikasi IP, SKU, format tujuan dan kode hasil. Fase ini memperlakukan Sukses/00 dan Gagal/02 sebagai hasil final. Hasil ambigu diperiksa dengan referensi yang sama dan diteruskan ke pemeriksaan manual setelah 15 menit. Kode serial disimpan terenkripsi. Invoice memberikan referensi toko dan waktu selesai.
+
+## Tahap D · Operasional dan bantuan
+
+Jalankan `bun run db` sebelum membuka panel yang diperbarui. Migrasi menambah catatan refund, settlement, izin akses pengganti dan data kasus. Jumlah duplikat notifikasi dihitung sejak migrasi.
+
+- Buka `/admin` untuk saldo dan antrean. Dari `/admin/pesanan`, cari invoice atau filter tanggal pembuatan WIB, status dan kategori. Cek manual menggunakan tugas dan referensi yang sudah ada. Untuk pengiriman berusia 24 jam, lanjutkan melalui dukungan supplier.
+- Di `/admin/kasus`, isi petugas dan catatan. Untuk menutup kasus, masukkan hasil serta referensi bukti resmi. Jangan masukkan sandi, kode, tujuan lengkap atau tautan pembayaran dalam catatan. Jika versi berubah, bandingkan catatan dengan versi server sebelum memuat ulang.
+- Untuk refund, pilih penerimaan pada detail pesanan. Setelah mencocokkan bukti, catat pengajuan dan mulai penanganan. Lakukan pengembalian satu kali melalui kanal resmi. Catat bukti dan waktu dana kembali dalam WIB. Jika respons terputus, periksa riwayat dahulu. Sistem tidak mentransfer uang. Status PAID dipertahankan. Dana tambahan ditangani terpisah.
+- Untuk pemulihan, verifikasi pembeli secara manual lewat kontak resmi. Masukkan alasan dan sandi admin, lalu berikan kode sekali pakai lewat kanal yang sudah diverifikasi. Kode berlaku 10 menit dan kode baru menggantikan kode lama. Penukaran di `/bantuan/pulihkan` memindahkan akses satu invoice. Jangan simpan kode dalam catatan.
+- Salin `apps/web/.env.example` ke `apps/web/.env` bila belum ada. Sebelum build, isi `NUXT_PUBLIC_SUPPORT_URL` dengan tautan HTTPS resmi yang sama dengan SUPPORT_URL dan `NUXT_PUBLIC_SUPPORT_HOURS` dengan jam layanan beserta zona waktunya. Kontak tidak muncul jika kosong. Minta pemilik meninjau teks `/bantuan`, `/ketentuan` dan `/privasi` sebelum rilis.
+
+### Rekonsiliasi dan tutup hari WIB
+
+Di `/admin/laporan`, periksa penerimaan berdasarkan pembayaran, penjualan dan modal berdasarkan pengiriman sukses, refund berdasarkan konfirmasi, serta kasus yang dibuka dalam periode dan masih terbuka. Klik nilai untuk melihat entri. Kontribusi dihitung per pengiriman sukses menggunakan modal aktual, biaya utama (estimasi sampai settlement) dan biaya tambahan yang telah dicatat. Jika modal belum tersedia, kontribusi ditandai belum tersedia. Penerimaan tanpa pasangan ikut dalam bruto IDR tanpa filter kategori.
+
+Cocokkan laporan eksternal dengan invoice dan notifikasi terverifikasi. Catat biaya aktual per penerimaan melalui **Catat settlement** beserta waktu dan bukti. Koreksi menambah entri dan mempertahankan riwayat. Biaya aktual mengikuti tanggal settlement terbaru untuk penerimaan tersebut. Periksa `/admin/laporan/selisih` untuk selisih biaya, referensi hilang, dana tidak cocok dan hasil yang belum jelas. Lihat jejak tindakan di `/admin/audit`.
+
+Pemeriksaan otomatis tiap jam, termasuk pukul 00.00 WIB, memakai catatan lokal dari webhook, respons supplier dan bukti yang dimasukkan admin. Tidak ada impor otomatis rekening koran atau laporan settlement provider. Saat API berhenti, jadwal tidak berjalan. Periksa periode yang terlewat secara manual setelah pemulihan.
+
+## Tahap E · Kategori dan kesiapan rilis
+
+### Konfigurasi produk
+
+Jalankan `bun run db`, sinkronkan katalog, lalu pilih **Susun produk** di panel. Pilih kategori yang sesuai, gunakan format tujuan tunggal dan tambahkan SKU. Simpan, verifikasi rincian setiap SKU, atur margin dan aktifkan dari daftar. Perubahan pada nama, kategori atau merek supplier membatalkan verifikasi. Periksa ulang setiap perubahan ketentuan seller meskipun nama produk tetap sama.
+
+| Kategori | SKU simulasi | Contoh konfigurasi |
+|---|---|---|
+| Pulsa | PULSA-A, PULSA-B | Label 10000. Awalan 0812 untuk Seluler A dan 0813 untuk Seluler B. |
+| Paket data | DATA-7, DATA-30 | Label Reguler, awalan 0812, kuota utama 5 GB, masa aktif 7 atau 30 hari. Isi bonus, wilayah dan jam sesuai bukti seller. |
+| Token PLN | PLN-20 | Label 20000, tujuan Nomor meter, 11 digit dalam simulasi. Pilih ID pelanggan dan jumlah digit bila disyaratkan SKU. |
+
+Nominal pulsa dan token adalah nilai produk sebelum menghitung harga jual. Untuk spesifikasi, gunakan `PATCH /api/v1/admin/skus/:id` dengan version dan spec. Awalan dipisahkan koma. Kolom verified menyatakan admin sudah memeriksa ketentuan. Kuota utama memakai MB atau GB, masa aktif menggunakan hari penuh. Tahan SKU jika keterangan seller belum pasti atau formatnya tidak didukung.
+
+Tujuan pesanan berupa satu string pada destination.phone, destination.meter atau destination.customerId sesuai pilihan. Validasi HP lokal saat ini mengharuskan 10–13 digit berawalan 08 dan cocok dengan awalan yang diverifikasi. Tidak ada konversi ke +62. Periksa aturan seller sebelum mengaktifkan kategori. Hasil PLN hanya diterima bila serial berisi 20 digit setelah spasi dan tanda hubung dihapus. Format lain masuk pemeriksaan. `POST /api/v1/orders/:invoice/reveal` membutuhkan Origin, CSRF dan sesi pemilik. Hasil tidak disimpan oleh aplikasi web. Menyembunyikan tampilan tidak menghapus salinan di clipboard.
+
+### Gangguan dan pemulihan
+
+1. Catat waktu WIB, gejala dan SKU terdampak. Atur `CHECKOUT_PAUSED=true` di lingkungan API, lalu muat ulang semua proses API. Periksa `GET /api/v1/store-status` dan banner toko. Checkout baru ditolak. Invoice, sesi pembayaran yang sudah tersedia, webhook, penanganan kasus serta pengiriman yang sudah dibayar tetap berjalan.
+2. Jika ada risiko kirim ganda, tetapkan juga `DELIVERY_PAUSED=true` dan muat ulang API. Ini menghentikan pengambilan tugas pengiriman baru. Permintaan yang sudah dikirim perlu dicocokkan dengan provider. Jangan kosongkan antrean atau membuat referensi pengganti.
+3. Pulihkan cadangan ke lingkungan terisolasi tanpa kredensial produksi dan tanpa akses keluar. Jangan nyalakan scheduler pada salinan. Cocokkan referensi DOKU, hasil DigiFlazz, saldo, penerimaan tambahan, kasus, refund, dan batas hari WIB. Catat periode hilang dan durasi pemulihan. Buat kasus dengan petugas untuk setiap selisih. Jangan memutar ulang seluruh antrean.
+4. Setelah verifikasi, aktifkan kembali pengiriman dengan `DELIVERY_PAUSED=false`, muat ulang dan pantau kasus. Periksa saldo serta daftar SKU. Buka checkout dengan `CHECKOUT_PAUSED=false` dan muat ulang API. SKU yang dimatikan admin tetap nonaktif.
+
+Lihat [bukti pengujian Tahap E](docs/TAHAP-E.md) untuk cakupan simulasi dan batas verifikasi.
+
+## Verifikasi
+
+- `bun run lint`, `bun run typecheck`, `bun run test` menjalankan ESLint, TypeScript dan pengujian Node.js. Pengujian membutuhkan izin membuat skema sementara pada PostgreSQL lokal, serta pg_dump dan psql yang kompatibel dengan server di PATH. Skema uji dihapus setelah selesai.
+- `bunx playwright install chromium`, `bun run build:web`, lalu `bun run test:browser` menjalankan pengujian yang sama beserta alur browser admin dan pembeli pada port 3107. Gunakan build Node untuk pengujian ini.
+- `bun run --cwd apps/web build:worker` membuat build Cloudflare Workers di lokasi output Nuxt yang sama. Tetapkan NUXT_PUBLIC_API sebelum build agar beranda hasil prerender memakai alamat API yang benar. Perintah ini tidak melakukan deploy.
+
+Semua pengujian memakai data simulasi. Uji staging masih diperlukan untuk memvalidasi respons akun DigiFlazz, kuota sinkronisasi, aturan tujuan seller dan biaya sebenarnya.
+
+
+
+

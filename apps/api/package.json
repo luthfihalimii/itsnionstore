@@ -1,0 +1,32 @@
+{
+  "name": "@topup/api",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc && node --env-file-if-exists=.env dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "db": "prisma validate && prisma generate && prisma migrate deploy",
+    "test": "node --env-file-if-exists=.env --test test/*.test.cjs",
+    "admin": "node --env-file-if-exists=.env dist/admin.js"
+  },
+  "dependencies": {
+    "@topup/shared": "workspace:*",
+    "@nestjs/common": "^11",
+    "@nestjs/core": "^11",
+    "@nestjs/platform-express": "^11",
+    "@nestjs/swagger": "^11",
+    "@nestjs/schedule": "^6",
+    "@prisma/client": "6.19.3",
+    "class-transformer": "^0.5",
+    "class-validator": "^0.14",
+    "reflect-metadata": "^0.2",
+    "rxjs": "^7",
+    "otplib": "13.5.0",
+    "cookie": "^1"
+  },
+  "devDependencies": {
+    "prisma": "6.19.3",
+    "@types/node": "^24",
+    "@types/express": "^5"
+  }
+}
