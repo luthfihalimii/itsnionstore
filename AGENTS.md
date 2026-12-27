@@ -1,0 +1,72 @@
+# AGENTS.md — ItsNionStore
+
+Instruksi untuk agen pengkode AI yang bekerja di repo ini. Baca berkas ini dulu, lalu `README.md` dan dokumen tahap terbaru di `docs/` untuk konteks produk. Jika bertentangan, berhenti dan tanyakan; jangan menebak.
+
+## Ringkasan proyek
+
+ItsNionStore adalah platform top-up produk digital Indonesia: game, pulsa, paket data, dan token PLN. Pembeli tamu memesan tanpa akun, membayar lewat DOKU (QRIS), dan pengiriman dijalankan ke supplier DigiFlazz dari saldo deposit. Panel admin mengelola katalog, harga, promo, konten, kasus, dan refund manual.
+
+Bar mutu inti: **order, pembayaran, dan saldo supplier harus tetap benar dan bisa dijelaskan.** Kebenaran transaksi mengalahkan fitur dan kecepatan. Gunakan mode simulasi atau sandbox; jangan menerima uang pelanggan sebelum kesiapan produksi dinyatakan pemilik.
+
+## Stack
+
+| Lapisan | Teknologi |
+|---|---|
+| Web | Nuxt (Vue 3 + TypeScript) di `apps/web` |
+| API | NestJS + TypeScript di `apps/api`, prefiks `/api/v1` |
+| Bersama | Paket bersama di `packages/shared` |
+| Database | PostgreSQL + Prisma (`apps/api/prisma`) |
+| Supplier | DigiFlazz (deposit, webhook prabayar) |
+| Pembayaran | DOKU Checkout Non-SNAP (QRIS) |
+| Manajer paket | Bun 1.4.3 (workspaces), Node.js 24 |
+
+Jangan menambah framework, dependensi besar, atau layanan baru tanpa bertanya. Kunci versi dependensi; utamakan rilis stabil.
+
+## Perintah
+
+```bash
+bun install --frozen-lockfile   # di root
+bun run db                      # validasi, Prisma Client, migrasi lokal
+bun run dev                     # web :3000, API :3001
+bun run lint
+bun run typecheck
+bun run test                    # build API + tes API
+bun run test:browser            # tes browser (Playwright)
+bun run build:web
+bun run build:api
+```
+
+Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan selesai. CI (`.github/workflows/check.yml`, job `verify`) adalah gerbang otoritatif.
+
+## Aturan bisnis yang tidak bisa ditawar
+
+1. **Uang:** bilangan bulat rupiah, tidak pernah float.
+2. **Harga di server:** harga jual, markup/margin, biaya kanal, dan total dihitung server dari versi harga tersimpan. Jangan memercayai nilai dari klien.
+3. **Idempotensi:** pembuatan order memakai `Idempotency-Key` UUID v4; pengulangan upaya yang sama mengembalikan order yang sama. Webhook DOKU dan DigiFlazz bisa datang berkali-kali: verifikasi keaslian, proses idempoten, jangan potong saldo atau kirim top-up dua kali.
+4. **Status bayar hanya dari penyedia:** jangan menandai order lunas dari peristiwa browser pelanggan; gunakan webhook terverifikasi atau cek status resmi.
+5. **Hasil supplier ambigu** diperiksa dengan referensi yang sama, lalu diteruskan ke pemeriksaan manual. Jangan menebak sukses/gagal.
+6. **Snapshot:** order menyimpan produk, nominal, harga, dan tujuan (tersamar di tampilan publik) saat transaksi; perubahan katalog tidak mengubah order lama.
+7. **Refund** dicatat sebagai peristiwa tersendiri dengan bukti; jangan menghapus atau menimpa catatan transaksi asli.
+8. **Reservasi saldo** dilepaskan lewat scheduler setelah tenggat/status final, bukan oleh klien.
+9. **Zona waktu:** jadwal dan laporan bisnis memakai `Asia/Jakarta`.
+
+## Aturan keamanan
+
+- Otorisasi panel admin ditegakkan server-side, termasuk TOTP; menyembunyikan UI bukan kontrol akses.
+- Rahasia hanya dari variabel lingkungan. Jangan commit `.env`, jangan mencatat kunci API, kata sandi, URL pembayaran, isi webhook, atau tujuan pelanggan lengkap ke log/catatan kasus.
+- Kunci enkripsi (`MFA_KEY`, `DESTINATION_KEY`, `PROVIDER_DATA_KEY`) terpisah dari cadangan database; menggantinya tanpa migrasi membuat data lama tidak terbaca.
+- Mode simulasi (`SUPPLIER=fixture`) ditolak saat `NODE_ENV=production`.
+- Batasi laju endpoint autentikasi, checkout, dan pencarian invoice. Akses invoice terikat browser asal; nomor invoice saja tidak memberi akses.
+
+## Pengujian
+
+- Setiap fitur menyertakan tes jalur sukses dan gagal.
+- Cakupan wajib: total dan margin checkout, pengulangan idempoten, pemutaran ulang webhook, otorisasi admin, reservasi/pelepasan saldo, hasil supplier ambigu, refund.
+- Jangan melemahkan, melewati, atau menghapus tes yang gagal untuk membuat perubahan lulus. Perbaiki penyebabnya atau tanyakan.
+
+## Cara kerja
+
+- Perubahan kecil dan terfokus; satu kepedulian per commit/PR. PR ke `main` digabung squash setelah CI hijau dan ditinjau.
+- Ikuti konvensi kode di sekitarnya sebelum memperkenalkan pola baru.
+- Perbarui `README.md`/`docs/` dan berkas ini bila perilaku atau konvensi berubah.
+- Jangan menjalankan perintah destruktif terhadap database bersama/produksi.

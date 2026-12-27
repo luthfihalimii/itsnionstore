@@ -1,0 +1,7 @@
+# ItsNionStore — pemilik kode
+# Perubahan pada area kritis wajib ditinjau pemilik repo.
+.github/ @luthfihalimii
+package.json @luthfihalimii
+bun.lock @luthfihalimii
+apps/api/prisma/ @luthfihalimii
+apps/api/src/ @luthfihalimii
