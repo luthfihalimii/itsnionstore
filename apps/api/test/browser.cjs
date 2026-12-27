@@ -354,8 +354,26 @@ module.exports = async function browserTest(t, root) {
     })
     for (const table of ['reservation', 'payment', 'receipt', 'delivery'])
       assert.equal(await db[table].count({ where: { orderId: order.id } }), 1)
+    await db.sku.update({
+      where: { code: 'GAME85' },
+      data: { markup: 4000, version: { increment: 1 } },
+    })
     await click('Beli lagi')
-    await text('Buat invoice · Rp25.000')
+    await text('Buat invoice · Rp26.000')
+    assert(!(await page.locator('body').innerText()).includes('001234567'))
+    await page.goto(url)
+    await page.route('**/orders/*/repeat', (route) => route.abort(), {
+      times: 1,
+    })
+    await click('Beli lagi')
+    await text('Harga terbaru belum bisa dimuat. Coba lagi.')
+    await db.sku.update({
+      where: { code: 'GAME85' },
+      data: { active: false, version: { increment: 1 } },
+    })
+    await click('Beli lagi')
+    await link('Pilih produk lain')
+    await page.locator('#produk').waitFor()
     assert.equal(await db.order.count({ where: { slug: 'tes-browser' } }), 1)
     await link('Riwayat')
     await link(order.invoice)
