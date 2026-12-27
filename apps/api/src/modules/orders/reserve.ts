@@ -1,4 +1,5 @@
-import { ConflictException } from '@nestjs/common'
+import { discountFor, paused } from '../catalog/campaigns'
+import { ConflictException, ServiceUnavailableException } from '@nestjs/common'
 import type { Tx } from '../../db'
 import { balance, lock, view } from '../catalog/rules'
 
@@ -8,8 +9,15 @@ export async function reserve(
   skuId: string,
   version: number,
   expectedTotal: bigint,
+  promoCode?: string,
+  guestId?: string,
 ) {
   await lock(tx)
+  if (await paused(tx))
+    throw new ServiceUnavailableException({
+      code: 'CHECKOUT_PAUSED',
+      message: 'Pembelian baru sedang dihentikan sementara.',
+    })
   const sku = await tx.sku.findUnique({
     where: { id: skuId },
     include: { product: true },
@@ -21,6 +29,12 @@ export async function reserve(
   if (!sku?.product) throw unavailable
   const item = view(sku, await balance(tx))
   if (!item.available) throw unavailable
+  const discount = promoCode
+    ? await discountFor(tx, promoCode, skuId, item.price, guestId)
+    : 0n
+  item.price.total -= discount
+  item.price.maxCost -= discount
+  item.price.contribution -= discount
   if (sku.version !== version || item.price.total !== expectedTotal)
     throw new ConflictException({
       code: 'PRICE_CHANGED',
@@ -30,5 +44,5 @@ export async function reserve(
   await tx.reservation.create({
     data: { orderId, skuId, amount: item.price.maxCost, createdAt: new Date() },
   })
-  return { sku, product: sku.product, price: item.price }
+  return { discount, sku, product: sku.product, price: item.price }
 }

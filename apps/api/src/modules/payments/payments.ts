@@ -1,3 +1,4 @@
+import { paused } from '../catalog/campaigns'
 import {
   Body,
   ConflictException,
@@ -80,7 +81,7 @@ export class Payments {
       })
       const o = await locked(tx, found.id)
       if (o.accessId !== found.accessId) throw new NotFoundException()
-      if (!o.payment && process.env.CHECKOUT_PAUSED === 'true')
+      if (!o.payment && (await paused(tx)))
         throw new ServiceUnavailableException({
           code: 'CHECKOUT_PAUSED',
           message: 'Pembayaran baru sedang dihentikan.',

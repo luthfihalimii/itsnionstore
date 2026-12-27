@@ -83,7 +83,9 @@ function updatePrice(sku: Sku, saved: Sku) {
   const item = choices.value.find((c) => c.id === sku.id)
   if (item) item.version = saved.version
 }
+const uploading = ref(false)
 async function save() {
+  if (uploading.value || busy.value) return
   busy.value = true
   error.value = ''
   try {
@@ -163,11 +165,16 @@ async function save() {
             /></label>
           </div>
           <label
-            >Ikon atau inisial<UInput
+            >Ikon, inisial atau nama gambar R2 (.webp)<UInput
               v-model="form.icon"
               required
               maxlength="40"
           /></label>
+          <MediaUpload
+            label="gambar produk"
+            v-model="form.icon"
+            @busy="uploading = $event"
+          />
           <h2>Nominal sesuai urutan tampil</h2>
           <p v-if="['Token PLN', 'Pulsa'].includes(form.category)">
             Isi nilai nominal dalam rupiah tanpa titik. Atur harga jual secara
@@ -258,7 +265,7 @@ async function save() {
       <UButton
         type="submit"
         :loading="busy"
-        :disabled="!choices.length || active"
+        :disabled="!choices.length || active || uploading"
         >{{ existing ? 'Simpan perubahan' : 'Simpan dan atur harga' }}</UButton
       >
     </form>

@@ -78,6 +78,7 @@ model Sku {
 }
 
 model Account {
+  maintenance Boolean @default(false)
   source    String?
   id        Int       @id @default(1)
   balance   BigInt?
@@ -120,6 +121,9 @@ model Guest {
 }
 
 model Order {
+  promoCode String?
+  discount BigInt @default(0)
+  @@index([promoCode, paymentStatus])
   accessId          String?
   access            Guest?      @relation("Recovered", fields: [accessId], references: [id], onDelete: Restrict)
   recoveryHash      String?     @unique
@@ -282,4 +286,31 @@ model ProviderEvent {
   processed  DateTime?
 
   @@index([orderId])
+}
+
+model StoreContent {
+  id      Int   @id
+  version Int   @default(0)
+  data    Json?
+}
+
+model Promotion {
+  code String @id
+  skuId String
+  flash Boolean
+  discount Int
+  minimum Int
+  quota Int
+  perGuest Int
+  starts DateTime
+  ends DateTime
+  active Boolean @default(true)
+  @@index([skuId, active])
+}
+
+model Collection {
+  name String @id
+  slugs String[]
+  sort Int
+  published Boolean
 }

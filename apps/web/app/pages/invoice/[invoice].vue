@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Ticket } from '@topup/shared'
+import type { Detail, Ticket } from '@topup/shared'
 definePageMeta({ key: (route) => route.path })
 const { get, pay } = useStore()
 const route = useRoute()
@@ -119,6 +119,32 @@ async function checkout() {
     await load()
   }
 }
+const draft = useDraft(),
+  repeating = ref(false)
+async function repeat() {
+  const ticket = data.value
+  if (!ticket || repeating.value) return
+  repeating.value = true
+  try {
+    const { skuId } = await get<{ skuId: string }>(path + '/repeat')
+    const product = await get<Detail>('products/' + ticket.slug)
+    const choice = product.choices.find((c) => c.skuId === skuId && c.available)
+    if (!choice) throw Error()
+    draft.value = {
+      product,
+      choice,
+      playerId: ticket.destinationMasked,
+      zoneId: '',
+      repeatInvoice: ticket.invoice,
+    }
+    await navigateTo('/checkout')
+  } catch {
+    message.value =
+      'Pilihan belum tersedia atau sudah berubah. Periksa kembali produk di katalog.'
+  } finally {
+    repeating.value = false
+  }
+}
 async function duplicate(value: string) {
   try {
     await navigator.clipboard.writeText(value)
@@ -144,7 +170,7 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <section class="panel narrow stack">
+  <section class="panel narrow stack receipt">
     <template v-if="denied"
       ><h1>Invoice tidak dapat dibuka</h1>
       <p>
@@ -156,7 +182,9 @@ onUnmounted(() => {
       ></template
     >
     <template v-else-if="data">
-      <h1 aria-live="polite">{{ label }}</h1>
+      <PurchaseHeader :step="3"
+        ><h1 aria-live="polite">{{ label }}</h1></PurchaseHeader
+      >
       <div>
         <strong>{{ data.invoice }}</strong><UButton
           variant="link"
@@ -208,7 +236,11 @@ onUnmounted(() => {
           <dt>Tujuan</dt>
           <dd>{{ data.destinationMasked }}</dd>
         </div>
-        <div>
+        <div v-if="data.discount">
+          <dt>Potongan · {{ data.promoCode }}</dt>
+          <dd>− {{ rp(data.discount) }}</dd>
+        </div>
+        <div class="total">
           <dt>Total</dt>
           <dd>{{ rp(data.total) }}</dd>
         </div>
@@ -261,10 +293,24 @@ onUnmounted(() => {
         }}
         · {{ wib(r.confirmed || r.requested) }} · {{ r.reference }}
       </p>
+      <UButton
+        v-if="
+          data.fulfillmentStatus === 'SUCCESS' &&
+          data.paymentStatus === 'PAID' &&
+          !data.refunds.some((r) => r.primary) &&
+          data.caseStatus !== 'OPEN'
+        "
+        block
+        :loading="repeating"
+        @click="repeat"
+        >Beli lagi</UButton
+      >
       <p>Terakhir diperbarui {{ wib(data.updatedAt) }}</p>
       <p v-if="message" role="status">{{ message }}</p>
       <template v-if="canPay">
-        <p>Sisa waktu {{ countdown }}</p>
+        <div class="pair countdown">
+          Sisa waktu <strong>{{ countdown }}</strong>
+        </div>
         <UButton block :loading="paying" @click="checkout"
           >{{
             data.actions.includes('PAY')
@@ -283,7 +329,7 @@ onUnmounted(() => {
         >Hubungi bantuan</NuxtLink
       >
     </template>
-    <p v-else-if="busy" role="status">Memuat invoice…</p>
+    <USkeleton v-else-if="!error" class="h-64" aria-label="Memuat invoice" />
     <p v-if="error" role="alert">Belum diperbarui. Periksa koneksi Anda.</p>
     <UButton
       v-if="error || data?.actions.includes('REFRESH')"
@@ -300,7 +346,8 @@ onUnmounted(() => {
   display: grid;
   gap: 8px;
   padding: 16px;
-  background: #f6f8fc;
+  background: #181b1b;
+  border-left: 3px solid #bf00ff;
   border-radius: 12px;
 }
 .steps li {

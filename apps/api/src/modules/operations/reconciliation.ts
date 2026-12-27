@@ -44,10 +44,14 @@ export class Reconciliation {
           ],
         },
         include: {
-          delivery: true,
+          cases: { where: { reason: 'SUPPLIER_COST' }, select: { id: true } },
+          delivery: { select: { actualCost: true } },
           payment: {
             select: {
-              receipts: { where: { primary: true }, include: { refund: true } },
+              receipts: {
+                where: { primary: true },
+                select: { refund: { select: { id: true } } },
+              },
             },
           },
         },
@@ -70,9 +74,7 @@ export class Reconciliation {
         else if (
           o.fulfillmentStatus === 'SUCCESS' &&
           !o.delivery?.actualCost &&
-          !(await tx.review.count({
-            where: { orderId: o.id, reason: 'SUPPLIER_COST' },
-          }))
+          !o.cases.length
         )
           await review(tx, 'SUPPLIER_COST', o, undefined, undefined, false)
       }

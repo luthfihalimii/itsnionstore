@@ -79,6 +79,11 @@ export class Shop {
       async (tx) => {
         const q = search.q?.trim().toLowerCase() || ''
         const category = search.category || ''
+        const groups = await tx.collection.findMany({
+          where: { published: true },
+          orderBy: [{ sort: 'asc' }, { name: 'asc' }],
+        })
+        const group = groups.find((g) => g.name === category)
         const categories = await tx.product.findMany({
           where: available,
           select: { category: true },
@@ -87,9 +92,9 @@ export class Shop {
         })
         const matches = await tx.$queryRaw<{ id: string }[]>`
  SELECT p.id FROM "Product" p
- WHERE (${category}='' OR p.category=${category})
+ WHERE (${category}='' OR p.category=${category} OR p.slug=ANY(${group?.slugs ?? []}::text[]))
  AND EXISTS (SELECT 1 FROM "Sku" s WHERE s."productId"=p.id AND s.active)
- AND (strpos(lower(p.name),${q})>0 OR EXISTS (SELECT FROM unnest(p.aliases) AS alias WHERE strpos(lower(alias),${q})>0))
+ AND (strpos(lower(p.name),${q})>0 OR EXISTS (SELECT FROM unnest(p.aliases) AS alias WHERE strpos(lower(alias),${q})>0) OR EXISTS (SELECT FROM "Sku" s WHERE s."productId"=p.id AND s.active AND strpos(lower(s.brand),${q})>0))
  ORDER BY p.sort,p.id LIMIT 25 OFFSET ${(search.page - 1) * 24}`
         const products = await tx.product.findMany({
           where: { id: { in: matches.slice(0, 24).map((p) => p.id) } },
@@ -98,7 +103,10 @@ export class Shop {
         })
         const funds = await balance(tx)
         return {
-          categories: categories.map((c) => c.category),
+          categories: [
+            ...groups.map((g) => g.name),
+            ...categories.map((c) => c.category),
+          ],
           hasMore: matches.length > 24,
           products: products.map((p) => {
             const { name, slug, category, icon, minimum } = product(p, funds)

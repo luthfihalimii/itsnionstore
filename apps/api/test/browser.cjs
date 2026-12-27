@@ -19,6 +19,8 @@ module.exports = async function browserTest(t, root) {
       HOST: '127.0.0.1',
       PORT: '3107',
       NUXT_PUBLIC_API: root,
+      NUXT_PUBLIC_TURNSTILE_SITE_KEY: 'test-widget',
+      NUXT_PUBLIC_R2_URL: 'https://media.example.test',
       NUXT_PUBLIC_SUPPORT_URL: 'https://support.example.test/',
       NUXT_PUBLIC_SUPPORT_HOURS: '08.00–16.00 WIB',
     },
@@ -35,6 +37,19 @@ module.exports = async function browserTest(t, root) {
     viewport: { width: 390, height: 844 },
   })
   const page = await context.newPage()
+  await page.route('https://challenges.cloudflare.com/turnstile/**', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: `window.turnstile = {
+      render(el, opts) {
+        if (opts.action !== 'admin_login' || opts.sitekey !== 'test-widget') throw Error()
+        opts.callback('valid')
+        return 'widget'
+      }, remove() {}
+    }`,
+    }),
+  )
+  await page.route('https://media.example.test/**', (route) => route.abort())
   page.setDefaultTimeout(6000)
   page.on('pageerror', (e) => console.error(e.message))
   const click = (name) =>
@@ -55,7 +70,12 @@ module.exports = async function browserTest(t, root) {
     }
   }
   try {
-    await page.goto(process.env.WEB_ORIGIN + '/admin/produk')
+    const admin = await page.goto(process.env.WEB_ORIGIN + '/admin/produk')
+    assert.match(
+      admin.headers()['content-security-policy'],
+      /frame-ancestors 'none'/,
+    )
+    assert.match(admin.headers()['cache-control'], /no-store/)
     await fill('Email', email)
     await fill('Kata sandi', password)
     await click('Lanjut')
@@ -69,7 +89,7 @@ module.exports = async function browserTest(t, root) {
     await page.getByRole('link', { name: 'Susun produk' }).click()
     await fill('Nama produk', 'Tes Browser')
     await fill('Slug halaman', 'tes-browser')
-    await fill('Ikon atau inisial', 'TB')
+    await fill('Ikon, inisial atau nama gambar R2 (.webp)', 'arena.webp')
     await fill('Petunjuk tujuan', 'Buka profil')
     await fill('Contoh ID pemain', '00123')
     await page
@@ -92,8 +112,62 @@ module.exports = async function browserTest(t, root) {
     await page.getByRole('link', { name: 'Saldo' }).click()
     await text('Saldo efektif')
     await widths()
+    if (process.env.UI_CAPTURE)
+      await page.screenshot({
+        animations: 'disabled',
+        path: '/tmp/g1panel.png',
+      })
     const link = async (name) =>
       page.getByRole('link', { name, exact: true }).first().click()
+    await text('Penjualan berhasil · 7 hari')
+    await link('Pengaturan toko')
+    await text('Kategori etalase')
+    await page.getByLabel('Flash sale publik').check()
+    await fill('Kode promo', 'FLASH100')
+    const option = page.locator('option').filter({ hasText: 'GAME85' }).first()
+    await page
+      .getByLabel('Produk dan nominal')
+      .selectOption(await option.getAttribute('value'))
+    await fill('Potongan (Rp)', '100')
+    await fill('Mulai (WIB)', '2020-01-01T00:00')
+    await fill('Berakhir (WIB)', '2099-01-01T00:00')
+    await click('Buat promo')
+    await text('Perubahan tersimpan.')
+    await widths()
+    await link('Konten toko')
+    await text('Identitas toko')
+    await fill('Deskripsi singkat', 'Katalog uji G.1')
+    await fill('Instagram', 'https://instagram.com/example')
+    await click('Tambah banner')
+    await click('Hapus banner')
+    await click('Tambah artikel')
+    const article = page.locator('details[open]').first()
+    await article.getByLabel('Judul', { exact: true }).fill('Berita uji')
+    await article.getByLabel('Slug artikel').fill('berita-uji')
+    await article.getByLabel('Isi artikel').fill('Teks uji')
+    await article
+      .locator('input[type=file]')
+      .setInputFiles('../web/public/media/blog-1.webp')
+    await article.locator('img').waitFor()
+    assert.match(
+      await article.getByLabel('Nama berkas gambar').inputValue(),
+      /^[a-f0-9]{32}[.]webp$/,
+    )
+    await page.locator('details summary').first().click()
+    await page
+      .locator('details')
+      .first()
+      .getByLabel('Deskripsi banner')
+      .fill('Pilih produk uji.')
+    await widths()
+    await click('Simpan konten')
+    await text('Perubahan tersimpan.')
+    if (process.env.UI_CAPTURE)
+      await page.screenshot({
+        animations: 'disabled',
+        path: '/tmp/g1cms.png',
+        fullPage: true,
+      })
     await link('Pesanan')
     await text('Cari pesanan')
     await page.locator('select').nth(1).selectOption('FAILED')
@@ -130,14 +204,50 @@ module.exports = async function browserTest(t, root) {
     await text('Masuk sebagai admin')
     assert.equal(await page.getByText('Produk dan nominal').count(), 0)
     const { db } = require('../dist/db')
+    const remote = page.waitForRequest(
+      'https://media.example.test/media/arena.webp',
+    )
     await page.goto(process.env.WEB_ORIGIN + '/')
+    await remote
+    await text('Katalog uji G.1')
+    await text('Pilih produk uji.')
+    assert.equal(await page.getByText('Berita uji').count(), 0)
+    assert.equal(
+      await page.getByRole('link', { name: 'Instagram' }).getAttribute('href'),
+      'https://instagram.com/example',
+    )
+    await page.locator('.tile img[src^="/media/"]').first().waitFor()
+    await widths()
+    if (process.env.UI_CAPTURE)
+      await page.screenshot({ path: '/tmp/its-g-home.png', fullPage: true })
+    await click('Mode terang')
+    await page.locator('html[data-theme=light]').waitFor()
+    await widths()
+    if (process.env.UI_CAPTURE)
+      await page.screenshot({ path: '/tmp/g2light.png', fullPage: true })
+    await click('Mode gelap')
+    await click('Favorit Tes Browser')
+    await link('Favorit')
+    await text('Hapus favorit')
+    await link('Beranda')
+    await click('Banner berikutnya')
+    await page.getByRole('link', { name: 'Baca Panduan' }).waitFor()
+    await click('Banner sebelumnya')
+    await page.locator('#blog a').first().click()
+    await text('Cara top up game tanpa akun toko')
+    await page.getByText('Kembali ke blog', { exact: false }).click()
     await page.getByRole('searchbox').fill('TES BROWSER')
     await text('Mulai Rp24.500')
+    await page.locator('.suggest a').first().waitFor()
+    await page.keyboard.press('Escape')
     if (process.env.UI_CAPTURE)
       await page.screenshot({ path: '/tmp/its-home.png' })
     await widths()
     await page.getByRole('link', { name: 'Game', exact: true }).click()
-    await page.getByRole('link', { name: /Tes Browser/ }).click()
+    await page
+      .locator('.tile-wrap')
+      .getByRole('link', { name: /Tes Browser/ })
+      .click()
     await fill('ID pemain', '001234567')
     assert.ok(
       await page.getByRole('button', { name: 'Periksa pesanan' }).isDisabled(),
@@ -150,10 +260,22 @@ module.exports = async function browserTest(t, root) {
     await widths()
     await click('Periksa pesanan')
     await text('001234567')
+    await text('Buat invoice · Rp24.400')
+    await click('Hapus promo')
+    await fill('Kode promo', 'flash100')
+    await click('Terapkan')
+    await text('Buat invoice · Rp24.400')
+    if (process.env.UI_CAPTURE)
+      await page.screenshot({
+        animations: 'disabled',
+        path: '/tmp/g1checkout.png',
+      })
     await page.getByText('Ubah tujuan atau nominal').click()
     assert.equal(await page.getByLabel('ID pemain').inputValue(), '001234567')
+    assert.ok(await page.getByRole('radio').isChecked())
     await click('Periksa pesanan')
     await widths()
+    await click('Hapus promo')
     await db.sku.update({
       where: { code: 'GAME85' },
       data: { markup: 3000, version: { increment: 1 } },
@@ -182,6 +304,12 @@ module.exports = async function browserTest(t, root) {
     )
     await page.reload()
     await text('Belum dibayar')
+    if (process.env.UI_CAPTURE)
+      await page.screenshot({
+        animations: 'disabled',
+        path: '/tmp/g1invoice.png',
+        fullPage: true,
+      })
     await widths()
     const url = page.url()
     assert.match(url, /invoice\/INV-/)
@@ -226,6 +354,11 @@ module.exports = async function browserTest(t, root) {
     })
     for (const table of ['reservation', 'payment', 'receipt', 'delivery'])
       assert.equal(await db[table].count({ where: { orderId: order.id } }), 1)
+    await click('Beli lagi')
+    await text('Buat invoice · Rp25.000')
+    assert.equal(await db.order.count({ where: { slug: 'tes-browser' } }), 1)
+    await link('Riwayat')
+    await link(order.invoice)
     await link('Hubungi bantuan')
     await text('Hubungi bantuan resmi')
     await text(url.split('/').at(-1) + ' · Pembayaran belum tercatat')
@@ -248,7 +381,9 @@ module.exports = async function browserTest(t, root) {
     const product = (slug) =>
       page.goto(process.env.WEB_ORIGIN + '/produk/' + slug)
     await product('pulsa')
-    await page.getByLabel('Operator').selectOption('Seluler A')
+    await fill('Nomor HP', '+62 812-0000-0000')
+    await text('Saran operator · Seluler A')
+    assert.equal(await page.getByLabel('Operator').inputValue(), 'Seluler A')
     await fill('Nomor HP', '081200000000')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Space')

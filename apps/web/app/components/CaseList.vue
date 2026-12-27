@@ -205,7 +205,10 @@ const path = computed(() =>
           maxlength="300"
       /></label>
       <UButton type="submit" :loading="saving">Simpan catatan</UButton>
-      <template v-if="current && !current.resolved"
+      <p v-if="current?.reason === 'WAITING_NOTIFICATION' && !current.resolved">
+        Kasus akan ditutup otomatis setelah notifikasi pembayaran cocok.
+      </p>
+      <template v-else-if="current && !current.resolved"
         ><h2>Penyelesaian</h2>
         <label>Ringkasan hasil<UInput v-model.trim="form.summary" /></label
         ><label

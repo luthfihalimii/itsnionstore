@@ -2,6 +2,7 @@
 import type { Balance } from '@topup/shared'
 const { api } = useAdmin()
 interface Overview {
+  chart: { day: string; total: string; count: number }[]
   at: string
   day: string
   balance: Balance
@@ -15,10 +16,19 @@ interface Overview {
     reason: string
     assignee: string | null
     opened: string
-    order: { invoice: string;product:string;total:string;paymentStatus:string;fulfillmentStatus:string } | null
+    order: {
+      invoice: string
+      product: string
+      total: string
+      paymentStatus: string
+      fulfillmentStatus: string
+    } | null
   }[]
 }
 const overview = ref<Overview>()
+const peak = computed(() =>
+  Math.max(1, ...(overview.value?.chart.map((d) => Number(d.total)) ?? [])),
+)
 const info = computed(() => overview.value?.balance)
 const error = ref('')
 async function load() {
@@ -42,9 +52,13 @@ onUnmounted(() => clearInterval(timer))
     <UButton to="/admin/produk">Kelola produk</UButton>
   </div>
   <p v-if="error" role="alert">{{ error }} Data belum diperbarui.</p>
-  <template v-if="overview">
+  <USkeleton
+    v-if="!overview && !error"
+    class="h-52"
+    aria-label="Memuat dashboard"
+  /><template v-if="overview">
     <p>Diperbarui {{ wib(overview.at) }}</p>
-    <dl class="panel">
+    <dl class="metrics">
       <div>
         <dt>
           <NuxtLink to="/admin/pesanan?filter=pending"
@@ -82,15 +96,46 @@ onUnmounted(() => clearInterval(timer))
       </div>
     </dl>
     <section class="panel">
+      <h2>Penjualan berhasil · 7 hari</h2>
+      <p>Berdasarkan tanggal pengiriman selesai dalam WIB.</p>
+      <ol class="sales">
+        <li v-for="d in overview.chart" :key="d.day">
+          <span>{{ d.day.slice(8) }}/{{ d.day.slice(5, 7) }}</span>
+          <div>
+            <div :style="{ width: (100 * Number(d.total)) / peak + '%' }"></div>
+          </div>
+          <strong>{{ rp(d.total) }} · {{ d.count }} pesanan</strong>
+        </li>
+      </ol>
+    </section>
+    <section class="panel">
       <h2>Kasus terlama</h2>
-      <p v-if="!overview.queue.length">Tidak ada kasus terbuka.</p>
+      <p class="empty" v-if="!overview.queue.length">
+        Tidak ada kasus terbuka.
+      </p>
       <article v-for="c in overview.queue" :key="c.id" class="record">
         <NuxtLink :to="'/admin/kasus?id=' + c.id"
           >{{ labels[c.reason] || c.reason }} ·
           {{ c.order?.invoice || 'Tanpa invoice' }}</NuxtLink
         >
-        <div v-if="c.order" class="pair"><strong>{{c.order.product}} · {{rp(c.order.total)}}</strong><span>{{labels[c.order.paymentStatus]}} · {{labels[c.order.fulfillmentStatus]}}</span></div>
- <p>{{Math.max(0,Math.floor((Date.parse(overview.at)-Date.parse(c.opened))/60000))}} menit · {{ c.assignee || 'Belum ditugaskan' }} · {{ wib(c.opened) }}</p>
+        <div v-if="c.order" class="pair">
+          <strong>{{ c.order.product }} · {{ rp(c.order.total) }}</strong
+          ><span
+            >{{ labels[c.order.paymentStatus] }} ·
+            {{ labels[c.order.fulfillmentStatus] }}</span
+          >
+        </div>
+        <p>
+          {{
+            Math.max(
+              0,
+              Math.floor(
+                (Date.parse(overview.at) - Date.parse(c.opened)) / 60000,
+              ),
+            )
+          }}
+          menit · {{ c.assignee || 'Belum ditugaskan' }} · {{ wib(c.opened) }}
+        </p>
       </article>
     </section>
   </template>
@@ -133,4 +178,31 @@ onUnmounted(() => clearInterval(timer))
     </dl>
   </section>
 </template>
-
+<style scoped>
+.sales li {
+  display: grid;
+  grid-template-columns: 48px 1fr minmax(120px, auto);
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.sales li > div {
+  height: 12px;
+  background: var(--ui-bg-elevated);
+  border-radius: 6px;
+}
+.sales li > div > div {
+  height: 100%;
+  background: linear-gradient(90deg, #9235dd, #df66ff);
+  border-radius: 6px;
+}
+@media (max-width: 540px) {
+  .sales li {
+    grid-template-columns: 48px auto;
+  }
+  .sales li > div {
+    grid-area: 2/1/3/-1;
+  }
+}
+</style>

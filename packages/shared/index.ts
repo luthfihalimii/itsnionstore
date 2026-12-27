@@ -119,10 +119,12 @@ export interface Detail extends Card {
   guide: string
 }
 export interface Purchase {
+  promoCode?: string
+  repeatInvoice?: string
   skuId: string
   priceVersion: number
   expectedTotal: string
-  destination: {
+  destination?: {
     playerId?: string
     zoneId?: string
     phone?: string
@@ -131,6 +133,8 @@ export interface Purchase {
   }
 }
 export interface Ticket {
+  discount?: string
+  promoCode?: string
   invoice: string
   product: string
   slug: string

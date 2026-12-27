@@ -48,7 +48,7 @@ export async function receive(
   )
     return review(tx, 'RECEIPT_UNVERIFIED', o, eventId)
   const paidAt = new Date(date)
-  const reference = hash(JSON.stringify([doku.client(), channel, code]))
+  const reference = hash(JSON.stringify([doku.client(), channel, code.trim()]))
   const prior = await tx.receipt.findUnique({ where: { reference } })
   if (prior) {
     if (

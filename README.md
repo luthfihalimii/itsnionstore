@@ -1,4 +1,10 @@
-# Toko top-up • Tahap A–E
+# ItsNionStore • Tahap A–G.2
+
+[Panduan G.2](docs/TAHAP-G.2.md) menjelaskan riwayat tamu, beli ulang, favorit, promo, kategori, jadwal tayang dan mode pemeliharaan.
+
+[Antarmuka dan konfigurasi Cloudflare Tahap G](docs/TAHAP-G.md). Login admin memerlukan pasangan kunci Turnstile dan aplikasi TOTP. Gambar bawaan tersedia secara lokal. Setelah migrasi, buka `/admin/konten` untuk mengelola tampilan, banner dan blog. Lihat [pengaturan R2](docs/TAHAP-G.md#gambar-cloudflare-r2) untuk unggahan.
+
+[Audit Tahap F](docs/TAHAP-F.md) mencatat perbaikan, pengujian lokal dan risiko yang masih terbuka. Gunakan `WEB_ORIGIN` berupa origin HTTPS tanpa path atau garis miring di akhir. HTTP hanya diizinkan untuk localhost, 127.0.0.1 dan [::1].
 
 F01–F06 menyediakan login admin dengan TOTP, sinkronisasi DigiFlazz, pemetaan produk dan nominal game, simulasi harga, pengecekan saldo serta aktivasi SKU. F07–F13 menambahkan katalog, pencarian, checkout tamu, reservasi saldo dan akses invoice dari browser asal. F14–F20 mencakup sesi pembayaran, notifikasi, pengiriman, pemeriksaan transaksi dan bukti hasil. F21–F28 menambahkan penanganan kasus, refund manual, pemulihan akses, bantuan dan laporan. F29–F34 menambahkan pulsa, paket data, token PLN, penghentian transaksi dan latihan pemulihan. Gunakan mode simulasi atau akun sandbox. Jangan menerima uang pelanggan.
 
@@ -112,7 +118,7 @@ Lihat [bukti pengujian Tahap E](docs/TAHAP-E.md) untuk cakupan simulasi dan bata
 
 - `bun run lint`, `bun run typecheck`, `bun run test` menjalankan ESLint, TypeScript dan pengujian Node.js. Pengujian membutuhkan izin membuat skema sementara pada PostgreSQL lokal, serta pg_dump dan psql yang kompatibel dengan server di PATH. Skema uji dihapus setelah selesai.
 - `bunx playwright install chromium`, `bun run build:web`, lalu `bun run test:browser` menjalankan pengujian yang sama beserta alur browser admin dan pembeli pada port 3107. Gunakan build Node untuk pengujian ini.
-- `bun run --cwd apps/web build:worker` membuat build Cloudflare Workers di lokasi output Nuxt yang sama. Tetapkan NUXT_PUBLIC_API sebelum build agar beranda hasil prerender memakai alamat API yang benar. Perintah ini tidak melakukan deploy.
+- `bun run --cwd apps/web build:worker` membuat build Cloudflare Workers di lokasi output Nuxt yang sama. Tetapkan NUXT_PUBLIC_API saat build dan runtime agar server Nuxt serta browser dapat membaca konten toko. Perintah ini tidak melakukan deploy.
 
 Semua pengujian memakai data simulasi. Uji staging masih diperlukan untuk memvalidasi respons akun DigiFlazz, kuota sinkronisasi, aturan tujuan seller dan biaya sebenarnya.
 

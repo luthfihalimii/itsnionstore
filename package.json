@@ -16,13 +16,19 @@
     "test:browser": "BROWSER_TEST=1 bun run test",
     "lint": "eslint apps packages"
   },
+  "overrides": {
+    "deepmerge-ts": "8.0.2",
+    "effect": "3.22.1",
+    "readdir-glob": "4.0.1",
+    "tar": "8.2.1"
+  },
   "devDependencies": {
     "typescript": "5.9.3",
-    "eslint": "^9",
-    "typescript-eslint": "^8",
-    "eslint-plugin-vue": "^10",
-    "vue-eslint-parser": "^10",
-    "prettier": "^3",
+    "eslint": "^9.39.5",
+    "typescript-eslint": "^8.77.0",
+    "eslint-plugin-vue": "^10.14.0",
+    "vue-eslint-parser": "^10.5.1",
+    "prettier": "^3.10.3",
     "playwright": "1.66.1"
   }
 }

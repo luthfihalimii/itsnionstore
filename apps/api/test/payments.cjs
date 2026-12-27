@@ -67,7 +67,7 @@ module.exports = async function payments(t, db, root, call, input, api) {
   const env = global.process.env
   env.OPEN_PER_GUEST = '20'
   env.OPEN_PER_DESTINATION = '20'
-  let first, attempt
+  let first, attempt, success
   await t.test('F14 P04 sesi tunggal, URL privat dan timeout', async () => {
     first = (await make()).invoice
     attempt = randomUUID()
@@ -102,7 +102,7 @@ module.exports = async function payments(t, db, root, call, input, api) {
   await t.test(
     'F15 F16 P04 P05 webhook mentah, gagal sementara, notifikasi ganda',
     async () => {
-      const success = payment(first)
+      success = payment(first)
       await hook('doku', success, true)
       assert.equal(await db.providerEvent.count(), 0)
       await hook('doku', payment(first, '24500', 'FAILED'))
@@ -124,6 +124,10 @@ module.exports = async function payments(t, db, root, call, input, api) {
       assert.ok(ticket.reference)
       assert.equal(await db.delivery.count(), 1)
       await pay(first, randomUUID(), 409)
+      success.emoney_payment.approval_code += ' '
+      await hook('doku', success)
+      await process()
+      assert.equal(await db.receipt.count(), 1)
       await hook('doku', payment(first))
       await process()
       const extra = await read(first)
@@ -253,6 +257,19 @@ module.exports = async function payments(t, db, root, call, input, api) {
       const held = await read(invoice)
       assert.equal(held.caseStatus, 'OPEN')
       assert.equal(held.paymentStatus, 'PENDING')
+      const waiting = await db.review.findFirstOrThrow({
+        where: { orderId: o.id, reason: 'WAITING_NOTIFICATION' },
+      })
+      const path = 'cases/' + waiting.id
+      const note = { assignee: 'Admin', note: 'Cek mutasi', version: 1 }
+      await api(path, note, 200, 'PATCH')
+      await api(
+        path,
+        { ...note, version: 2, summary: 'Selesai', proof: 'Bukti cek status' },
+        409,
+        'PATCH',
+      )
+      assert(!(await read(invoice)).actions.includes('RESUME'))
       await pay(invoice, randomUUID(), 409)
       await hook('doku', success)
       await process()
@@ -324,6 +341,29 @@ module.exports = async function payments(t, db, root, call, input, api) {
       const end = await read(o.invoice)
       assert.equal(end.caseStatus, 'NONE')
       assert.equal(end.fulfillmentStatus, 'SUCCESS')
+    },
+  )
+  await t.test(
+    'G.2 beli lagi hanya untuk pemilik dan tidak membuat invoice ganda',
+    async () => {
+      await call('orders/' + first + '/repeat', 404, undefined, undefined, true)
+      const repeat = await call('orders/' + first + '/repeat')
+      assert.equal(repeat.skuId, input.skuId)
+      const body = { ...input, destination: undefined, repeatInvoice: first }
+      const key = randomUUID()
+      const attempts = await Promise.all(
+        [1, 2].map(() => call('orders', [201, 200], body, key)),
+      )
+      assert.equal(attempts[0].invoice, attempts[1].invoice)
+      assert.notEqual(attempts[0].invoice, first)
+      const next = await order(attempts[0].invoice)
+      assert.equal(next.destinationHash, (await order(first)).destinationHash)
+      await db.order.update({
+        where: { id: next.id },
+        data: { expiresAt: new Date(0) },
+      })
+      const { Expiry } = require('../dist/modules/orders/expire')
+      await new Expiry().release()
     },
   )
   await db.reservation.updateMany({

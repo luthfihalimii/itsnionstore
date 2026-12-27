@@ -5,3 +5,4 @@ node_modules/
 .output/
 dist/
 *.log
+/codex-session.md

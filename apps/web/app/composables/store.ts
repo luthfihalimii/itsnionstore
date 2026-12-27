@@ -70,7 +70,21 @@ export function useStore() {
       },
     )
   }
-  return { get, checkout, pay, recover, reveal }
+  async function quote(skuId: string, code: string) {
+    const { token } = await get<{ token: string }>('guest-sessions/csrf')
+    return $fetch<{ total: string; discount: string; priceVersion: number }>(
+      'promo-quote',
+      {
+        baseURL,
+        credentials: 'include',
+        method: 'POST',
+        headers: { 'x-csrf-token': token },
+        body: { skuId, code },
+        retry: 0,
+      },
+    )
+  }
+  return { get, checkout, pay, recover, reveal, quote }
 }
 export const useDraft = () =>
   useState<{
@@ -78,6 +92,8 @@ export const useDraft = () =>
     choice: Choice
     playerId: string
     zoneId: string
+    flashCode?: string
+    repeatInvoice?: string
   } | null>('draft', () => null)
 export function paymentLabel(o: Ticket) {
   const refund = o.refunds.find((r) => r.primary)
@@ -98,4 +114,16 @@ export function paymentLabel(o: Ticket) {
   return o.verifying
     ? 'Kami sedang memeriksa pembayaran. Jangan bayar ulang.'
     : 'Belum dibayar'
+}
+
+export function cover(category: string, slug: string) {
+  const n = ['Pulsa', 'Paket data', 'Token PLN'].indexOf(category)
+  return (
+    'cover-' + (n < 0 ? slug.charCodeAt(slug.length - 1) % 3 : n + 3) + '.webp'
+  )
+}
+export function productImage(icon: string, category: string, slug: string) {
+  return /^[a-zA-Z0-9_-]+[.](webp|png|jpe?g|avif)$/.test(icon)
+    ? icon
+    : cover(category, slug)
 }

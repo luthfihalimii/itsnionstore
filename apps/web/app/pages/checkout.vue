@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Detail, Ticket, Purchase } from '@topup/shared'
-const { get, checkout } = useStore()
+const { get, checkout, quote } = useStore()
 const draft = useDraft()
 const paused = useState('paused', () => false)
 const attempt = ref(''),
@@ -11,6 +11,38 @@ const attempt = ref(''),
 const changed = computed(() =>
   offer.value?.choices.find((c) => c.skuId === draft.value?.choice.skuId),
 )
+const code = ref(''),
+  promo = ref<{ code: string; total: string; discount: string }>()
+const total = computed(
+  () => promo.value?.total ?? draft.value?.choice.total ?? '0',
+)
+async function apply() {
+  const d = draft.value
+  if (!d || busy.value || attempt.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const value = code.value.trim().toUpperCase()
+    const result = await quote(d.choice.skuId, value)
+    if (
+      result.priceVersion !== d.choice.priceVersion ||
+      BigInt(result.total) + BigInt(result.discount) !== BigInt(d.choice.total)
+    )
+      throw Error()
+    promo.value = { ...result, code: value }
+  } catch (e) {
+    error.value =
+      (e as { data?: { message: string } }).data?.message ||
+      'Promo belum bisa diterapkan. Periksa harga produk kembali.'
+  } finally {
+    busy.value = false
+  }
+}
+function removePromo() {
+  promo.value = undefined
+  code.value = ''
+  error.value = ''
+}
 const storage = 'pending-order'
 function clear() {
   attempt.value = ''
@@ -47,6 +79,10 @@ onMounted(() => {
     draft.value = null
     recover()
   } else if (!draft.value) navigateTo('/', { replace: true })
+  else if (draft.value.flashCode) {
+    code.value = draft.value.flashCode
+    apply()
+  }
 })
 async function submit() {
   if (busy.value || !draft.value || unavailable.value) return
@@ -67,18 +103,22 @@ async function submit() {
   }
   const input: Purchase = {
     skuId: d.choice.skuId,
-    expectedTotal: d.choice.total,
+    expectedTotal: total.value,
+    promoCode: promo.value?.code,
+    repeatInvoice: d.repeatInvoice,
     priceVersion: d.choice.priceVersion,
-    destination: {
-      ...(d.choice.operator
-        ? { phone: d.playerId }
-        : d.choice.destination === 'Nomor meter'
-          ? { meter: d.playerId }
-          : d.choice.destination === 'ID pelanggan'
-            ? { customerId: d.playerId }
-            : { playerId: d.playerId }),
-      ...(d.zoneId ? { zoneId: d.zoneId } : {}),
-    },
+    destination: d.repeatInvoice
+      ? undefined
+      : {
+          ...(d.choice.operator
+            ? { phone: d.playerId }
+            : d.choice.destination === 'Nomor meter'
+              ? { meter: d.playerId }
+              : d.choice.destination === 'ID pelanggan'
+                ? { customerId: d.playerId }
+                : { playerId: d.playerId }),
+          ...(d.zoneId ? { zoneId: d.zoneId } : {}),
+        },
   }
   try {
     if (retry) {
@@ -104,6 +144,15 @@ async function submit() {
       return
     }
     clear()
+    if (
+      reason.data?.code === 'PROMO_INVALID' ||
+      reason.data?.code === 'PRICE_CHANGED'
+    ) {
+      if (promo.value)
+        error.value =
+          'Promo dilepas. Periksa kembali harga normal sebelum melanjutkan.'
+      promo.value = undefined
+    }
     if (reason.data?.code === 'PRICE_CHANGED') {
       try {
         const current = await get<Detail>('products/' + d.product.slug)
@@ -151,9 +200,19 @@ function accept() {
 }
 </script>
 <template>
-  <section class="panel narrow stack">
-    <h1>Periksa pesanan</h1>
+  <section class="panel narrow stack receipt">
+    <PurchaseHeader :product="draft?.product" :step="2"
+      ><h1>Periksa pesanan</h1></PurchaseHeader
+    ><USkeleton
+      v-if="!draft && !error"
+      class="h-48"
+      aria-label="Memeriksa pesanan"
+    />
     <template v-if="draft">
+      <p v-if="draft.repeatInvoice" class="notice">
+        Beli lagi untuk tujuan yang sama dengan {{ draft.repeatInvoice }}. Jika
+        ragu, masukkan ulang tujuan melalui halaman produk.
+      </p>
       <dl>
         <div>
           <dt>Produk</dt>
@@ -185,11 +244,49 @@ function accept() {
           <dt>Zona</dt>
           <dd>{{ draft.zoneId }}</dd>
         </div>
-        <div>
+        <template v-if="promo"
+          ><div>
+            <dt>Harga normal</dt>
+            <dd>{{ rp(draft.choice.total) }}</dd>
+          </div>
+          <div>
+            <dt>Promo {{ promo.code }}</dt>
+            <dd>− {{ rp(promo.discount) }}</dd>
+          </div></template
+        >
+        <div class="total">
           <dt>Total pembayaran</dt>
-          <dd>{{ rp(draft.choice.total) }}</dd>
+          <dd>{{ rp(total) }}</dd>
         </div>
       </dl>
+      <form
+        v-if="!attempt && !changed && !unavailable"
+        class="pair"
+        @submit.prevent="apply"
+      >
+        <label
+          >Kode promo<UInput
+            v-model="code"
+            maxlength="32"
+            placeholder="Masukkan kode"
+            :disabled="busy || !!promo"
+        /></label>
+        <UButton
+          v-if="promo"
+          type="button"
+          variant="outline"
+          :disabled="busy"
+          @click="removePromo"
+          >Hapus promo</UButton
+        >
+        <UButton
+          v-else
+          type="submit"
+          variant="outline"
+          :disabled="busy || !code.trim()"
+          >Terapkan</UButton
+        >
+      </form>
       <p>
         Pastikan tujuan {{ draft.zoneId ? 'dan zona ' : '' }}sudah benar. Produk
         yang sudah dikirim mungkin tidak dapat dialihkan.
@@ -230,7 +327,7 @@ function accept() {
           ? 'Menyiapkan pesanan…'
           : attempt
             ? 'Periksa pesanan'
-            : 'Buat invoice · ' + rp(draft.choice.total)
+            : 'Buat invoice · ' + rp(total)
       }}</UButton
     >
     <UButton v-else-if="attempt" :loading="busy" block @click="recover"
@@ -239,4 +336,3 @@ function accept() {
     <NuxtLink v-if="!busy" to="/">Kembali ke beranda</NuxtLink>
   </section>
 </template>
-

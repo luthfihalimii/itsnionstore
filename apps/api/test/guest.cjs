@@ -4,17 +4,24 @@ const { Expiry } = require('../dist/modules/orders/expire')
 const { open, key } = require('../dist/modules/auth/security')
 module.exports = async function guestTests(t, db, root, sku, api) {
   const jar = {}
-  async function call(path, status = 200, body, attempt, other = false) {
+  async function call(
+    path,
+    status = 200,
+    body,
+    attempt,
+    other = false,
+    session = jar,
+  ) {
     const headers = {
       'content-type': 'application/json',
       origin: process.env.WEB_ORIGIN,
       cookie: other
         ? ''
-        : Object.entries(jar)
+        : Object.entries(session)
             .map(([k, v]) => k + '=' + v)
             .join('; '),
     }
-    if (jar['__Host-csrf']) headers['x-csrf-token'] = jar['__Host-csrf']
+    if (session['__Host-csrf']) headers['x-csrf-token'] = session['__Host-csrf']
     if (attempt) headers['idempotency-key'] = attempt
     const res = await fetch(root.replace(/admin\/$/, '') + path, {
       method: body ? 'POST' : 'GET',
@@ -23,7 +30,7 @@ module.exports = async function guestTests(t, db, root, sku, api) {
     })
     for (const cookie of res.headers.getSetCookie()) {
       const [name, value] = cookie.split(';')[0].split('=')
-      jar[name] = value
+      session[name] = value
     }
     const data = await res.json()
     assert.ok(
@@ -98,6 +105,131 @@ module.exports = async function guestTests(t, db, root, sku, api) {
     assert.deepEqual(changed.fields, { total: '24500', priceVersion: 4 })
     assert.equal(await db.reservation.count({ where: { releasedAt: null } }), 0)
   })
+  await t.test(
+    'G.2 kategori, pemeliharaan, promo atomik dan riwayat privat',
+    async () => {
+      await api(
+        'store/groups',
+        { name: 'Pilihan', slugs: ['arena'], sort: 0, published: true },
+        201,
+      )
+      assert.equal(
+        (await call('products?category=Pilihan')).products[0].slug,
+        'arena',
+      )
+      await api('store/groups/Pilihan/remove', {}, 201)
+      assert.equal((await call('products?category=Pilihan')).products.length, 0)
+      await api('store/maintenance', { active: true }, 200, 'PATCH')
+      assert.equal((await call('store-status')).paused, true)
+      await call('orders', 503, input, randomUUID())
+      await api('store/maintenance', { active: false }, 200, 'PATCH')
+      const promo = {
+        code: 'TES500',
+        skuId: sku.id,
+        flash: true,
+        discount: 500,
+        minimum: 1000,
+        quota: 1,
+        perGuest: 1,
+        starts: '2020-01-01T00:00',
+        ends: '2099-01-01T00:00',
+      }
+      await api('store/promos', { ...promo, discount: 501 }, 400)
+      await api('store/promos', promo, 201)
+      assert.equal((await call('flash-sales')).items[0].remaining, 1)
+      const quote = await call('promo-quote', 201, {
+        skuId: sku.id,
+        code: promo.code,
+      })
+      assert.equal(quote.total, '24000')
+      const purchase = {
+        ...input,
+        promoCode: promo.code,
+        expectedTotal: quote.total,
+      }
+      const account = await db.account.findUnique({ where: { id: 1 } })
+      await db.account.update({ where: { id: 1 }, data: { balance: 200000 } })
+      const visitors = [jar, {}]
+      await call(
+        'guest-sessions/csrf',
+        200,
+        undefined,
+        undefined,
+        false,
+        visitors[1],
+      )
+      await call('guest-sessions', 201, {}, undefined, false, visitors[1])
+      assert.notEqual(visitors[0]['__Host-guest'], visitors[1]['__Host-guest'])
+      const attempts = [randomUUID(), randomUUID()]
+      const orders = await Promise.all(
+        attempts.map((key, i) =>
+          call('orders', [201, 409], purchase, key, false, visitors[i]),
+        ),
+      )
+      const index = orders.findIndex((o) => o.status === 201)
+      const order = orders[index]
+      assert.equal(orders[1 - index].code, 'PROMO_INVALID')
+      assert.equal(
+        (
+          await call(
+            'orders',
+            200,
+            purchase,
+            attempts[index],
+            false,
+            visitors[index],
+          )
+        ).invoice,
+        order.invoice,
+      )
+      assert.equal(order.discount, '500')
+      assert.equal((await call('flash-sales')).items[0].remaining, 0)
+      assert.equal(
+        (
+          await call(
+            'orders/history',
+            200,
+            undefined,
+            undefined,
+            false,
+            visitors[1 - index],
+          )
+        ).items.length,
+        0,
+      )
+      const list = await call(
+        'orders/history',
+        200,
+        undefined,
+        undefined,
+        false,
+        visitors[index],
+      )
+      assert.equal(list.items[0].invoice, order.invoice)
+      assert(!JSON.stringify(list).includes(input.destination.playerId))
+      await call(
+        'orders/' + order.invoice + '/repeat',
+        404,
+        undefined,
+        undefined,
+        false,
+        visitors[index],
+      )
+      const saved = await db.order.update({
+        where: { invoice: order.invoice },
+        data: { expiresAt: new Date(0) },
+      })
+      assert.equal(saved.maxCost, 22000n)
+      await new Expiry().release()
+      assert.equal((await call('flash-sales')).items[0].remaining, 1)
+      await api('store/promos/TES500', { active: false }, 200, 'PATCH')
+      assert.equal((await call('flash-sales')).items.length, 0)
+      await db.account.update({
+        where: { id: 1 },
+        data: { balance: account.balance },
+      })
+    },
+  )
   let invoice
   await t.test('F12 P04 double submit bersamaan dan replay', async () => {
     const results = await Promise.all(

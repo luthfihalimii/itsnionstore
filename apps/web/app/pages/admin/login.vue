@@ -1,6 +1,10 @@
 <script setup lang="ts">
+const content = useContent()
+
 const { api, email } = useAdmin()
 const route = useRoute()
+const token = ref('')
+const attempt = ref(0)
 const user = ref(''),
   password = ref(''),
   code = ref(''),
@@ -13,11 +17,16 @@ function reset() {
   code.value = ''
 }
 async function submit() {
+  if (busy.value || (!mfa.value && !token.value)) return
   busy.value = true
   error.value = ''
   try {
     if (!mfa.value) {
-      await api('auth/login', { email: user.value, password: password.value })
+      await api('auth/login', {
+        email: user.value,
+        password: password.value,
+        turnstileToken: token.value,
+      })
       password.value = ''
       mfa.value = true
       await nextTick()
@@ -27,7 +36,7 @@ async function submit() {
       email.value = (await api<{ email: string }>('me')).email
       const next = String(route.query.next || '')
       await navigateTo(
-        /^\/admin(?:\/(?:produk|pesanan|kasus|laporan|refund|audit)(?:\/[A-Za-z0-9-]+)?)?$/.test(
+        /^\/admin(?:\/(?:produk|pesanan|kasus|laporan|refund|konten|toko|audit)(?:\/[A-Za-z0-9-]+)?)?$/.test(
           next,
         )
           ? next
@@ -36,6 +45,7 @@ async function submit() {
       )
     }
   } catch (e) {
+    if (!mfa.value) attempt.value++
     error.value = (e as Error).message
     code.value = ''
   } finally {
@@ -45,7 +55,7 @@ async function submit() {
 </script>
 <template>
   <section class="login panel">
-    <p class="accent">Panel toko</p>
+    <p class="accent">{{ content.name }} · Panel toko</p>
     <h1>{{ mfa ? 'Verifikasi masuk' : 'Masuk sebagai admin' }}</h1>
     <form @submit.prevent="submit">
       <template v-if="!mfa">
@@ -63,6 +73,7 @@ async function submit() {
             type="password"
             autocomplete="current-password"
         /></label>
+        <LoginCaptcha :key="attempt" v-model="token" />
       </template>
       <label v-else
         >Kode 6 digit dari aplikasi autentikator<UInput
@@ -74,7 +85,7 @@ async function submit() {
           pattern="[0-9]{6}"
       /></label>
       <p v-if="error" role="alert">{{ error }}</p>
-      <UButton type="submit" :loading="busy" block>{{
+      <UButton :disabled="!mfa && !token" type="submit" :loading="busy" block>{{
         mfa ? 'Verifikasi kode' : 'Lanjut'
       }}</UButton>
       <UButton v-if="mfa" variant="link" @click="reset">Masuk ulang</UButton>

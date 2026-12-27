@@ -215,8 +215,23 @@ export class Reports {
       async (tx) => {
         const at = new Date()
         const { totals, estimated } = await report(tx, {}, at)
+        const days = Array.from({ length: 7 }, (_, i) =>
+          today(new Date(+at - (6 - i) * 86400000)),
+        )
+        const period = range({ from: days[0], to: days[6] })!
+        const sales = await tx.$queryRaw<
+          { day: string; total: bigint; count: number }[]
+        >`
+        SELECT to_char(d.finished + interval '7 hours','YYYY-MM-DD') AS day,sum(o.total)::bigint AS total,count(*)::int AS count
+        FROM "Order" o JOIN "Delivery" d ON d."orderId"=o.id
+        WHERE o."fulfillmentStatus"='SUCCESS' AND d.finished>=${period.gte} AND d.finished<${period.lt} GROUP BY 1`
+        const chart = days.map(
+          (day) =>
+            sales.find((r) => r.day === day) ?? { day, total: 0n, count: 0 },
+        )
         return {
           at,
+          chart,
           day: today(at),
           balance: { ...(await balance(tx)), fixture: fixture() },
           pending: await tx.order.count({ where: pending }),

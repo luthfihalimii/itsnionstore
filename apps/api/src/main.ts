@@ -1,4 +1,6 @@
 import 'reflect-metadata'
+import { StoreTools, Offers } from './modules/catalog/campaigns'
+import { ContentAdmin, PublicContent } from './modules/catalog/content'
 import { Operations } from './modules/operations/operations'
 import { Actions } from './modules/operations/actions'
 import { Reports } from './modules/operations/reports'
@@ -32,6 +34,10 @@ import { db, amount, setting } from './db'
   controllers: [
     Auth,
     CatalogController,
+    ContentAdmin,
+    StoreTools,
+    Offers,
+    PublicContent,
     Shop,
     Orders,
     Payments,
@@ -49,6 +55,17 @@ class AdminModule {}
 })
 class App {}
 export async function createApp(jobs = true) {
+  const origin = setting('WEB_ORIGIN')
+  const url = new URL(origin)
+  if (
+    origin !== url.origin ||
+    (url.protocol !== 'https:' &&
+      !(
+        url.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      ))
+  )
+    throw Error('WEB_ORIGIN harus berupa origin HTTPS atau HTTP lokal.')
   key()
   checkOrderSettings()
   configure()
@@ -84,7 +101,7 @@ export async function createApp(jobs = true) {
     .set('json replacer', (_: string, v: unknown) =>
       typeof v === 'bigint' ? String(v) : v,
     )
-  app.enableCors({ origin: setting('WEB_ORIGIN'), credentials: true })
+  app.enableCors({ origin, credentials: true })
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.set('Cache-Control', 'private, no-store')
     next()
@@ -165,4 +182,3 @@ export async function createApp(jobs = true) {
 }
 if (require.main === module)
   createApp().then((app) => app.listen(Number(process.env.PORT || 3001)))
-

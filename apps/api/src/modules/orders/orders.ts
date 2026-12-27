@@ -1,3 +1,5 @@
+import { price } from '../catalog/rules'
+import { paused, promoPattern, discountFor } from '../catalog/campaigns'
 import {
   BadRequestException,
   Body,
@@ -12,7 +14,7 @@ import {
   Post,
   Req,
   Res,
-  ServiceUnavailableException,
+  Query,
   UnprocessableEntityException,
 } from '@nestjs/common'
 import {
@@ -40,11 +42,15 @@ import type { Request, Response } from 'express'
 import type { Order, Prisma } from '@prisma/client'
 import { db, audit, amount, setting } from '../../db'
 import { Storefront, cookies, opts, limit, issueCsrf } from '../auth/auth'
-import { hash, seal, key } from '../auth/security'
+import { hash, seal, key, open as decrypt } from '../auth/security'
 import { describe, validTarget, category } from '../catalog/categories'
 import { reveal } from '../../jobs/state'
 import { reserve } from './reserve'
 
+class Quote {
+  @Matches(promoPattern) code!: string
+  @IsUUID() skuId!: string
+}
 class Destination {
   @ApiPropertyOptional()
   @ValidateIf((_, v) => v !== undefined)
@@ -68,10 +74,17 @@ class Destination {
   zoneId?: string
 }
 class Purchase {
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(promoPattern)
+  promoCode?: string
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^INV-[A-F0-9]{20}$/)
+  repeatInvoice?: string
   @ApiProperty() @IsUUID() skuId!: string
   @ApiProperty() @IsInt() @Min(1) @Max(2147483647) priceVersion!: number
   @ApiProperty() @Matches(/^[1-9]\d{0,18}$/) expectedTotal!: string
   @ApiProperty()
+  @ValidateIf((b) => !b.repeatInvoice || b.destination !== undefined)
   @IsDefined()
   @IsObject()
   @ValidateNested()
@@ -90,7 +103,8 @@ export function checkOrderSettings() {
     if (!amount(k) || amount(k) > 525600n) throw Error(k)
   if (
     amount('GUEST_MINUTES') <= amount('RESERVATION_MINUTES') ||
-    !amount('MAX_TOTAL')
+    !amount('MAX_TOTAL') ||
+    amount('MAX_TOTAL') > BigInt(Number.MAX_SAFE_INTEGER)
   )
     throw Error('Periksa konfigurasi pesanan')
   if (!['true', 'false'].includes(process.env.DELIVERY_PAUSED ?? 'false'))
@@ -144,6 +158,7 @@ const relations = {
 } satisfies Prisma.OrderInclude
 function invoice(
   o: Order & Partial<Prisma.OrderGetPayload<{ include: typeof relations }>>,
+  maintenance: boolean,
 ) {
   const now = new Date()
   const blocked = o.cases?.some((c) => c.blocks) || false
@@ -161,7 +176,7 @@ function invoice(
     !blocked &&
     !verifying &&
     !o.refundStartedAt &&
-    (o.payment?.url || process.env.CHECKOUT_PAUSED === 'false')
+    (o.payment?.url || !maintenance)
   )
     actions.push(o.payment?.url ? 'RESUME' : 'PAY')
   if (
@@ -198,6 +213,7 @@ function invoice(
     paymentStatus,
     fulfillmentStatus,
     version,
+    ...(o.promoCode ? { promoCode: o.promoCode, discount: o.discount } : {}),
     currency: 'IDR',
     caseStatus: blocked ? 'OPEN' : 'NONE',
     additionalPayments:
@@ -241,11 +257,34 @@ const invalid = () =>
     code: 'INVALID_DESTINATION',
     message: 'Periksa format tujuan dan pilihan produk.',
   })
+function repeatable(req: Request, invoice: string) {
+  return {
+    invoice,
+    ...owned(req),
+    fulfillmentStatus: 'SUCCESS',
+    paymentStatus: 'PAID',
+    refundStartedAt: null,
+    cases: { none: { blocks: true, resolved: null } },
+  }
+}
 @Storefront()
 @Controller()
 export class Orders {
-  @Get('store-status') status() {
-    return { paused: setting('CHECKOUT_PAUSED') !== 'false' }
+  @Post('promo-quote') async quote(@Req() req: Request, @Body() input: Quote) {
+    limit('promo:' + req.ip, 30)
+    const sku = await db.sku.findUniqueOrThrow({
+      where: { id: input.skuId, active: true },
+    })
+    const base = price(sku)
+    const guest = await db.guest.findFirst({
+      where: owner(req),
+      select: { id: true },
+    })
+    const discount = await discountFor(db, input.code, sku.id, base, guest?.id)
+    return { discount, total: base.total - discount, priceVersion: sku.version }
+  }
+  @Get('store-status') async status() {
+    return { paused: await paused(db) }
   }
   @Post('orders/:invoice/reveal')
   @HttpCode(200)
@@ -354,13 +393,8 @@ export class Orders {
     if (!isUUID(attempt, '4'))
       throw new BadRequestException('Kunci upaya tidak valid.')
     limit('orders:' + req.ip, 60)
-    const { playerId, zoneId, phone, meter, customerId } = b.destination
-    const destination = playerId ?? phone ?? meter ?? customerId
-    if (
-      !destination ||
-      [playerId, phone, meter, customerId].filter(Boolean).length !== 1
-    )
-      throw invalid()
+    if (b.repeatInvoice && b.destination) throw invalid()
+    const { playerId, zoneId, phone, meter, customerId } = b.destination ?? {}
     const fingerprint = digest(
       JSON.stringify([
         b.skuId,
@@ -369,6 +403,9 @@ export class Orders {
         playerId,
         zoneId,
         ...(playerId ? [] : [phone, meter, customerId]),
+        ...(b.promoCode || b.repeatInvoice
+          ? [b.promoCode, b.repeatInvoice]
+          : []),
       ]),
     )
     const result = await db.$transaction(async (tx) => {
@@ -398,19 +435,47 @@ export class Orders {
           })
         return { order: previous, status: 200 }
       }
-      if (setting('CHECKOUT_PAUSED') === 'true')
-        throw new ServiceUnavailableException({
-          code: 'CHECKOUT_PAUSED',
-          message: 'Pembelian baru sedang dihentikan sementara.',
-        })
       const id = randomUUID()
-      const { sku, product, price } = await reserve(
+      const { sku, product, price, discount } = await reserve(
         tx,
         id,
         b.skuId,
         b.priceVersion,
         BigInt(b.expectedTotal),
+        b.promoCode,
+        guestId,
       )
+      let destinationInput = b.destination
+      if (b.repeatInvoice) {
+        const prior = await tx.order.findFirstOrThrow({
+          where: {
+            ...repeatable(req, b.repeatInvoice),
+            reservation: { skuId: sku.id },
+          },
+        })
+        if (
+          prior.mapping !== product.mapping ||
+          prior.slug !== product.slug ||
+          prior.mappingVersion !== product.version ||
+          prior.category !== product.category ||
+          prior.supplierCode !== sku.code
+        )
+          throw invalid()
+        const saved = JSON.parse(
+          decrypt(prior.destination, key('DESTINATION_KEY')),
+        )
+        if (digest(product.id + ':' + saved.target) !== prior.destinationHash)
+          throw invalid()
+        destinationInput = saved
+      }
+      const { playerId, zoneId, phone, meter, customerId } = destinationInput
+      const destination = playerId ?? phone ?? meter ?? customerId
+      if (
+        !destination ||
+        [playerId, phone, meter, customerId].filter(Boolean).length !== 1
+      )
+        throw invalid()
+
       if ((product.mapping === 'ID') !== (zoneId === undefined)) throw invalid()
       const item = describe(sku)
       if (
@@ -459,7 +524,7 @@ export class Orders {
           mapping: product.mapping,
           mappingVersion: product.version,
           destination: seal(
-            JSON.stringify({ ...b.destination, target }),
+            JSON.stringify({ ...destinationInput, target }),
             key('DESTINATION_KEY'),
           ),
           destinationHash,
@@ -468,6 +533,8 @@ export class Orders {
             (destination.length > 4 ? destination.slice(-4) : '') +
             (zoneId ? ' (••••)' : ''),
           total: price.total,
+          promoCode: b.promoCode,
+          discount,
           cost: sku.cost,
           fee: price.fee,
           markup: sku.markup,
@@ -488,7 +555,7 @@ export class Orders {
       return { order, status: 201 }
     })
     res.status(result.status)
-    return invoice(result.order)
+    return invoice(result.order, result.status === 200 && (await paused(db)))
   }
   private async read(req: Request, where: Prisma.OrderWhereInput) {
     limit('invoice:' + req.ip, 180)
@@ -498,7 +565,52 @@ export class Orders {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     })
     if (!o) throw new NotFoundException()
-    return invoice(o)
+    return invoice(o, await paused(db))
+  }
+  @Get('orders/history')
+  async history(@Req() req: Request, @Query('page') page = '1') {
+    if (typeof page !== 'string' || !/^[1-9]\d{0,4}$/.test(page))
+      throw new BadRequestException()
+    const rows = await db.order.findMany({
+      where: owned(req),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (Number(page) - 1) * 20,
+      take: 21,
+      select: {
+        invoice: true,
+        product: true,
+        total: true,
+        createdAt: true,
+        destinationMasked: true,
+        paymentStatus: true,
+        fulfillmentStatus: true,
+        refundStartedAt: true,
+      },
+    })
+    return { items: rows.slice(0, 20), more: rows.length > 20 }
+  }
+  @Get('orders/:invoice/repeat')
+  async repeat(@Req() req: Request, @Param('invoice') invoice: string) {
+    const o = await db.order.findFirstOrThrow({
+      where: repeatable(req, invoice),
+      select: {
+        slug: true,
+        mappingVersion: true,
+        reservation: { select: { skuId: true } },
+      },
+    })
+    const sku = await db.sku.findFirst({
+      where: {
+        id: o.reservation.skuId,
+        active: true,
+        product: { slug: o.slug, version: o.mappingVersion },
+      },
+    })
+    if (!sku)
+      throw new ConflictException(
+        'Pilihan sudah berubah. Pilih produk kembali.',
+      )
+    return { skuId: sku.id }
   }
   @Get('orders/latest')
   @ApiCookieAuth(guestCookie)

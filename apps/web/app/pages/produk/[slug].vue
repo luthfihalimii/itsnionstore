@@ -8,13 +8,36 @@ const {
   data: product,
   error,
   refresh,
-} = await useAsyncData('product:' + slug, () =>
+} = await useLazyAsyncData('product:' + slug, () =>
   get<Detail>('products/' + encodeURIComponent(slug)),
 )
-const old = draft.value?.product.slug === slug ? draft.value : null
+const old =
+  !draft.value?.repeatInvoice && draft.value?.product.slug === slug
+    ? draft.value
+    : null
 const player = ref(old?.playerId || ''),
   zone = ref(old?.zoneId || ''),
   selected = ref(old?.choice.skuId || '')
+const flashes = useFlashes()
+const requested = useRoute().query.flash
+const sales = computed(() => {
+  const bySku = new Map<string, (typeof flashes.value)[number]>()
+  for (const f of flashes.value) {
+    const c = product.value?.choices.find((c) => c.skuId === f.skuId)
+    if (!f.remaining || !c?.available || c.total !== f.total) continue
+    const previous = bySku.get(f.skuId)
+    if (
+      !previous ||
+      f.code === requested ||
+      (previous.code !== requested && previous.discount < f.discount)
+    )
+      bySku.set(f.skuId, f)
+  }
+  return bySku
+})
+function sale(id: string) {
+  return sales.value.get(id)
+}
 const paused = useState('paused', () => false)
 const operator = ref(old?.choice.operator || '')
 const phone = computed(() =>
@@ -37,18 +60,42 @@ const targetLabel = computed(() =>
       ? choice.value?.destination || 'Nomor meter atau ID pelanggan'
       : 'ID pemain',
 )
+const number = computed(() =>
+  phone.value
+    ? player.value.replace(/[ ()-]/g, '').replace(/^\+62/, '0')
+    : player.value,
+)
+const suggested = computed(() => {
+  if (!phone.value) return ''
+  const names = new Set(
+    product.value?.choices
+      .filter(
+        (c) =>
+          c.available &&
+          c.prefixes?.some((prefix) => number.value.startsWith(prefix)),
+      )
+      .map((c) => c.operator),
+  )
+  return names.size === 1 ? [...names][0] : ''
+})
+watch(suggested, (name) => {
+  if (name && name !== operator.value) {
+    operator.value = name
+    changeOperator()
+  }
+})
 const validPlayer = computed(() => {
   if (phone.value)
     return (
-      /^08\d{8,11}$/.test(player.value) &&
+      /^08\d{8,11}$/.test(number.value) &&
       (!choice.value ||
-        choice.value.prefixes?.some((p) => player.value.startsWith(p)))
+        choice.value.prefixes?.some((p) => number.value.startsWith(p)))
     )
   if (pln.value && choice.value)
     return (
-      /^\d+$/.test(player.value) && player.value.length === choice.value.digits
+      /^\d+$/.test(number.value) && player.value.length === choice.value.digits
     )
-  return /^\d{1,32}$/.test(player.value)
+  return /^\d{1,32}$/.test(number.value)
 })
 function changeOperator() {
   selected.value = ''
@@ -62,6 +109,7 @@ const choice = computed(() =>
 )
 const notice = ref('')
 function reconcile() {
+  if (!product.value) return
   if (selected.value && !choice.value) {
     selected.value = ''
     notice.value = 'Pilihan ini sedang tidak tersedia.'
@@ -69,6 +117,25 @@ function reconcile() {
   if (!zoned.value) zone.value = ''
 }
 watch(product, reconcile, { immediate: true })
+let picked = false
+watch(
+  [flashes, product],
+  () => {
+    if (!requested || picked || !product.value || old) return
+    const flash = flashes.value.find(
+      (f) => f.code === requested && f.remaining > 0,
+    )
+    const c = product.value.choices.find(
+      (c) => c.skuId === flash?.skuId && c.available,
+    )
+    if (c && !selected.value) {
+      operator.value = c.operator || ''
+      selected.value = c.skuId
+      picked = true
+    }
+  },
+  { immediate: true },
+)
 function review() {
   if (
     paused.value ||
@@ -80,8 +147,9 @@ function review() {
     return
   draft.value = {
     product: product.value,
+    flashCode: sale(choice.value.skuId)?.code,
     choice: choice.value,
-    playerId: player.value,
+    playerId: number.value,
     zoneId: zoned.value ? zone.value : '',
   }
   navigateTo('/checkout')
@@ -102,7 +170,9 @@ onUnmounted(() => document.removeEventListener('visibilitychange', focus))
     <UButton variant="link" @click="refresh()">Coba lagi</UButton>
   </div>
   <template v-else-if="product">
-    <h1>{{ product.name }}</h1>
+    <PurchaseHeader :product="product" :step="1"
+      ><h1>{{ product.name }}</h1></PurchaseHeader
+    >
     <form class="purchase" @submit.prevent="review">
       <section class="stack">
         <div class="panel stack">
@@ -126,7 +196,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', focus))
               }}<UInput
                 :aria-label="targetLabel"
                 v-model="player"
-                inputmode="numeric"
+                :inputmode="phone ? 'tel' : 'numeric'"
                 autocomplete="off"
                 maxlength="32"
                 :placeholder="'Contoh ' + product.example"
@@ -168,9 +238,16 @@ onUnmounted(() => document.removeEventListener('visibilitychange', focus))
             2. Pilih
             {{ product.category === 'Paket data' ? 'paket' : 'nominal' }}
           </h2>
+          <p v-if="phone && player" role="status">
+            {{
+              suggested
+                ? 'Saran operator · ' + suggested
+                : 'Pilih operator secara manual.'
+            }}
+          </p>
           <p v-if="phone && !operator">Pilih operator untuk melihat pilihan.</p>
           <p v-if="notice" role="alert">{{ notice }}</p>
-          <p v-if="!product.minimum" role="status">
+          <p class="empty" v-if="!product.minimum" role="status">
             ⊘ Sedang gangguan. Belum ada nominal yang bisa dibeli.
           </p>
           <div class="options">
@@ -183,9 +260,14 @@ onUnmounted(() => document.removeEventListener('visibilitychange', focus))
                 :disabled="!c.available"
                 @change="notice = ''"
               />
-              <strong>{{ c.label }}</strong><span v-if="c.terms">{{
-                c.terms
-              }}</span
+              <strong>{{ c.label }}</strong><span
+                v-if="sale(c.skuId)"
+                class="hold"
+                >Flash sale · {{ saleTime(sale(c.skuId)!.seconds) }} ·
+                {{
+                  rp(String(BigInt(c.total) - BigInt(sale(c.skuId)!.discount)))
+                }}</span
+              ><span v-if="c.terms">{{ c.terms }}</span
               ><span v-if="c.destination"
                 >{{ c.destination }} · {{ c.digits }} digit</span
               ><span
@@ -202,8 +284,23 @@ onUnmounted(() => document.removeEventListener('visibilitychange', focus))
           Lengkapi {{ zoned ? 'ID pemain dan zona' : targetLabel }} dengan
           angka.
         </p>
+        <div class="pay-method">
+          <span>Pembayaran</span><strong>QRIS · DOKU</strong>
+        </div>
         <div class="bar">
-          <strong>Total {{ choice ? rp(choice.total) : '—' }}</strong>
+          <strong
+            >Total
+            {{
+              choice
+                ? rp(
+                    String(
+                      BigInt(choice.total) -
+                        BigInt(sale(choice.skuId)?.discount || 0),
+                    ),
+                  )
+                : '—'
+            }}</strong
+          >
           <UButton
             type="submit"
             block
@@ -214,4 +311,5 @@ onUnmounted(() => document.removeEventListener('visibilitychange', focus))
       </aside>
     </form>
   </template>
+  <USkeleton v-else class="h-80" aria-label="Memuat produk" />
 </template>

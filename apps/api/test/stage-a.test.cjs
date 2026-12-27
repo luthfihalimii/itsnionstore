@@ -14,6 +14,10 @@ Object.assign(process.env, {
   DATABASE_URL: url.href,
   WEB_ORIGIN: 'http://127.0.0.1:3107',
   SUPPLIER: 'fixture',
+  CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
+  R2_BUCKET: 'test-media',
+  CLOUDFLARE_R2_TOKEN: randomUUID(),
+  TURNSTILE_SECRET_KEY: randomUUID(),
   PROVIDER_DATA_KEY: randomBytes(32).toString('hex'),
   MFA_KEY: randomBytes(32).toString('hex'),
   DESTINATION_KEY: randomBytes(32).toString('hex'),
@@ -33,6 +37,7 @@ Object.assign(process.env, {
 })
 const { db } = require('../dist/db')
 const { createApp } = require('../dist/main')
+const { checkOrderSettings } = require('../dist/modules/orders/orders')
 const { Scheduler } = require('../dist/modules/catalog/sync')
 const { reserve } = require('../dist/modules/orders/reserve')
 const { price } = require('../dist/modules/catalog/rules')
@@ -43,7 +48,50 @@ test('F04 P03 persen dalam basis poin dibulatkan ke atas', () => {
     10102n,
   )
 })
+test('Tahap F menolak origin tidak aman dan batas rupiah yang kehilangan presisi', async () => {
+  const { WEB_ORIGIN, MAX_TOTAL } = process.env
+  try {
+    for (const origin of [
+      'http://shop.example.test',
+      'https://shop.example.test/path',
+    ]) {
+      process.env.WEB_ORIGIN = origin
+      await assert.rejects(createApp(false), /WEB_ORIGIN/)
+    }
+    process.env.MAX_TOTAL = '9007199254740993'
+    assert.throws(checkOrderSettings, /konfigurasi pesanan/)
+  } finally {
+    Object.assign(process.env, { WEB_ORIGIN, MAX_TOTAL })
+  }
+})
 test('Tahap A–E dengan PostgreSQL', async (t) => {
+  let r2Online = true
+  const request = global.fetch
+  t.mock.method(global, 'fetch', async (url, options) => {
+    if (String(url).startsWith('https://api.cloudflare.com/')) {
+      assert.match(
+        url,
+        /\/r2\/buckets\/test-media\/objects\/media\/[a-f0-9]{32}\.webp$/,
+      )
+      assert.equal(options.method, 'PUT')
+      assert.equal(
+        options.headers.Authorization,
+        'Bearer ' + process.env.CLOUDFLARE_R2_TOKEN,
+      )
+      assert.equal(options.headers['Content-Type'], 'image/webp')
+      return Response.json({ success: r2Online })
+    }
+    if (url !== 'https://challenges.cloudflare.com/turnstile/v0/siteverify')
+      return request(url, options)
+    assert.equal(options.body.get('secret'), process.env.TURNSTILE_SECRET_KEY)
+    const token = options.body.get('response')
+    if (token === 'offline') throw Error('offline')
+    return Response.json({
+      success: token !== 'invalid',
+      action: token === 'wrong-action' ? 'other' : 'admin_login',
+      hostname: token === 'wrong-host' ? 'other.test' : '127.0.0.1',
+    })
+  })
   execFileSync('node_modules/.bin/prisma', ['migrate', 'deploy'])
   const app = await createApp(false)
   t.after(async () => {
@@ -65,16 +113,18 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     method = body ? 'POST' : 'GET',
     key,
   ) {
+    const requestHeaders = { ...headers }
+    if (body instanceof FormData) delete requestHeaders['content-type']
     const res = await fetch(root + path, {
       method,
       headers: {
-        ...headers,
+        ...requestHeaders,
         ...(key ? { 'idempotency-key': key } : {}),
         cookie: Object.entries(cookies)
           .map(([k, v]) => k + '=' + v)
           .join('; '),
       },
-      body: JSON.stringify(body),
+      body: body instanceof FormData ? body : JSON.stringify(body),
     })
     for (const cookie of res.headers.getSetCookie()) {
       const [name, value] = cookie.split(';')[0].split('=')
@@ -102,10 +152,135 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
       .trim()
       .split(' ')
       .at(-1)
-    await api('auth/login', { email, password }, 201)
+    await api('auth/login', { email, password }, 400)
+    for (const turnstileToken of [
+      'invalid',
+      'wrong-host',
+      'wrong-action',
+      'offline',
+    ])
+      await api(
+        'auth/login',
+        { email, password, turnstileToken },
+        turnstileToken === 'offline' ? 503 : 403,
+      )
+    assert.equal(await db.session.count(), 0)
+    await api('auth/login', { email, password, turnstileToken: 'valid' }, 201)
     await api('me', undefined, 401)
+    await api('content', undefined, 401)
+    await api('content/media', {}, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)
     assert.equal((await api('me')).email, email)
+  })
+  await t.test('G.1 konten, versi, draf dan unggah R2', async () => {
+    const article = {
+      slug: 'contoh',
+      title: 'Judul',
+      body: 'Rahasia',
+      file: 'blog-1.webp',
+      tag: 'Tips',
+      published: false,
+    }
+    const slide = {
+      file: 'hero.webp',
+      title: 'Promo',
+      text: 'Coba',
+      accent: '',
+      to: '/blog/contoh',
+      action: 'Baca',
+      published: false,
+    }
+    const data = {
+      name: 'Tes',
+      tagline: '',
+      supportHours: '',
+      supportUrl: '',
+      instagram: '',
+      facebook: '',
+      tiktok: '',
+      logo: '',
+      favicon: '',
+      articles: [article],
+      slides: [slide],
+    }
+    const save = (changes, status) =>
+      api(
+        'content',
+        { version: 0, data: { ...data, ...changes } },
+        status,
+        'PATCH',
+      )
+    await save({ logo: '../x.png' }, 400)
+    await save({ instagram: 'javascript:alert(1)' }, 400)
+    await save({ slides: [{ ...slide, to: '//invalid.test' }] }, 400)
+    await save({ slides: [{ ...slide, published: true }] }, 400)
+    await save({ articles: [article, article] }, 400)
+    await save({}, 200)
+    await save({}, 409)
+    assert.equal((await api('content')).data.articles[0].body, 'Rahasia')
+    const publicData = (await api('../content')).data
+    assert.deepEqual(publicData.articles, [])
+    assert.deepEqual(publicData.slides, [])
+    await api(
+      'content',
+      {
+        version: 1,
+        data: {
+          ...data,
+          articles: [{ ...article, published: true }],
+          slides: [{ ...slide, published: true }],
+        },
+      },
+      200,
+      'PATCH',
+    )
+    const published = (await api('../content')).data
+    assert.equal(published.articles[0].slug, article.slug)
+    assert.equal(published.slides[0].to, slide.to)
+    await api(
+      'content',
+      {
+        version: 2,
+        data: {
+          ...data,
+          articles: [
+            { ...article, published: true, starts: '2099-01-01T00:00' },
+          ],
+          slides: [{ ...slide, published: true }],
+        },
+      },
+      200,
+      'PATCH',
+    )
+    const scheduled = (await api('../content')).data
+    assert.deepEqual(scheduled.articles, [])
+    assert.deepEqual(scheduled.slides, [])
+    const upload = (bytes, status) => {
+      const body = new FormData()
+      body.append(
+        'file',
+        new Blob([bytes], { type: 'image/webp' }),
+        'test.webp',
+      )
+      return api('content/media', body, status)
+    }
+    await upload('<svg></svg>', 400)
+    await upload(Buffer.alloc(2097153), 413)
+    const image = require('node:fs').readFileSync(
+      '../web/public/media/blog-1.webp',
+    )
+    r2Online = false
+    try {
+      await upload(image, 503)
+    } finally {
+      r2Online = true
+    }
+    const result = await upload(image, 201)
+    assert.match(result.file, /^[a-f0-9]{32}\.webp$/)
+    await db.storeContent.update({
+      where: { id: 1 },
+      data: { data: require('@prisma/client').Prisma.DbNull },
+    })
   })
   await t.test('F02 P01 P09 sinkron berulang, atomik dan gagal', async () => {
     await worker.work('balance')

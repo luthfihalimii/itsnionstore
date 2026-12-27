@@ -12,31 +12,29 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   ui: { colorMode: false },
   routeRules: {
-    '/': { prerender: process.env.NITRO_PRESET === 'cloudflare_module' },
+    '/**': {
+      headers: { 'content-security-policy': "frame-ancestors 'none'" },
+    },
     '/checkout': privatePage,
-    '/bantuan': { prerender: process.env.NITRO_PRESET === 'cloudflare_module' },
+    '/riwayat': privatePage,
     '/bantuan/pulihkan': privatePage,
     '/simulasi/**': privatePage,
     '/invoice/**': privatePage,
-    '/admin/**': {
-      ssr: false,
-      headers: {
-        'cache-control': 'private, no-store',
-        'referrer-policy': 'no-referrer',
-      },
-    },
+    '/admin/**': privatePage,
   },
   runtimeConfig: {
     public: {
       supportUrl: '',
       supportHours: '',
+      turnstileSiteKey: '',
+      r2Url: '',
       api: 'http://localhost:3001/api/v1/admin/',
     },
   },
   app: {
     head: {
       htmlAttrs: { lang: 'id' },
-      title: 'Toko top-up',
+      title: 'ItsNionStore',
       meta: [{ name: 'robots', content: 'noindex' }],
     },
   },

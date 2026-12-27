@@ -2,6 +2,8 @@
 import type { Listing, Ticket } from '@topup/shared'
 const props = defineProps<{ category?: string }>()
 const { get } = useStore()
+const { favorites, toggle, error: favoriteError } = useFavorites()
+const suggestions = useState<Listing['products']>('suggestions', () => [])
 const search = useState('search', () => '')
 const saved = useState('listing', () => ({ category: '', page: 1, scroll: 0 }))
 const returning = saved.value.category === (props.category || '')
@@ -23,7 +25,10 @@ async function load() {
   })
   try {
     const data = await get<Listing>('products?' + params)
-    if (id === sequence) result.value = data
+    if (id === sequence) {
+      result.value = data
+      suggestions.value = search.value.trim() ? data.products.slice(0, 5) : []
+    }
   } catch {
     if (id === sequence) failed.value = true
   } finally {
@@ -31,6 +36,7 @@ async function load() {
   }
 }
 watch(search, () => {
+  suggestions.value = []
   sequence++
   page.value = 1
   loading.value = true
@@ -64,22 +70,10 @@ function turn(step: number) {
 }
 </script>
 <template>
-  <div class="browse">
-    <h1>{{ category || 'Pilih produk' }}</h1>
-    <div class="finder">
-      <UInput
-        v-model="search"
-        type="search"
-        placeholder="Cari game atau operator"
-        aria-label="Cari game atau operator"
-        maxlength="80"
-        size="xl"
-      />
-      <UButton v-if="search" variant="link" @click="search = ''"
-        >Hapus pencarian</UButton
-      >
-    </div>
-    <div class="categories">
+  <div id="produk" class="browse">
+    <h2>{{ search ? 'Hasil pencarian' : category || 'Produk Unggulan' }}</h2>
+    <button v-if="search" @click="search = ''">Hapus pencarian</button>
+    <div v-if="result?.categories.length" class="categories">
       <NuxtLink to="/">Semua</NuxtLink>
       <NuxtLink
         v-for="c in result?.categories"
@@ -119,7 +113,7 @@ function turn(step: number) {
     <USkeleton v-for="n in 4" :key="n" class="h-40" />
   </div>
   <template v-else-if="result">
-    <p v-if="!result.products.length" role="status">
+    <p class="empty" v-if="!result.products.length" role="status">
       {{
         search
           ? 'Produk tidak ditemukan. Coba nama game atau operator lain.'
@@ -129,18 +123,27 @@ function turn(step: number) {
     <p v-else-if="result.products.every((p) => !p.minimum)" class="notice">
       Semua produk di halaman ini sedang gangguan.
     </p>
+    <p v-if="favoriteError" role="status">{{ favoriteError }}</p>
     <div class="tiles">
-      <NuxtLink
-        v-for="p in result.products"
-        :key="p.slug"
-        class="tile"
-        :to="'/produk/' + p.slug"
-      >
-        <span class="monogram" aria-hidden="true">{{ p.icon }}</span>
-        <strong>{{ p.name }}</strong>
-        <span v-if="p.minimum">Mulai {{ rp(p.minimum) }}</span
-        ><span v-else class="hold">⊘ Sedang gangguan</span>
-      </NuxtLink>
+      <div class="tile-wrap" v-for="p in result.products" :key="p.slug">
+        <NuxtLink class="tile" :to="'/produk/' + p.slug">
+          <StoreImage
+            :file="productImage(p.icon, p.category, p.slug)"
+            :fallback="cover(p.category, p.slug)"
+          />
+          <strong>{{ p.name }}</strong>
+          <span v-if="p.minimum">Mulai {{ rp(p.minimum) }}</span
+          ><span v-else class="hold">⊘ Sedang gangguan</span>
+        </NuxtLink>
+        <button
+          class="heart"
+          :aria-label="'Favorit ' + p.name"
+          :aria-pressed="favorites.includes(p.slug)"
+          @click="toggle(p.slug)"
+        >
+          {{ favorites.includes(p.slug) ? '♥' : '♡' }}
+        </button>
+      </div>
     </div>
     <div v-if="page > 1 || result.hasMore" class="heading">
       <UButton :disabled="page === 1" @click="turn(-1)">Sebelumnya</UButton

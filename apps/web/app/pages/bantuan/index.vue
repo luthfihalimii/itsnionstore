@@ -1,7 +1,10 @@
 <script setup lang="ts">
-const config = useRuntimeConfig().public
+const content = useContent()
+
 const contact = computed(() =>
-  /^https:\/\/[^/\s]+/.test(config.supportUrl) ? config.supportUrl : '',
+  /^https:\/\/[^/\s]+/.test(content.value.supportUrl)
+    ? content.value.supportUrl
+    : '',
 )
 const route = useRoute()
 const invoice = ref('')
@@ -30,7 +33,7 @@ async function copy() {
   <div class="split">
     <section class="panel stack">
       <h2>Hubungi bantuan resmi</h2>
-      <p>Jam layanan {{ config.supportHours || 'belum diumumkan' }}</p>
+      <p>Jam layanan {{ content.supportHours || 'belum diumumkan' }}</p>
       <label
         >Nomor invoice (jika ada)<UInput
           v-model.trim="invoice"

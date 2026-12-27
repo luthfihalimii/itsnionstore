@@ -375,6 +375,8 @@ export class Operations {
     return db.$transaction(async (tx) => {
       const c = await tx.review.findUniqueOrThrow({ where: { id } })
       const o = c.orderId ? await locked(tx, c.orderId) : null
+      if (b.summary && c.reason === 'WAITING_NOTIFICATION')
+        throw new ConflictException('Tunggu notifikasi pembayaran yang cocok.')
       if (
         b.summary &&
         ['DELIVERY_PENDING', 'CHECK_BLOCKED'].includes(c.reason) &&

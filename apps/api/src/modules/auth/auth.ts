@@ -21,9 +21,11 @@ import { parse } from 'cookie'
 import { verifySync } from 'otplib'
 import { db, audit, setting, amount } from '../../db'
 import { passwordKey, open, hash } from './security'
+import { verifyTurnstile } from './turnstile'
 
 export const Storefront = () => SetMetadata('storefront', true)
 class Login {
+  @ApiProperty() @Length(1, 2048) turnstileToken!: string
   @ApiProperty() @IsEmail() @Length(3, 254) email!: string
   @ApiProperty() @Length(1, 128) password!: string
 }
@@ -71,7 +73,11 @@ export class Guard implements CanActivate {
         throw new ForbiddenException()
     }
     if (Reflect.getMetadata('storefront', ctx.getClass())) return true
-    if (ctx.getClass() === Auth && ctx.getHandler().name !== 'me') return true
+    if (
+      ctx.getClass() === Auth &&
+      ['csrf', 'login', 'mfa', 'logout'].includes(ctx.getHandler().name)
+    )
+      return true
     const session = await db.session.findUnique({
       where: { hash: sessionHash(req) },
       include: { admin: true },
@@ -110,6 +116,7 @@ export class Auth {
     const email = b.email.toLowerCase()
     limit('ip:' + req.ip)
     limit('mail:' + hash(email))
+    await verifyTurnstile(b.turnstileToken)
     const admin = await db.admin.findUnique({ where: { email } })
     const [salt, expected] = admin?.password.split(':') || [random(), '']
     const actual = await passwordKey(b.password, salt)
