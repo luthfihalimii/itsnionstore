@@ -3,7 +3,12 @@ import type { Detail, Ticket, Purchase } from '@topup/shared'
 const { get, checkout, quote } = useStore()
 const { customer } = useCustomer()
 const draft = useDraft()
+const blocked = computed(
+  () =>
+    !!draft.value && needsNickname(draft.value.product, draft.value.nickname),
+)
 const paused = useState('paused', () => false)
+const offline = useState('offline', () => false)
 const attempt = ref(''),
   busy = ref(false),
   error = ref(''),
@@ -68,7 +73,39 @@ async function recover() {
     busy.value = false
   }
 }
+async function reconnect() {
+  const d = draft.value
+  if (!d || busy.value || attempt.value || unavailable.value) return
+  busy.value = true
+  try {
+    const current = await get<Detail>('products/' + d.product.slug)
+    const item = current.choices.find(
+      (c) => c.skuId === d.choice.skuId && c.available,
+    )
+    if (
+      !item ||
+      item.priceVersion !== d.choice.priceVersion ||
+      item.total !== d.choice.total ||
+      current.zone !== d.product.zone ||
+      current.nickname !== d.product.nickname
+    ) {
+      unavailable.value = true
+      error.value =
+        'Pilihan atau harga berubah saat offline. Pilih kembali nominal.'
+    } else if (promo.value) {
+      promo.value = undefined
+      error.value = 'Terapkan kembali promo untuk memeriksa potongan terbaru.'
+    }
+  } catch {
+    unavailable.value = true
+    error.value = 'Harga belum bisa diperbarui. Periksa kembali produk.'
+  } finally {
+    busy.value = false
+  }
+}
+onUnmounted(() => window.removeEventListener('online', reconnect))
 onMounted(() => {
+  window.addEventListener('online', reconnect)
   try {
     attempt.value = sessionStorage.getItem(storage) || ''
   } catch {
@@ -86,7 +123,8 @@ onMounted(() => {
   }
 })
 async function submit() {
-  if (busy.value || !draft.value || unavailable.value) return
+  if (offline.value || busy.value || !draft.value || unavailable.value) return
+  if (!attempt.value && blocked.value) return
   const d = draft.value
   busy.value = true
   error.value = ''
@@ -103,6 +141,7 @@ async function submit() {
     }
   }
   const input: Purchase = {
+    nicknameProof: d.nickname?.proof,
     accountId: customer.value?.id,
     skuId: d.choice.skuId,
     expectedTotal: total.value,
@@ -146,6 +185,7 @@ async function submit() {
       return
     }
     clear()
+    if (reason.data?.code === 'NICKNAME_REQUIRED') d.nickname = undefined
     if (
       reason.data?.code === 'PROMO_INVALID' ||
       reason.data?.code === 'PRICE_CHANGED'
@@ -264,6 +304,16 @@ function accept() {
           <dd>{{ rp(total) }}</dd>
         </div>
       </dl>
+      <NicknameCheck
+        v-if="draft.product.nickname && !attempt"
+        :product="draft.product"
+        :player-id="draft.playerId"
+        :zone-id="draft.zoneId"
+        :repeat-invoice="draft.repeatInvoice"
+        :valid="!busy && !offline"
+        :result="draft.nickname"
+        @change="draft.nickname = $event"
+      />
       <form
         v-if="!attempt && !changed && !unavailable"
         class="pair"
@@ -309,7 +359,7 @@ function accept() {
       >
     </template>
     <p v-if="error" role="alert">{{ error }}</p>
-    <template v-if="changed">
+    <template v-if="changed && !unavailable">
       <h2 id="change" tabindex="-1">
         Harga berubah. Periksa total baru sebelum lanjut.
       </h2>
@@ -317,13 +367,16 @@ function accept() {
         {{ rp(draft.choice.total) }} menjadi
         <strong>{{ rp(changed.total) }}</strong>
       </p>
-      <UButton block :disabled="paused" @click="accept"
+      <UButton
+        block
+        :disabled="offline || busy || paused || blocked"
+        @click="accept"
         >Setujui {{ rp(changed.total) }}</UButton
       >
     </template>
     <UButton
       v-else-if="draft && !unavailable"
-      :disabled="paused && !attempt"
+      :disabled="offline || ((paused || blocked) && !attempt)"
       block
       :loading="busy"
       @click="submit"

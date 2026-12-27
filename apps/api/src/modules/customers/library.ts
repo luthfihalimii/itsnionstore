@@ -16,8 +16,10 @@ import { key, open, seal } from '../auth/security'
 import { validTarget, category } from '../catalog/categories'
 import { requireCustomer } from './session'
 
-class ProductInput {
+class AccountInput {
   @IsUUID() accountId!: string
+}
+class ProductInput extends AccountInput {
   @Length(1, 100) @Matches(/^[a-z0-9-]+$/) slug!: string
 }
 class Favorite extends ProductInput {
@@ -46,12 +48,16 @@ export class Library {
   }
   @Get('targets') async list(
     @Req() req: Request,
+    @Query('accountId') accountId: string,
     @Query('slug') slug?: string,
   ) {
     if (slug !== undefined && (typeof slug !== 'string' || slug.length > 100))
       throw new BadRequestException()
     const items = await db.savedTarget.findMany({
-      where: { customerId: await requireCustomer(req), product: { slug } },
+      where: {
+        customerId: await requireCustomer(req, db, accountId || ''),
+        product: { slug },
+      },
       select: {
         id: true,
         alias: true,
@@ -111,8 +117,9 @@ export class Library {
   @Post('targets/:id/use') async use(
     @Req() req: Request,
     @Param('id') id: string,
+    @Body() b: AccountInput,
   ) {
-    const customerId = await requireCustomer(req)
+    const customerId = await requireCustomer(req, db, b.accountId)
     limit('target:' + customerId, 30)
     const target = await db.savedTarget.findFirstOrThrow({
       where: { id, customerId },
@@ -136,9 +143,10 @@ export class Library {
   @Post('targets/:id/remove') async remove(
     @Req() req: Request,
     @Param('id') id: string,
+    @Body() b: AccountInput,
   ) {
     await db.savedTarget.delete({
-      where: { id, customerId: await requireCustomer(req) },
+      where: { id, customerId: await requireCustomer(req, db, b.accountId) },
     })
     return { ok: true }
   }

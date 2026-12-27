@@ -4,34 +4,30 @@ const suggestions = useState<Card[]>('suggestions', () => [])
 const show = ref(false)
 const theme = useState('theme', () => 'dark')
 const { refreshCustomer } = useCustomer()
-function checkCustomer() {
-  if (!document.hidden)
-    refreshCustomer().catch(() => {
-      error.value = true
-    })
+const profileError = ref(false)
+async function checkCustomer() {
+  if (document.hidden) return
+  try {
+    await refreshCustomer()
+    profileError.value = false
+  } catch {
+    profileError.value = true
+  }
 }
 onMounted(() => {
   checkCustomer()
   document.addEventListener('visibilitychange', checkCustomer)
   window.addEventListener('pageshow', checkCustomer)
-  try {
-    if (localStorage.getItem('theme') === 'light') theme.value = 'light'
-  } catch {
-    /* Use default */
-  }
+  window.addEventListener('online', checkCustomer)
 })
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', checkCustomer)
   window.removeEventListener('pageshow', checkCustomer)
+  window.removeEventListener('online', checkCustomer)
 })
-useHead(() => ({ htmlAttrs: { 'data-theme': theme.value } }))
 function switchTheme() {
-  theme.value = theme.value === 'dark' ? 'light' : 'dark'
-  try {
-    localStorage.setItem('theme', theme.value)
-  } catch {
-    /* Keep the in-memory preference */
-  }
+  theme.value =
+    document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
 }
 function moveFocus(event: KeyboardEvent) {
   if (!['ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) return
@@ -110,10 +106,16 @@ async function latest() {
         ><NuxtLink to="/favorit" aria-label="Favorit">♡</NuxtLink
         ><button
           class="theme-switch"
-          :aria-label="theme === 'dark' ? 'Mode terang' : 'Mode gelap'"
+          :aria-label="
+            theme === 'system'
+              ? 'Mengikuti sistem, ganti tema'
+              : theme === 'dark'
+                ? 'Mode terang'
+                : 'Mode gelap'
+          "
           @click="switchTheme"
         >
-          {{ theme === 'dark' ? '☀' : '☾' }}
+          {{ theme === 'system' ? '◐' : theme === 'dark' ? '☀' : '☾' }}
         </button>
       </div>
       <div
@@ -173,6 +175,10 @@ async function latest() {
         Cek Pesanan
       </button>
       <p v-if="error" role="alert">Pesanan belum bisa dibuka. Coba lagi.</p>
+      <p v-if="profileError" role="alert">
+        Profil belum bisa dimuat.
+        <button @click="checkCustomer">Muat ulang profil</button>
+      </p>
     </nav>
   </header>
 </template>

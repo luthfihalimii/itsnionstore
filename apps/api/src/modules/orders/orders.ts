@@ -47,6 +47,8 @@ import { hash, seal, key, open as decrypt } from '../auth/security'
 import { describe, validTarget, category } from '../catalog/categories'
 import { reveal } from '../../jobs/state'
 import { reserve } from './reserve'
+import { invoicePdf } from './pdf'
+import { lookup, nicknamePolicy } from '../catalog/nickname'
 import {
   requireCustomer,
   sessionWhere,
@@ -80,8 +82,25 @@ class Destination {
   @Matches(/^\d{1,16}$/)
   zoneId?: string
 }
+class NicknameRequest {
+  @Matches(/^[a-z0-9-]{1,100}$/) slug!: string
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{1,32}$/)
+  playerId?: string
+  @ValidateIf((_, v) => v !== undefined) @Matches(/^\d{1,16}$/) zoneId?: string
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^INV-[A-F0-9]{20}$/)
+  repeatInvoice?: string
+}
 class Purchase {
-  @ValidateIf((_, v) => v !== undefined) @IsUUID() accountId?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{13}\.[a-f0-9]{64}$/)
+  nicknameProof?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @IsUUID()
+  accountId?: string
   @ValidateIf((_, v) => v !== undefined)
   @Matches(promoPattern)
   promoCode?: string
@@ -127,6 +146,30 @@ function digest(data: string) {
     .digest()
   return createHmac('sha256', lookupKey).update(data).digest('hex')
 }
+function proof(
+  product: { id: string; version: number },
+  policy: { game: string; simulation: boolean },
+  playerId: string,
+  zoneId: string | undefined,
+  expires: number,
+) {
+  return (
+    expires +
+    '.' +
+    digest(
+      JSON.stringify([
+        'nickname',
+        product.id,
+        product.version,
+        policy.game,
+        policy.simulation,
+        playerId,
+        zoneId,
+        expires,
+      ]),
+    )
+  )
+}
 export const owner = (req: Request) => ({
   hash: hash(cookies(req)[guestCookie] || ''),
   revokedAt: null,
@@ -146,8 +189,8 @@ export function owned(req: Request): Prisma.OrderWhereInput {
   return { OR: [guestOrders(req), accountOrders(req)] }
 }
 class Claim {
-  @IsUUID() accountId!: string
-  @Equals(true) consent!: boolean
+  @ApiProperty() @IsUUID() accountId!: string
+  @ApiProperty() @Equals(true) consent!: boolean
 }
 class Recovery {
   @ApiProperty() @Matches(/^.{0,128}$/) code!: string
@@ -292,6 +335,49 @@ function repeatable(req: Request, invoice: string) {
 @Storefront()
 @Controller()
 export class Orders {
+  @Post('nickname') async nickname(
+    @Req() req: Request,
+    @Body() input: NicknameRequest,
+  ) {
+    limit('nickname:' + req.ip, 10)
+    const product = await db.product.findFirstOrThrow({
+      where: {
+        slug: input.slug,
+        category: 'Game',
+        skus: { some: { active: true } },
+      },
+      include: { skus: { where: { active: true }, select: { id: true } } },
+    })
+    const policy = nicknamePolicy(product)
+    if (!policy) throw new NotFoundException()
+    let { playerId, zoneId } = input
+    if (input.repeatInvoice) {
+      if (playerId || zoneId) throw invalid()
+      const prior = await db.order.findFirstOrThrow({
+        where: {
+          ...repeatable(req, input.repeatInvoice),
+          slug: product.slug,
+          mappingVersion: product.version,
+          reservation: { skuId: { in: product.skus.map((s) => s.id) } },
+        },
+      })
+      const saved = JSON.parse(
+        decrypt(prior.destination, key('DESTINATION_KEY')),
+      )
+      playerId = saved.playerId
+      zoneId = saved.zoneId
+    }
+    if (!playerId || (product.mapping === 'ID') !== !zoneId) throw invalid()
+    limit('nickname-provider', 30)
+    const name = await lookup(policy.game, playerId, zoneId)
+    if (!name) return { found: false }
+    return {
+      found: true,
+      name,
+      simulation: policy.simulation,
+      proof: proof(product, policy, playerId, zoneId, Date.now() + 300000),
+    }
+  }
   @Post('promo-quote') async quote(@Req() req: Request, @Body() input: Quote) {
     limit('promo:' + req.ip, 30)
     const sku = await db.sku.findUniqueOrThrow({
@@ -560,6 +646,19 @@ export class Orders {
               ? meter
               : customerId
       if (!expected || (!playerId && zoneId)) throw invalid()
+      const policy = nicknamePolicy(product)
+      if (policy && (policy.mode === 'required' || b.nicknameProof)) {
+        const expires = Number(b.nicknameProof?.split('.')[0])
+        if (
+          !playerId ||
+          !(expires > Date.now()) ||
+          b.nicknameProof !== proof(product, policy, playerId, zoneId, expires)
+        )
+          throw new UnprocessableEntityException({
+            code: 'NICKNAME_REQUIRED',
+            message: 'Periksa kembali nickname sebelum membuat invoice.',
+          })
+      }
       const target =
         destination +
         (zoneId ? (product.mapping === 'ID_PIPE_ZONE' ? '|' : '') + zoneId : '')
@@ -701,16 +800,14 @@ export class Orders {
       },
     })
     return {
-      items: rows
-        .slice(0, 20)
-        .map(({ cases, ...row }) => ({
-          ...row,
-          canRepeat:
-            !cases.length &&
-            !row.refundStartedAt &&
-            row.paymentStatus === 'PAID' &&
-            row.fulfillmentStatus === 'SUCCESS',
-        })),
+      items: rows.slice(0, 20).map(({ cases, ...row }) => ({
+        ...row,
+        canRepeat:
+          !cases.length &&
+          !row.refundStartedAt &&
+          row.paymentStatus === 'PAID' &&
+          row.fulfillmentStatus === 'SUCCESS',
+      })),
       more: rows.length > 20,
     }
   }
@@ -744,6 +841,18 @@ export class Orders {
     if (attempt !== undefined && !isUUID(attempt, '4'))
       throw new BadRequestException()
     return this.read(req, { attempt })
+  }
+  @Get('orders/:invoice/pdf')
+  async pdf(
+    @Req() req: Request,
+    @Param('invoice') invoice: string,
+    @Res() res: Response,
+  ) {
+    limit('invoice-pdf:' + req.ip, 20)
+    const ticket = await this.read(req, { invoice })
+    res
+      .attachment(ticket.invoice + '.pdf')
+      .send(invoicePdf({ ...ticket, discount: ticket.discount ?? 0n }))
   }
   @Get('orders/:invoice')
   @ApiCookieAuth(guestCookie)

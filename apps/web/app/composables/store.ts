@@ -86,8 +86,24 @@ export function useStore() {
   }
   return { get, checkout, pay, recover, reveal, quote }
 }
+export type Nickname = {
+  pending?: boolean
+  invalid?: boolean
+  error?: string
+  name?: string
+  simulation?: boolean
+  proof?: string
+}
+export function needsNickname(product: Detail, result?: Nickname) {
+  return !!(
+    result?.pending ||
+    result?.invalid ||
+    (product.nickname === 'required' && !result?.proof)
+  )
+}
 export const useDraft = () =>
   useState<{
+    nickname?: Nickname
     product: Detail
     choice: Choice
     playerId: string

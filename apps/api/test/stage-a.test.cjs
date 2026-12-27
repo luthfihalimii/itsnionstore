@@ -14,6 +14,8 @@ Object.assign(process.env, {
   DATABASE_URL: url.href,
   WEB_ORIGIN: 'http://127.0.0.1:3107',
   SUPPLIER: 'fixture',
+  NICKNAME_GAMES: 'tes-browser:demo:optional',
+  GGAPI_KEY: randomUUID(),
   CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
   R2_BUCKET: 'test-media',
   CLOUDFLARE_R2_TOKEN: randomUUID(),
@@ -78,6 +80,17 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     GOOGLE_CLIENT_SECRET: randomUUID(),
   })
   t.mock.method(global, 'fetch', async (url, options) => {
+    if (String(url).startsWith('https://use.ggapi.co.id/')) {
+      assert.equal(options.headers['x-ggapi-co-id'], process.env.GGAPI_KEY)
+      const query = new URL(url).searchParams
+      assert.equal(query.get('game'), 'demo')
+      assert.equal(query.get('zone_id'), '123')
+      return Response.json(
+        query.get('user_id') === '001234567'
+          ? { found: true, nickname: 'Nion' }
+          : { found: true },
+      )
+    }
     if (String(url) === 'https://oauth2.googleapis.com/token') {
       assert.ok(options.body.get('code_verifier'))
       return Response.json({ access_token: options.body.get('code') })
@@ -96,7 +109,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
         process.env.MAILKETING_API_TOKEN,
       )
       mail.push(JSON.parse(options.body))
-      if (mail.at(-1).recipient === 'reject@example.test')
+      if (mail.reject || mail.at(-1).recipient === 'reject@example.test')
         return Response.json({ success: false })
       return Response.json({ success: true })
     }

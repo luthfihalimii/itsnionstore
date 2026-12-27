@@ -45,12 +45,14 @@ onMounted(() => {
   clock = setInterval(tick, 1000)
   timer = setInterval(load, 15000)
   document.addEventListener('visibilitychange', load)
+  window.addEventListener('online', load)
 })
 onUnmounted(() => {
   generation++
   clearInterval(clock)
   clearInterval(timer)
   document.removeEventListener('visibilitychange', load)
+  window.removeEventListener('online', load)
 })
 const route = useRoute()
 watch(() => route.path, load)

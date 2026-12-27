@@ -99,6 +99,23 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         assert.equal(ticket.fulfillmentStatus, o.fulfillmentStatus)
         assert.equal(ticket.paymentStatus, 'PAID')
         assert(!JSON.stringify(ticket).includes('bukti-rahasia'))
+        const pdf = await call('orders/' + o.invoice + '/pdf')
+        assert.match(pdf, /^%PDF-1\.4/)
+        assert(pdf.includes(o.invoice) && pdf.includes('WIB'))
+        assert(
+          pdf.includes(
+            (o === failed ? 'Utama' : 'Tambahan') +
+              ' / Dana dikembalikan / Rp24.500',
+          ),
+        )
+        assert(!/bukti-rahasia|001234567|https?:/.test(pdf))
+        await call(
+          'orders/' + o.invoice + '/pdf',
+          404,
+          undefined,
+          undefined,
+          true,
+        )
       }
     },
   )

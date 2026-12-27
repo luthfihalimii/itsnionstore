@@ -8,7 +8,7 @@ import {
   Res,
   UnauthorizedException,
 } from '@nestjs/common'
-import { IsEmail, Length, Matches } from 'class-validator'
+import { IsBoolean, IsEmail, IsUUID, Length, Matches } from 'class-validator'
 import type { Request, Response } from 'express'
 import { randomBytes } from 'node:crypto'
 import { db, audit } from '../../db'
@@ -20,12 +20,17 @@ import {
   customerCookie,
   minutes,
   random,
+  requireCustomer,
   sessionWhere,
   signIn,
 } from './session'
 
 class Address {
   @IsEmail() @Length(3, 254) email!: string
+}
+class EmailPreference {
+  @IsUUID() accountId!: string
+  @IsBoolean() enabled!: boolean
 }
 class CustomerLogin extends Address {
   @Length(1, 128) password!: string
@@ -46,17 +51,12 @@ async function issue(
   const code = randomBytes(16).toString('hex')
   const data = { hash: hash(code), expires: new Date(Date.now() + ttl * 60000) }
   await db.customerCode.deleteMany({ where: { expires: { lte: new Date() } } })
+  await sendCode(email, purpose, code, ttl)
   await db.customerCode.upsert({
     where: { email_purpose: { email, purpose } },
     create: { email, purpose, ...data },
     update: data,
   })
-  try {
-    await sendCode(email, purpose, code, ttl)
-  } catch (e) {
-    await db.customerCode.deleteMany({ where: { hash: data.hash } })
-    throw e
-  }
   return { ok: true }
 }
 async function confirm(
@@ -116,6 +116,8 @@ export class Customers {
             email: true,
             password: true,
             googleSub: true,
+            emailSubscription: true,
+            emailFailed: true,
             favorites: {
               select: { product: { select: { slug: true } } },
               orderBy: { createdAt: 'desc' },
@@ -135,8 +137,24 @@ export class Customers {
       email: c?.email,
       hasPassword: !!c?.password,
       linked: !!c?.googleSub,
+      emailUpdates: !!c?.emailSubscription,
+      emailFailed: !!c?.emailFailed,
       favorites: c?.favorites.map((f) => f.product.slug) ?? [],
     }
+  }
+  @Post('email-updates') async emailUpdates(
+    @Req() req: Request,
+    @Body() b: EmailPreference,
+  ) {
+    const id = await requireCustomer(req, db, b.accountId)
+    await db.customer.updateMany({
+      where: { id, ...(b.enabled ? { emailSubscription: null } : {}) },
+      data: {
+        emailSubscription: b.enabled ? random() : null,
+        emailFailed: false,
+      },
+    })
+    return { ok: true }
   }
   @Post('register') register(@Req() req: Request, @Body() b: Address) {
     return issue(req, b.email, 'register')

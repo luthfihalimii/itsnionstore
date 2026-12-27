@@ -41,12 +41,14 @@ onMounted(() => {
   document.addEventListener('visibilitychange', hide)
   window.addEventListener('pagehide', hide)
   window.addEventListener('blur', hide)
+  window.addEventListener('offline', hide)
 })
 onBeforeUnmount(() => {
   hide()
   document.removeEventListener('visibilitychange', hide)
   window.removeEventListener('pagehide', hide)
   window.removeEventListener('blur', hide)
+  window.removeEventListener('offline', hide)
 })
 </script>
 <template>

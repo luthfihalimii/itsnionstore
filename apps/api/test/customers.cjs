@@ -37,6 +37,13 @@ module.exports = async function customers(t, db, { call, jar }, mail) {
       assert.equal(mail.at(-1).recipient, email)
       await request(jar, 'customer/login', login, 401)
       const verify = { code: code(), password }
+      mail.reject = true
+      try {
+        await request(jar, 'customer/register', { email }, 503)
+        await request(jar, 'customer/verify', { code: code(), password }, 400)
+      } finally {
+        mail.reject = false
+      }
       await request(jar, 'customer/verify', verify)
       await request(jar, 'customer/verify', verify, 400)
       await request(jar, 'customer/login', login)
@@ -78,6 +85,10 @@ module.exports = async function customers(t, db, { call, jar }, mail) {
       20,
     )
     await request(other, path + '/reveal', {}, 404)
+    const pdf = await request(second, path + '/pdf')
+    assert(!/01234567890123456789|00123456789|https?:/.test(pdf))
+    await request(guest, path + '/pdf', undefined, 404)
+    await request(other, path + '/pdf', undefined, 404)
     await request(guest, path + '/reveal', {}, 404)
     await request(other, path, undefined, 404)
     await request(guest, path, undefined, 404)
@@ -109,20 +120,34 @@ module.exports = async function customers(t, db, { call, jar }, mail) {
         alias: 'Kedua',
         zoneId: '456',
       })
-      const list = await request(second, 'customer/targets')
+      const account = { accountId: data.accountId }
+      const listPath = 'customer/targets?accountId=' + account.accountId
+      await request(other, listPath, undefined, 409)
+      const list = await request(second, listPath)
       assert.equal(list.items.length, 2)
       assert(!JSON.stringify(list).includes(data.playerId))
       const path = 'customer/targets/' + a.id
-      await request(other, path + '/use', {}, 404)
-      assert.equal((await request(second, path + '/use', {})).zoneId, '123')
+      await request(
+        other,
+        path + '/use',
+        { accountId: (await request(other, 'customer')).id },
+        404,
+      )
+      await request(other, path + '/use', account, 409)
+      await request(other, path + '/remove', account, 409)
       assert.equal(
-        (await request(second, 'customer/targets/' + b.id + '/use', {})).zoneId,
+        (await request(second, path + '/use', account)).zoneId,
+        '123',
+      )
+      assert.equal(
+        (await request(second, 'customer/targets/' + b.id + '/use', account))
+          .zoneId,
         '456',
       )
       await request(second, path, { ...data, zoneId: '789' })
-      assert.equal((await request(jar, path + '/use', {})).zoneId, '789')
-      await request(second, path + '/remove', {})
-      await request(jar, path + '/use', {}, 404)
+      assert.equal((await request(jar, path + '/use', account)).zoneId, '789')
+      await request(second, path + '/remove', account)
+      await request(jar, path + '/use', account, 404)
       await db.sku.update({
         where: { code: 'GAME85' },
         data: { active: false },
@@ -197,11 +222,97 @@ module.exports = async function customers(t, db, { call, jar }, mail) {
         )
       } finally {
         doku.createSession = orig
-        await db.reservation.updateMany({
-          where: { order: { invoice } },
-          data: { releasedAt: new Date() },
+      }
+    },
+  )
+  await t.test(
+    'F43 persetujuan email, status terbaru, deduplikasi dan kegagalan terisolasi',
+    async () => {
+      const worker = new (require('../dist/jobs/worker').Worker)()
+      const { queueEmail } = require('../dist/modules/customers/mailketing')
+      const { id: accountId, emailUpdates } = await request(jar, 'customer')
+      assert.equal(emailUpdates, false)
+      const path = 'customer/email-updates'
+      const enable = { accountId, enabled: true }
+      await request(other, path, enable, 409)
+      const order = await db.order.findFirstOrThrow({
+        where: { customerId: accountId, category: 'Token PLN' },
+      })
+      await queueEmail(db, order, 'SUCCESS')
+      assert.equal(await worker.run(true), false)
+      await request(jar, path, enable)
+      assert.equal((await request(second, 'customer')).emailUpdates, true)
+      const count = mail.length
+      await queueEmail(db, order, 'SUCCESS')
+      await queueEmail(db, order, 'SUCCESS')
+      await worker.run(true)
+      await queueEmail(db, order, 'PAID')
+      await worker.run(true)
+      assert.equal(mail.length, count + 1)
+      assert.equal(mail.at(-1).recipient, email)
+      assert(mail.at(-1).content.includes(order.invoice))
+      assert(
+        !/01234567890123456789|00123456789|https?:/.test(mail.at(-1).content),
+      )
+      const refund = await db.refund.findFirstOrThrow({
+        where: { status: 'REFUNDED', receipt: { primary: true } },
+        include: { receipt: { select: { orderId: true } } },
+      })
+      const where = { id: refund.receipt.orderId }
+      const refunded = await db.order.findUniqueOrThrow({ where })
+      const claimPath = 'orders/' + refunded.invoice + '/claim'
+      const consent = { consent: true, accountId }
+      await request(jar, claimPath, consent, 404)
+      // Reuse the F24 refund while preserving the guest recovery fixture for Chromium.
+      try {
+        const owned = await db.order.update({
+          where,
+          data: { customerId: accountId },
+        })
+        await queueEmail(db, owned, refund.id)
+        await worker.run(true)
+      } finally {
+        await db.order.update({
+          where,
+          data: { customerId: refunded.customerId },
         })
       }
+      assert.equal(mail.at(-1).subject, 'Dana dikembalikan')
+      assert(mail.at(-1).content.includes('Rp24.500'))
+      assert(!/bukti-rahasia|001234567|https?:/.test(mail.at(-1).content))
+      const { invoice } = await request(
+        second,
+        'orders/history?category=Pulsa&status=PENDING',
+      ).then((r) => r.items[0])
+      await request(second, 'payments/simulate', { invoice }, 200)
+      await worker.run()
+      await worker.run(true)
+      assert.equal(mail.at(-1).subject, 'Pembayaran diterima')
+      await worker.run()
+      mail.reject = true
+      try {
+        for (let i = 0; i < 5; i++) {
+          await db.job.updateMany({
+            where: { kind: { startsWith: 'mail:' }, state: 'QUEUED' },
+            data: { due: new Date(0) },
+          })
+          assert.equal(await worker.run(true), true)
+        }
+      } finally {
+        mail.reject = false
+      }
+      assert.equal(await worker.run(true), false)
+      const profile = await request(second, 'customer')
+      assert(!profile.emailUpdates && profile.emailFailed)
+      const ticket = await request(second, 'orders/' + invoice)
+      assert.equal(ticket.fulfillmentStatus, 'SUCCESS')
+      assert.equal(ticket.caseStatus, 'NONE')
+      await request(jar, path, enable)
+      await queueEmail(db, order, 'SUCCESS')
+      await request(jar, path, { ...enable, enabled: false })
+      const length = mail.length
+      await worker.run(true)
+      assert.equal(mail.length, length)
     },
   )
   await t.test(
@@ -216,15 +327,38 @@ module.exports = async function customers(t, db, { call, jar }, mail) {
       await request(device, 'guest-sessions/csrf')
       await oauth(device, {}, '', 400)
       await oauth(device, {}, 'same', 409)
-      await request(jar, 'customer/google/start', { password: 'wrong' }, 401)
-      await oauth(jar, { password }, 'same')
+      const accountId = (await request(jar, 'customer')).id
+      await request(
+        other,
+        'customer/google/start',
+        { accountId, password },
+        409,
+      )
+      await request(
+        jar,
+        'customer/google/start',
+        { accountId, password: 'wrong' },
+        401,
+      )
+      await oauth(jar, { accountId, password }, 'same')
       await oauth(device, {}, 'same')
       assert.equal((await request(device, 'customer')).email, email)
-      await request(jar, 'customer/google/unlink', { password })
+      await request(
+        other,
+        'customer/google/unlink',
+        { accountId, password },
+        409,
+      )
+      await request(jar, 'customer/google/unlink', { accountId, password })
       await request(device, 'customer/logout', {})
       await oauth(device, {}, 'same', 409)
       await oauth(device, {}, 'new')
-      await request(device, 'customer/google/unlink', { password }, 409)
+      await request(
+        device,
+        'customer/google/unlink',
+        { accountId: (await request(device, 'customer')).id, password },
+        409,
+      )
     },
   )
   await t.test(

@@ -4,14 +4,19 @@ type CustomerProfile = {
   googleEnabled: boolean
   linked: boolean
   hasPassword: boolean
+  emailUpdates: boolean
+  emailFailed: boolean
   favorites: string[]
 }
 export function useCustomer() {
   const customer = useState<CustomerProfile | null>('customer', () => null)
+  const revision = useState('customer-revision', () => 0)
   const { get } = useStore()
   const baseURL = useRuntimeConfig().public.api.replace(/admin\/?$/, '')
   async function refreshCustomer() {
+    const request = ++revision.value
     const profile = await get<CustomerProfile>('customer')
+    if (request !== revision.value) return
     if (customer.value && customer.value.id !== profile.id) {
       location.reload()
       return
@@ -39,5 +44,5 @@ export function useCustomer() {
       )
     }
   }
-  return { customer, refreshCustomer, post }
+  return { customer, refreshCustomer, post, revision }
 }

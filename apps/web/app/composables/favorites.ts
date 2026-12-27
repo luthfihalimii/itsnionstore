@@ -1,15 +1,16 @@
 export function useFavorites() {
   const local = useState<string[]>('favorites', () => [])
-  const { customer, post, refreshCustomer } = useCustomer()
+  const { customer, post, refreshCustomer, revision } = useCustomer()
   const favorites = computed(() =>
     customer.value?.id ? customer.value.favorites : local.value,
   )
   const error = ref('')
   const busy = ref(false)
   onMounted(() => {
-    refreshCustomer().catch(() => {
-      error.value = 'Favorit akun belum bisa dimuat.'
-    })
+    if (customer.value)
+      refreshCustomer().catch(() => {
+        error.value = 'Favorit akun belum bisa dimuat.'
+      })
     try {
       const stored = JSON.parse(
         localStorage.getItem('favorite-products') || '[]',
@@ -37,6 +38,7 @@ export function useFavorites() {
           slug,
           saved,
         })
+        revision.value++
         customer.value.favorites = next
       } catch {
         error.value = 'Favorit belum diperbarui. Periksa sesi akun.'

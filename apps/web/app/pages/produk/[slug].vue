@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Detail } from '@topup/shared'
+import type { Nickname } from '~/composables/store'
 definePageMeta({ key: (route) => route.path })
 const slug = String(useRoute().params.slug)
 const { get } = useStore()
@@ -19,6 +20,7 @@ const old =
 const player = ref(old?.playerId || ''),
   zone = ref(old?.zoneId || ''),
   selected = ref(old?.choice.skuId || '')
+const nickname = ref<Nickname | undefined>(old?.nickname)
 const flashes = useFlashes()
 const requested = useRoute().query.flash
 const sales = computed(() => {
@@ -153,12 +155,14 @@ function review() {
   if (
     paused.value ||
     !product.value ||
+    needsNickname(product.value, nickname.value) ||
     !choice.value ||
     !validPlayer.value ||
     !validZone.value
   )
     return
   draft.value = {
+    nickname: nickname.value,
     product: product.value,
     flashCode: sale(choice.value.skuId)?.code,
     choice: choice.value,
@@ -173,8 +177,12 @@ function focus() {
 onMounted(() => {
   if (!old) draft.value = null
   document.addEventListener('visibilitychange', focus)
+  window.addEventListener('online', focus)
 })
-onUnmounted(() => document.removeEventListener('visibilitychange', focus))
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', focus)
+  window.removeEventListener('online', focus)
+})
 </script>
 <template>
   <NuxtLink to="/">Kembali ke katalog</NuxtLink>
@@ -244,6 +252,15 @@ onUnmounted(() => document.removeEventListener('visibilitychange', focus))
               }}</span></label
             >
           </div>
+          <NicknameCheck
+            v-if="product.nickname"
+            :product="product"
+            :player-id="number"
+            :zone-id="zone"
+            :valid="!!validPlayer && validZone"
+            :result="nickname"
+            @change="nickname = $event"
+          />
           <SavedTargets
             v-if="customer?.id && !pln"
             :slug="slug"
@@ -326,7 +343,13 @@ onUnmounted(() => document.removeEventListener('visibilitychange', focus))
           <UButton
             type="submit"
             block
-            :disabled="paused || !choice || !validPlayer || !validZone"
+            :disabled="
+              paused ||
+              !choice ||
+              !validPlayer ||
+              !validZone ||
+              needsNickname(product, nickname)
+            "
             >Periksa pesanan</UButton
           >
         </div>

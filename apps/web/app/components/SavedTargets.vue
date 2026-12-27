@@ -23,7 +23,10 @@ watch(selected, () => {
 async function load() {
   items.value = (
     await get<{ items: Entry[] }>(
-      'customer/targets?slug=' + encodeURIComponent(props.slug),
+      'customer/targets?accountId=' +
+        customer.value?.id +
+        '&slug=' +
+        encodeURIComponent(props.slug),
     )
   ).items
 }
@@ -35,12 +38,20 @@ onMounted(() =>
 async function act(action: 'use' | 'save' | 'remove') {
   if (busy.value) return
   const id = selected.value
+  const accountId = customer.value?.id
   const path = 'customer/targets' + (id ? '/' + id : '')
   busy.value = true
   message.value = ''
   try {
     if (action === 'use') {
-      const value = await post<Value>(path + '/use')
+      const { playerId, zoneId, operator } = props
+      const value = await post<Value>(path + '/use', { accountId })
+      if (
+        playerId !== props.playerId ||
+        zoneId !== props.zoneId ||
+        operator !== props.operator
+      )
+        return
       if (value.slug !== props.slug) throw Error('Produk sudah berubah.')
       emit('use', value)
       message.value = 'Periksa kembali tujuan sebelum melanjutkan.'
@@ -48,7 +59,7 @@ async function act(action: 'use' | 'save' | 'remove') {
     }
     if (action === 'remove') {
       if (!window.confirm('Hapus tujuan ini dari akun?')) return
-      await post(path + '/remove')
+      await post(path + '/remove', { accountId })
     } else {
       if (
         id &&
@@ -56,7 +67,7 @@ async function act(action: 'use' | 'save' | 'remove') {
       )
         return
       await post(path, {
-        accountId: customer.value?.id,
+        accountId,
         slug: props.slug,
         alias: alias.value,
         playerId: props.playerId,

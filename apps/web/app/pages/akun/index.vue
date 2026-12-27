@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { customer, post } = useCustomer()
+const { customer, post, refreshCustomer } = useCustomer()
 const route = useRoute()
 const actions = {
   login: ['Masuk ke akun', 'Masuk'],
@@ -31,10 +31,21 @@ async function submit(action: string) {
   busy.value = true
   message.value = ''
   try {
+    if (action === 'email-updates') {
+      await post('customer/email-updates', {
+        accountId: customer.value?.id,
+        enabled: !customer.value?.emailUpdates,
+      })
+      await refreshCustomer()
+      message.value = 'Pilihan notifikasi disimpan.'
+      return
+    }
     if (action === 'google/start') {
       const { url } = await post<{ url: string }>(
         'customer/google/start',
-        customer.value?.id ? { password: password.value } : {},
+        customer.value?.id
+          ? { accountId: customer.value.id, password: password.value }
+          : {},
       )
       location.assign(url)
       return
@@ -43,7 +54,7 @@ async function submit(action: string) {
       action === 'logout'
         ? {}
         : action === 'google/unlink'
-          ? { password: password.value }
+          ? { accountId: customer.value?.id, password: password.value }
           : confirming.value
             ? { code: code.value, password: password.value }
             : action === 'login'
@@ -75,6 +86,27 @@ async function submit(action: string) {
       <NuxtLink to="/riwayat">Riwayat dan klaim pesanan tamu</NuxtLink>
       <NuxtLink to="/favorit">Produk favorit</NuxtLink>
       <NuxtLink to="/#produk">Kelola tujuan di halaman produk</NuxtLink>
+      <div>
+        <h2>Notifikasi transaksi</h2>
+        <p>
+          Kirim kabar pembayaran, pengiriman dan pengembalian dana ke
+          {{ customer.email }} melalui Mailketing.
+        </p>
+        <p v-if="customer.emailFailed" role="alert">
+          Pengiriman gagal berulang kali. Notifikasi dijeda. Periksa alamat
+          email sebelum mengaktifkannya kembali.
+        </p>
+        <UButton
+          variant="outline"
+          :disabled="busy"
+          @click="submit('email-updates')"
+          >{{
+            customer.emailUpdates
+              ? 'Matikan notifikasi email'
+              : 'Aktifkan notifikasi email'
+          }}</UButton
+        >
+      </div>
       <template v-if="customer.googleEnabled || customer.linked">
         <h2>{{ customer.linked ? 'Google tertaut' : 'Tautkan Google' }}</h2>
         <form

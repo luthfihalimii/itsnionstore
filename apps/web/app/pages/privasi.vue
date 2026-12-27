@@ -13,7 +13,15 @@
     <p>
       Jika Anda membuat akun, toko menyimpan email dan mengirim kode verifikasi
       serta pemulihan melalui Mailketing. Saat masuk dengan Google, toko memakai
-      pengenal akun Google dan alamat email terverifikasi.
+      pengenal akun Google dan alamat email terverifikasi. Jika Anda
+      mengaktifkan notifikasi transaksi, Mailketing juga menerima ringkasan
+      status, nomor invoice, kategori dan nominal. Matikan kapan saja di halaman
+      Akun.
+    </p>
+    <p>
+      Saat Anda memilih Cek nickname pada game yang didukung, toko mengirim kode
+      game, ID pemain dan zona yang diperlukan ke GGapi untuk memeriksa akun.
+      Halaman offline tidak menyimpan invoice atau token.
     </p>
     <p>
       Favorit tamu disimpan di browser. Favorit akun dan tujuan yang Anda pilih

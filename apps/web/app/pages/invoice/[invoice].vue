@@ -2,6 +2,7 @@
 import type { Ticket } from '@topup/shared'
 definePageMeta({ key: (route) => route.path })
 const { get, pay } = useStore()
+const offline = useState('offline', () => false)
 const { customer, post } = useCustomer()
 const consent = ref(false),
   claiming = ref(false)
@@ -13,7 +14,8 @@ async function claim() {
       consent: true,
       accountId: customer.value?.id,
     })
-    await load()
+    if (busy.value) reloadAfterRead = true
+    else await load()
   } catch (e) {
     message.value = (e as Error).message
   } finally {
@@ -22,6 +24,8 @@ async function claim() {
 }
 const route = useRoute()
 const path = 'orders/' + encodeURIComponent(String(route.params.invoice))
+const pdf =
+  useRuntimeConfig().public.api.replace(/admin\/?$/, '') + path + '/pdf'
 const data = ref<Ticket>(),
   denied = ref(false),
   error = ref(false),
@@ -32,6 +36,7 @@ const message = ref(''),
   returned = ref(route.query.return === '1')
 const seconds = ref(0)
 let start = 0,
+  reloadAfterRead = false,
   deadline = 0,
   stopped = false
 let poll: ReturnType<typeof setTimeout>, clock: ReturnType<typeof setInterval>
@@ -55,6 +60,7 @@ const countdown = computed(
 )
 const canPay = computed(
   () =>
+    !offline.value &&
     !verifying.value &&
     !error.value &&
     data.value?.actions.some((a) => a === 'PAY' || a === 'RESUME'),
@@ -108,7 +114,10 @@ async function load() {
     } else error.value = true
   } finally {
     busy.value = false
-    schedule()
+    if (reloadAfterRead) {
+      reloadAfterRead = false
+      await load()
+    } else schedule()
   }
 }
 function resume() {
@@ -314,6 +323,7 @@ onUnmounted(() => {
         >Daftar setelah pembelian</NuxtLink
       >
       <p>Terakhir diperbarui {{ wib(data.updatedAt) }}</p>
+      <a :href="pdf" download>Unduh invoice PDF</a>
       <p v-if="message" role="status">{{ message }}</p>
       <template v-if="canPay">
         <div class="pair countdown">

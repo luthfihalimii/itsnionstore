@@ -58,6 +58,8 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 - Mode simulasi (`SUPPLIER=fixture`) ditolak saat `NODE_ENV=production`.
 - Batasi laju endpoint autentikasi, checkout, dan pencarian invoice. Invoice tamu memerlukan sesi asal atau sesi pemulihan. Invoice akun memerlukan sesi pelanggan aktif, termasuk saat replay, pembayaran dan pembukaan token. Klaim memerlukan bukti akses tamu dan persetujuan satu invoice.
 - Pisahkan cookie admin, pelanggan dan tamu. Simpan kredensial Mailketing dan Google hanya di API. Gunakan simulasi pada tes.
+- Cek nickname GGapi hanya untuk game yang dipetakan di server. Jangan simpan URL lookup, ID pemain atau kunci GGapi di log. Mode wajib memerlukan bukti server yang masih berlaku untuk tujuan tersebut.
+- Kirim email transaksi hanya atas persetujuan akun terverifikasi. Kegagalan email tidak mengubah pesanan. PDF mengikuti hak akses invoice. Jangan masukkan tujuan lengkap, token atau URL pembayaran ke PDF, notifikasi atau cache PWA.
 
 ## Pengujian
 

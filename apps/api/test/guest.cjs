@@ -32,6 +32,15 @@ module.exports = async function guestTests(t, db, root, sku, api) {
       const [name, value] = cookie.split(';')[0].split('=')
       session[name] = value
     }
+    if (res.headers.get('content-type') === 'application/pdf') {
+      assert.equal(res.status, status)
+      assert.match(
+        res.headers.get('content-disposition'),
+        /^attachment; filename="INV-[A-F0-9]{20}\.pdf"$/,
+      )
+      assert.equal(res.headers.get('cache-control'), 'private, no-store')
+      return Buffer.from(await res.arrayBuffer()).toString('latin1')
+    }
     const data = await res.json()
     assert.ok(
       [status].flat().includes(res.status),
@@ -105,6 +114,81 @@ module.exports = async function guestTests(t, db, root, sku, api) {
     assert.deepEqual(changed.fields, { total: '24500', priceVersion: 4 })
     assert.equal(await db.reservation.count({ where: { releasedAt: null } }), 0)
   })
+  await t.test(
+    'F40 cek ID dan zona, bukti wajib dan gangguan provider',
+    async () => {
+      const target = { slug: 'arena', ...input.destination }
+      await call('nickname', 404, target)
+      const previous = process.env.NICKNAME_GAMES
+      try {
+        process.env.NICKNAME_GAMES = 'arena:demo:required'
+        await call('nickname', 422, {
+          slug: 'arena',
+          playerId: target.playerId,
+        })
+        assert.equal(
+          (await call('nickname', 201, { ...target, zoneId: '999' })).found,
+          false,
+        )
+        await call('nickname', 503, { ...target, playerId: '503' })
+        const { proof, simulation } = await call('nickname', 201, target)
+        assert.equal(simulation, true)
+        for (const b of [
+          input,
+          {
+            ...input,
+            nicknameProof: proof,
+            destination: { ...input.destination, zoneId: '456' },
+          },
+        ]) {
+          assert.equal(
+            (await call('orders', 422, b, randomUUID())).code,
+            'NICKNAME_REQUIRED',
+          )
+        }
+        assert.equal(
+          await db.reservation.count({ where: { releasedAt: null } }),
+          0,
+        )
+        const key = randomUUID()
+        const verified = { ...input, nicknameProof: proof }
+        const visitor = {}
+        await call(
+          'guest-sessions/csrf',
+          200,
+          undefined,
+          undefined,
+          false,
+          visitor,
+        )
+        await call('guest-sessions', 201, {}, undefined, false, visitor)
+        const { invoice } = await call(
+          'orders',
+          201,
+          verified,
+          key,
+          false,
+          visitor,
+        )
+        assert.equal(
+          (await call('orders', 200, verified, key, false, visitor)).invoice,
+          invoice,
+        )
+        await db.order.update({
+          where: { invoice },
+          data: { expiresAt: new Date(0) },
+        })
+        await new Expiry().release()
+        process.env.SUPPLIER = 'digiflazz'
+        const { lookup } = require('../dist/modules/catalog/nickname')
+        assert.equal(await lookup('demo', target.playerId, '123'), 'Nion')
+        await assert.rejects(lookup('demo', '1', '123'), /terganggu/)
+      } finally {
+        process.env.SUPPLIER = 'fixture'
+        process.env.NICKNAME_GAMES = previous
+      }
+    },
+  )
   await t.test(
     'G.2 kategori, pemeliharaan, promo atomik dan riwayat privat',
     async () => {

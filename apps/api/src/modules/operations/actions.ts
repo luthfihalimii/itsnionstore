@@ -23,6 +23,7 @@ import { db, audit } from '../../db'
 import { locked, protect, minute } from '../../jobs/state'
 import { limit, type AdminRequest } from '../auth/auth'
 import { hash, passwordKey } from '../auth/security'
+import { queueEmail } from '../customers/mailketing'
 
 class Reauth {
   @ApiProperty() @Length(1, 128) password!: string
@@ -276,6 +277,7 @@ export class Actions {
               : { status, started: now },
         })
       }
+      if (status === 'REFUNDED') await queueEmail(tx, o, refund.id)
       await tx.refundAttempt.create({
         data: { key, fingerprint, refundId: refund.id, status },
       })

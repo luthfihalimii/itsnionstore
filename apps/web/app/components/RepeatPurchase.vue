@@ -5,12 +5,18 @@ const props = defineProps<{
 }>()
 const { get } = useStore()
 const message = ref('')
+const latest = useState('repeat-request', () => 0)
+let active = true
+onBeforeUnmount(() => {
+  active = false
+})
 const draft = useDraft(),
   repeating = ref(false),
   repeatUnavailable = ref(false)
 async function repeat() {
   const ticket = props.ticket
   if (repeating.value) return
+  const request = ++latest.value
   repeating.value = true
   repeatUnavailable.value = false
   message.value = ''
@@ -19,6 +25,7 @@ async function repeat() {
       'orders/' + ticket.invoice + '/repeat',
     )
     const product = await get<Detail>('products/' + ticket.slug)
+    if (!active || request !== latest.value) return
     const choice = product.choices.find((c) => c.skuId === skuId && c.available)
     if (!choice) {
       repeatUnavailable.value = true

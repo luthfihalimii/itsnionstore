@@ -50,6 +50,7 @@ watch(search, () => {
   timer = setTimeout(load, 200)
 })
 onMounted(async () => {
+  window.addEventListener('online', load)
   await load()
   if (returning && saved.value.scroll) {
     await nextTick()
@@ -69,7 +70,10 @@ onBeforeRouteLeave((to) => {
     scroll: to.path.startsWith('/produk/') ? window.scrollY : 0,
   }
 })
-onUnmounted(() => clearTimeout(timer))
+onUnmounted(() => {
+  window.removeEventListener('online', load)
+  clearTimeout(timer)
+})
 function turn(step: number) {
   page.value += step
   load()

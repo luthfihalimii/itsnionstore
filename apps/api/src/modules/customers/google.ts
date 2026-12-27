@@ -8,7 +8,7 @@ import {
   Res,
   ServiceUnavailableException,
 } from '@nestjs/common'
-import { isEmail, Length, Matches, ValidateIf } from 'class-validator'
+import { isEmail, IsUUID, Length, Matches, ValidateIf } from 'class-validator'
 import type { Request, Response } from 'express'
 import { createHash } from 'node:crypto'
 import { db, setting } from '../../db'
@@ -23,6 +23,9 @@ import {
 } from './session'
 
 class GoogleStart {
+  @ValidateIf((b, v) => !!b.password || v !== undefined)
+  @IsUUID()
+  accountId?: string
   @ValidateIf((_, v) => v !== undefined) @Length(1, 128) password?: string
 }
 class GoogleResult {
@@ -74,8 +77,8 @@ async function identity(code: string, verifier: string) {
     )
   }
 }
-async function recheck(req: Request, password: string) {
-  const id = await requireCustomer(req)
+async function recheck(req: Request, password: string, accountId?: string) {
+  const id = await requireCustomer(req, db, accountId)
   const c = await db.customer.findUniqueOrThrow({ where: { id } })
   if (!c.password)
     throw new ConflictException('Buat kata sandi sebelum melepas Google.')
@@ -101,7 +104,7 @@ export class Google {
         'Konfirmasi kata sandi untuk menautkan Google.',
       )
     if (b.password) {
-      const c = await recheck(req, b.password)
+      const c = await recheck(req, b.password, b.accountId)
       if (c.googleSub) throw new ConflictException('Google sudah ditautkan.')
     }
     const verifier = random(),
@@ -183,7 +186,7 @@ export class Google {
   @Post('unlink') async unlink(@Req() req: Request, @Body() b: GoogleStart) {
     limit('google:' + req.ip, 20)
     if (!b.password) throw new BadRequestException()
-    const c = await recheck(req, b.password)
+    const c = await recheck(req, b.password, b.accountId)
     await db.customer.update({
       where: {
         id: c.id,

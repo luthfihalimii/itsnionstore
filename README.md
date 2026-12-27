@@ -1,5 +1,20 @@
 # ItsNionStore • Phase 2
 
+## Cek nickname, notifikasi dan invoice
+
+Jalankan migrasi `202612270004_email_updates` setelah migrasi akun. Gunakan versi API dan web yang sama.
+
+- **Cek nickname (F40)**. Atur `NICKNAME_GAMES` di API dengan format `slug-toko:kode-game:required` atau `slug-toko:kode-game:optional`, dipisahkan koma. Contoh `mlbb:mobile-legends:required,ff:free-fire:optional`. Kosong berarti nonaktif. Periksa pemetaan saat mengganti slug. Ikuti [panduan GGapi](https://ggapi.co.id/blog/cek-nickname-game-api) dan isi `GGAPI_KEY` hanya di server untuk cek nyata. Pastikan paket dan kuota disetujui sebelum mengaktifkan. Jangan mencatat URL keluar karena memuat ID dan zona.
+- **Simulasi**. Pakai `SUPPLIER=fixture` dan, misalnya, `NICKNAME_GAMES=arena:demo:required` untuk produk game dengan slug `arena`. Masukkan `001234567` dan zona `123` bila diperlukan untuk melihat Nion Demo. ID `503` menyimulasikan gangguan, ID lain tidak ditemukan. Tombol **Cek nickname** memanggil `POST /api/v1/nickname`. Bukti berlaku lima menit untuk produk, versi pemetaan dan tujuan yang sama. Pembelian ulang memakai invoice milik sesi tersebut. Batas per proses adalah 10 permintaan per IP dan 30 lookup per menit.
+- **Email transaksi (F43)**. Di **Akun → Notifikasi transaksi**, aktifkan pemberitahuan ke alamat akun terverifikasi. Default mati. Worker mengirim ringkasan lewat Mailketing setelah pembayaran, hasil akhir pengiriman dan konfirmasi refund. Worker mengabaikan pemberitahuan lama jika status sudah berubah. Setelah lima upaya gagal dengan jeda satu menit, notifikasi dijeda dan pemberitahuan muncul di Akun. Pelanggan dapat mengaktifkannya kembali. Respons sukses Mailketing menyatakan email diterima antrean, tanpa jaminan masuk kotak surat. Jika respons penyedia terputus setelah email diterima, percobaan ulang bisa menghasilkan email ganda.
+- **PDF (F44)**. Pilih **Unduh invoice PDF** pada detail invoice. `GET /api/v1/orders/:invoice/pdf` memeriksa ulang sesi pemilik. PDF mencantumkan waktu WIB, produk, harga, potongan, total, status dan refund. Simpan berkas di perangkat pribadi. Karakter di luar set Latin yang didukung font PDF akan tampil sebagai `?`.
+
+## Tema dan pemasangan aplikasi
+
+Pilih **Tema toko** di bagian bawah toko untuk menggunakan tema gelap, terang, atau **Ikuti sistem**. Tombol di navigasi memilih tema manual. Preferensi tersimpan di perangkat.
+
+Gunakan build web pada HTTPS atau localhost. Pilih **Instal ItsNionStore** jika browser menawarkan pemasangan, atau gunakan menu instalasi browser. Service worker hanya menyimpan `/offline.html` di Cache Storage. Saat offline, periksa kembali invoice setelah koneksi pulih. Aplikasi tidak mengantrekan checkout atau pembayaran untuk dikirim otomatis.
+
 ## Akun pelanggan
 
 Jalankan migrasi `202612270003_customer_accounts` bersama versi web dan API ini. Gunakan database uji terpisah untuk `bun run db`. Pesanan lama tetap milik tamu. Setelah login, buka **Riwayat → Pesanan tamu** dari browser yang berhak, buka satu invoice dan konfirmasikan klaim. Setelah klaim, pemulihan akses dilakukan lewat akun.
@@ -8,7 +23,7 @@ Jalankan migrasi `202612270003_customer_accounts` bersama versi web dan API ini.
 - Untuk pendaftaran dan lupa kata sandi, pasang `MAILKETING_API_TOKEN`, `MAILKETING_FROM_NAME` dan `MAILKETING_FROM_EMAIL` dari domain terverifikasi di server. [Mailketing API v2](https://api.mailketing.co.id/docs/) menerima email melalui `POST /send`. Respons sukses berarti masuk antrean. Mode supplier simulasi tidak menonaktifkan email. Tes otomatis mengganti panggilan eksternal dengan simulasi.
 - Untuk [Google OAuth](https://developers.google.com/identity/openid-connect/openid-connect), isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` di API. Daftarkan URI pengalihan persis `${WEB_ORIGIN}/akun/google`. Sembunyikan parameter callback dari log akses. Akun Gmail baru dapat langsung masuk. Alamat lain atau email yang sudah digunakan harus masuk melalui email dahulu lalu menautkan Google dengan sandi. Identitas Google dikenali dari `sub`.
 - Halaman `/akun` tersedia dari menu Akun. Favorit tamu tetap lokal. Favorit akun tersinkronisasi dan tujuan disimpan atas permintaan di halaman game, pulsa atau paket data. Checkout tamu tetap tersedia jika layanan email dan Google belum dikonfigurasi.
-- Saat pelanggan masuk, gunakan `accountId` dari `GET /api/v1/customer` untuk checkout, klaim, perubahan favorit serta penyimpanan tujuan. Server memeriksa sesi pelanggan dan menolak permintaan jika akun sudah berganti. Muat ulang halaman dan periksa akun sebelum mencoba lagi.
+- Saat pelanggan masuk, gunakan `accountId` dari `GET /api/v1/customer` untuk checkout, klaim, favorit, pengelolaan dan pemakaian tujuan tersimpan, preferensi email serta penautan atau pelepasan Google. Server memeriksa sesi pelanggan dan menolak permintaan jika akun sudah berganti. Muat ulang halaman dan periksa akun sebelum mencoba lagi.
 
 [Panduan G.2](docs/TAHAP-G.2.md) menjelaskan riwayat tamu, beli ulang, favorit, promo, kategori, jadwal tayang dan mode pemeliharaan.
 

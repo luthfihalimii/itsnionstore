@@ -322,6 +322,8 @@ model Collection {
 }
 
 model Customer {
+  emailSubscription String?
+  emailFailed Boolean @default(false)
   id        String @id @default(uuid())
   email     String @unique
   password  String?

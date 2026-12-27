@@ -113,12 +113,14 @@ export interface Choice {
   available: boolean
 }
 export interface Detail extends Card {
+  nickname?: 'required' | 'optional'
   choices: Choice[]
   example: string
   zone: string | null
   guide: string
 }
 export interface Purchase {
+  nicknameProof?: string
   accountId?: string
   promoCode?: string
   repeatInvoice?: string

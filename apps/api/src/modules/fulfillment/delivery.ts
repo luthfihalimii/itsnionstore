@@ -3,6 +3,7 @@ import { db, type Tx } from '../../db'
 import { change, locked, minute, protect, review } from '../../jobs/state'
 import { lock } from '../catalog/rules'
 import { integer } from '../catalog/provider'
+import { queueEmail } from '../customers/mailketing'
 import * as digi from './digiflazz'
 
 export async function result(
@@ -77,6 +78,7 @@ export async function result(
     },
   })
   await change(tx, o, 'DELIVERY_' + final, { fulfillmentStatus: final })
+  await queueEmail(tx, o, final)
   if (!success || actual) {
     await tx.reservation.update({
       where: { orderId: o.id },
