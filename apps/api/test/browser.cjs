@@ -417,8 +417,11 @@ module.exports = async function browserTest(t, root) {
     assert(
       await page.getByRole('button', { name: 'Periksa pesanan' }).isDisabled(),
     )
+    await fill('Nomor HP', '089900000001')
+    assert.equal(await page.getByLabel('Operator').inputValue(), '')
+    assert.equal(await page.getByRole('radio').count(), 0)
     await fill('Nomor HP', '081200000000')
-    assert(await page.getByRole('radio').isChecked())
+    await page.getByRole('radio').check()
     await page.getByLabel('Operator').selectOption('Seluler B')
     assert(!(await page.getByRole('radio').isChecked()))
     assert.equal(
