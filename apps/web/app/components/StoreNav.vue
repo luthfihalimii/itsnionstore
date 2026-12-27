@@ -3,12 +3,26 @@ import type { Card } from '@topup/shared'
 const suggestions = useState<Card[]>('suggestions', () => [])
 const show = ref(false)
 const theme = useState('theme', () => 'dark')
+const { refreshCustomer } = useCustomer()
+function checkCustomer() {
+  if (!document.hidden)
+    refreshCustomer().catch(() => {
+      error.value = true
+    })
+}
 onMounted(() => {
+  checkCustomer()
+  document.addEventListener('visibilitychange', checkCustomer)
+  window.addEventListener('pageshow', checkCustomer)
   try {
     if (localStorage.getItem('theme') === 'light') theme.value = 'light'
   } catch {
     /* Use default */
   }
+})
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', checkCustomer)
+  window.removeEventListener('pageshow', checkCustomer)
 })
 useHead(() => ({ htmlAttrs: { 'data-theme': theme.value } }))
 function switchTheme() {
@@ -91,6 +105,7 @@ async function latest() {
           :class="{ selected: route.path.startsWith('/bantuan') }"
           >Bantuan</NuxtLink
         >
+        <NuxtLink to="/akun">Akun</NuxtLink>
         <NuxtLink to="/riwayat">Riwayat</NuxtLink
         ><NuxtLink to="/favorit" aria-label="Favorit">♡</NuxtLink
         ><button

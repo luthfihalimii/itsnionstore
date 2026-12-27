@@ -82,7 +82,7 @@ export class Actions {
       expires = new Date(Date.now() + 10 * minute)
     return db.$transaction(async (tx) => {
       const o = await tx.order.update({
-        where: { invoice },
+        where: { invoice, customerId: null },
         data: { recoveryHash: hash(code), recoveryExpires: expires },
       })
       await audit(tx, req.actor, 'RECOVERY_ISSUED', o.id, {

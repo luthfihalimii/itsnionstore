@@ -3,6 +3,7 @@ import type { Detail } from '@topup/shared'
 definePageMeta({ key: (route) => route.path })
 const slug = String(useRoute().params.slug)
 const { get } = useStore()
+const { customer } = useCustomer()
 const draft = useDraft()
 const {
   data: product,
@@ -103,6 +104,16 @@ function changeOperator() {
   selected.value = ''
   draft.value = null
   notice.value = ''
+}
+function useTarget(value: {
+  playerId: string
+  zoneId?: string
+  operator?: string
+}) {
+  changeOperator()
+  operator.value = value.operator || ''
+  player.value = value.playerId
+  zone.value = value.zoneId || ''
 }
 const zoned = computed(() => product.value?.zone != null)
 const validZone = computed(() => !zoned.value || /^\d{1,16}$/.test(zone.value))
@@ -233,6 +244,15 @@ onUnmounted(() => document.removeEventListener('visibilitychange', focus))
               }}</span></label
             >
           </div>
+          <SavedTargets
+            v-if="customer?.id && !pln"
+            :slug="slug"
+            :operator="operator"
+            :player-id="number"
+            :zone-id="zone"
+            :valid="!!validPlayer && validZone && (!phone || !!operator)"
+            @use="useTarget"
+          />
         </div>
         <fieldset class="panel">
           <legend class="sr-only">Nominal</legend>

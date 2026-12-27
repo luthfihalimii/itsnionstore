@@ -166,6 +166,7 @@ export class Operations {
     const due = checkTime(o)
     return {
       invoice,
+      claimed: !!o.customerId,
       createdAt: o.createdAt,
       product: o.product,
       total: o.total,

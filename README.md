@@ -1,4 +1,14 @@
-# ItsNionStore • Tahap A–G.2
+# ItsNionStore • Phase 2
+
+## Akun pelanggan
+
+Jalankan migrasi `202612270003_customer_accounts` bersama versi web dan API ini. Gunakan database uji terpisah untuk `bun run db`. Pesanan lama tetap milik tamu. Setelah login, buka **Riwayat → Pesanan tamu** dari browser yang berhak, buka satu invoice dan konfirmasikan klaim. Setelah klaim, pemulihan akses dilakukan lewat akun.
+
+- Atur `CUSTOMER_SESSION_MINUTES` dan `CUSTOMER_CODE_MINUTES` di API. Contoh lokal memakai sesi satu hari dan kode 15 menit. Kode hanya berlaku sekali untuk tujuan asalnya. Reset kata sandi mencabut semua sesi pelanggan tersebut.
+- Untuk pendaftaran dan lupa kata sandi, pasang `MAILKETING_API_TOKEN`, `MAILKETING_FROM_NAME` dan `MAILKETING_FROM_EMAIL` dari domain terverifikasi di server. [Mailketing API v2](https://api.mailketing.co.id/docs/) menerima email melalui `POST /send`. Respons sukses berarti masuk antrean. Mode supplier simulasi tidak menonaktifkan email. Tes otomatis mengganti panggilan eksternal dengan simulasi.
+- Untuk [Google OAuth](https://developers.google.com/identity/openid-connect/openid-connect), isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` di API. Daftarkan URI pengalihan persis `${WEB_ORIGIN}/akun/google`. Sembunyikan parameter callback dari log akses. Akun Gmail baru dapat langsung masuk. Alamat lain atau email yang sudah digunakan harus masuk melalui email dahulu lalu menautkan Google dengan sandi. Identitas Google dikenali dari `sub`.
+- Halaman `/akun` tersedia dari menu Akun. Favorit tamu tetap lokal. Favorit akun tersinkronisasi dan tujuan disimpan atas permintaan di halaman game, pulsa atau paket data. Checkout tamu tetap tersedia jika layanan email dan Google belum dikonfigurasi.
+- Saat pelanggan masuk, gunakan `accountId` dari `GET /api/v1/customer` untuk checkout, klaim, perubahan favorit serta penyimpanan tujuan. Server memeriksa sesi pelanggan dan menolak permintaan jika akun sudah berganti. Muat ulang halaman dan periksa akun sebelum mencoba lagi.
 
 [Panduan G.2](docs/TAHAP-G.2.md) menjelaskan riwayat tamu, beli ulang, favorit, promo, kategori, jadwal tayang dan mode pemeliharaan.
 
@@ -63,7 +73,7 @@ Mode simulasi menyediakan tujuh SKU dan saldo Rp40.000 tanpa akses jaringan supp
 1. Dalam mode `SUPPLIER=fixture`, buat invoice dan tekan Lanjut ke DOKU. Halaman simulasi lokal menampilkan total. Kembali ke invoice lalu lanjutkan lagi untuk menguji penggunaan ulang sesi yang sama.
 2. Tekan Simulasikan bayar. Pekerja memproses event, mencatat dana, lalu menjalankan pengiriman uji. Tunggu pembaruan otomatis atau tekan Perbarui status. Buka Pesanan terakhir untuk melihat referensi toko. Tidak ada transfer dana atau pembelian produk nyata.
 3. Untuk menguji kedaluwarsa, biarkan sesi tanpa pembayaran. Jam perangkat hanya mengendalikan tampilan. Server melepaskan cadangan setelah status final terkonfirmasi. Pemeriksaan pembayaran dijadwalkan per menit.
-4. `POST /api/v1/payments` memerlukan cookie tamu, CSRF, Origin, Idempotency-Key UUID dan body `{"invoice":"..."}`. Jika menerima 202 PAYMENT_VERIFYING, baca invoice yang sama. Hindari mencatat URL pembayaran atau isi webhook. Kasus pengecualian tersimpan di tabel Review.
+4. `POST /api/v1/payments` memerlukan sesi pemilik invoice (tamu atau pelanggan), CSRF, Origin, Idempotency-Key UUID dan body `{"invoice":"..."}`. Jika menerima 202 PAYMENT_VERIFYING, baca invoice yang sama. Hindari mencatat URL pembayaran atau isi webhook. Kasus pengecualian tersimpan di tabel Review.
 
 ### Staging dengan akun uji
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Detail, Ticket, Purchase } from '@topup/shared'
 const { get, checkout, quote } = useStore()
+const { customer } = useCustomer()
 const draft = useDraft()
 const paused = useState('paused', () => false)
 const attempt = ref(''),
@@ -102,6 +103,7 @@ async function submit() {
     }
   }
   const input: Purchase = {
+    accountId: customer.value?.id,
     skuId: d.choice.skuId,
     expectedTotal: total.value,
     promoCode: promo.value?.code,
@@ -209,6 +211,9 @@ function accept() {
       aria-label="Memeriksa pesanan"
     />
     <template v-if="draft">
+      <p v-if="customer?.id">
+        Pesanan akan disimpan di akun {{ customer.email }}.
+      </p>
       <p v-if="draft.repeatInvoice" class="notice">
         Beli lagi untuk tujuan yang sama dengan {{ draft.repeatInvoice }}. Jika
         ragu, masukkan ulang tujuan melalui halaman produk.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Card } from '@topup/shared'
-const { favorites, toggle, error } = useFavorites()
+const { favorites, toggle, error, customer, busy: saving } = useFavorites()
 const { get } = useStore()
 const items = ref<Record<string, Card>>({})
 const page = ref(1),
@@ -31,14 +31,23 @@ watch(
 <template>
   <section class="stack">
     <h1>Produk favorit</h1>
-    <p>{{ error || 'Tersimpan di browser ini.' }}</p>
+    <p>
+      {{
+        error ||
+        (customer?.id ? 'Tersimpan di akun Anda.' : 'Tersimpan di browser ini.')
+      }}
+    </p>
     <p class="empty" v-if="!favorites.length">
       Pilih ikon hati pada produk di katalog untuk menyimpannya di sini.
     </p>
     <USkeleton v-else-if="busy" class="h-44" />
     <div v-else class="tiles">
       <div v-for="slug in rows" :key="slug" class="stack">
-        <NuxtLink v-if="items[slug]" class="tile" :to="'/produk/' + slug">
+        <NuxtLink
+          v-if="items[slug]?.minimum"
+          class="tile"
+          :to="'/produk/' + slug"
+        >
           <StoreImage
             :file="productImage(items[slug]!.icon, items[slug]!.category, slug)"
             :fallback="cover(items[slug]!.category, slug)"
@@ -48,7 +57,12 @@ watch(
           }}</span></NuxtLink
         >
         <p v-else>{{ slug }} belum tersedia.</p>
-        <UButton variant="outline" @click="toggle(slug)">Hapus favorit</UButton>
+        <UButton
+          :disabled="saving || !customer"
+          variant="outline"
+          @click="toggle(slug)"
+          >Hapus favorit</UButton
+        >
       </div>
     </div>
     <div class="pair" v-if="favorites.length > 12">

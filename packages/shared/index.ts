@@ -119,6 +119,7 @@ export interface Detail extends Card {
   guide: string
 }
 export interface Purchase {
+  accountId?: string
   promoCode?: string
   repeatInvoice?: string
   skuId: string
@@ -133,6 +134,7 @@ export interface Purchase {
   }
 }
 export interface Ticket {
+  claimed: boolean
   discount?: string
   promoCode?: string
   invoice: string

@@ -3,7 +3,7 @@ const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const { generateSync } = require('otplib')
 const assert = require('node:assert/strict')
-module.exports = async function browserTest(t, root) {
+module.exports = async function browserTest(t, root, mail) {
   const email = 'browser@example.test',
     password = randomBytes(20).toString('hex')
   const secret = execFileSync(process.execPath, ['dist/admin.js'], {
@@ -505,6 +505,79 @@ module.exports = async function browserTest(t, root) {
         '01234567890123456789',
       ),
     )
+    await page.goto(url)
+    await link('Daftar setelah pembelian')
+    await fill('Email pelanggan', 'browser-buyer@example.test')
+    await click('Kirim kode verifikasi')
+    await text('Verifikasi email')
+    await fill('Kode email', mail.at(-1).content.match(/[a-f0-9]{32}/)[0])
+    await fill('Kata sandi baru', password)
+    await click('Aktifkan akun')
+    await fill('Kata sandi pelanggan', password)
+    await click('Masuk')
+    await text('browser-buyer@example.test')
+    await widths()
+    await link('Riwayat')
+    await text('Belum ada pesanan di akun ini.')
+    await click('Pesanan tamu')
+    await link(order.invoice)
+    await page.getByLabel('Simpan hanya invoice ini ke akun saya').check()
+    await click('Klaim invoice')
+    await text('Tersimpan di akun Anda.')
+    await link('Riwayat')
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('SUCCESS')
+    await widths()
+    await click('Beli lagi')
+    await page.getByRole('link', { name: 'Pilih produk lain' }).waitFor()
+    await link('Beranda')
+    await click('Favorit Pulsa')
+    await page
+      .getByRole('button', { name: 'Favorit Pulsa', exact: true })
+      .and(page.locator('[aria-pressed=true]'))
+      .waitFor()
+    await link('Favorit')
+    await text('Tersimpan di akun Anda.')
+    await page.locator('a[href="/produk/pulsa"]').waitFor()
+    const pulsa = { code: { in: ['PULSA-A', 'PULSA-B'] } }
+    await db.sku.updateMany({ where: pulsa, data: { active: false } })
+    try {
+      await page.reload()
+      await text('pulsa belum tersedia.')
+      assert.equal(await page.locator('a[href="/produk/pulsa"]').count(), 0)
+    } finally {
+      await db.sku.updateMany({ where: pulsa, data: { active: true } })
+    }
+    await click('Hapus favorit')
+    await text(
+      'Pilih ikon hati pada produk di katalog untuk menyimpannya di sini.',
+    )
+    await product('pulsa')
+    await fill('Nomor HP', '081200000000')
+    await fill('Alias tujuan', 'Rumah')
+    await click('Simpan tujuan')
+    await text('Tujuan tersimpan.')
+    await page.reload()
+    await page.getByLabel('Pilih tujuan tersimpan').selectOption({ index: 1 })
+    await click('Gunakan tujuan')
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="Nomor HP"]')?.value ===
+        '081200000000',
+    )
+    await link('Akun')
+    await click('Keluar dari akun')
+    await text('Masuk ke akun')
+    await page.goto(url)
+    await text('Invoice tidak dapat dibuka')
+    await link('Akun')
+    await click('Lupa kata sandi')
+    await fill('Email pelanggan', 'browser-buyer@example.test')
+    await click('Kirim kode pemulihan')
+    await text('Atur ulang kata sandi')
+    await fill('Kode email', mail.at(-1).content.match(/[a-f0-9]{32}/)[0])
+    await fill('Kata sandi baru', password + '2')
+    await click('Simpan kata sandi')
+    await text('Kata sandi diubah. Silakan masuk kembali.')
   } catch (e) {
     console.error('Halaman uji', await page.locator('h1').allTextContents())
     throw e

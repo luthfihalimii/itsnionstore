@@ -67,7 +67,39 @@ test('Tahap F menolak origin tidak aman dan batas rupiah yang kehilangan presisi
 test('Tahap A–E dengan PostgreSQL', async (t) => {
   let r2Online = true
   const request = global.fetch
+  const mail = []
+  Object.assign(process.env, {
+    MAILKETING_API_TOKEN: randomUUID(),
+    MAILKETING_FROM_EMAIL: 'test@example.test',
+    MAILKETING_FROM_NAME: 'Store',
+    CUSTOMER_SESSION_MINUTES: '60',
+    CUSTOMER_CODE_MINUTES: '15',
+    GOOGLE_CLIENT_ID: 'test',
+    GOOGLE_CLIENT_SECRET: randomUUID(),
+  })
   t.mock.method(global, 'fetch', async (url, options) => {
+    if (String(url) === 'https://oauth2.googleapis.com/token') {
+      assert.ok(options.body.get('code_verifier'))
+      return Response.json({ access_token: options.body.get('code') })
+    }
+    if (String(url) === 'https://openidconnect.googleapis.com/v1/userinfo') {
+      const sub = options.headers.Authorization.split(' ')[1]
+      return Response.json({
+        sub,
+        email_verified: true,
+        email: sub === 'new' ? 'new@gmail.com' : 'buyer@example.test',
+      })
+    }
+    if (String(url) === 'https://api.mailketing.co.id/api/v2/send') {
+      assert.equal(
+        options.headers['X-Api-Token'],
+        process.env.MAILKETING_API_TOKEN,
+      )
+      mail.push(JSON.parse(options.body))
+      if (mail.at(-1).recipient === 'reject@example.test')
+        return Response.json({ success: false })
+      return Response.json({ success: true })
+    }
     if (String(url).startsWith('https://api.cloudflare.com/')) {
       assert.match(
         url,
@@ -400,6 +432,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await assert.rejects(buy(), /SKU_UNAVAILABLE/)
   })
   await require('./categories.cjs')(t, db, api, guest)
+  await require('./customers.cjs')(t, db, guest, mail)
   await t.test('F01 P10 sesi lama ditolak setelah logout', async () => {
     const old = cookies['__Host-admin']
     await api('auth/logout', {}, 201)
@@ -411,8 +444,8 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
       where: { category: 'Games' },
       data: { productId: null, label: '' },
     })
-    await t.test('F01–F34, F38, F41 browser', (ctx) =>
-      require('./browser.cjs')(ctx, root),
+    await t.test('Browser MVP dan akun pelanggan Phase 2', (ctx) =>
+      require('./browser.cjs')(ctx, root, mail),
     )
   }
 })

@@ -2,7 +2,13 @@
 import type { Listing, Ticket } from '@topup/shared'
 const props = defineProps<{ category?: string }>()
 const { get } = useStore()
-const { favorites, toggle, error: favoriteError } = useFavorites()
+const {
+  favorites,
+  toggle,
+  error: favoriteError,
+  customer,
+  busy: saving,
+} = useFavorites()
 const suggestions = useState<Listing['products']>('suggestions', () => [])
 const search = useState('search', () => '')
 const saved = useState('listing', () => ({ category: '', page: 1, scroll: 0 }))
@@ -137,6 +143,7 @@ function turn(step: number) {
         </NuxtLink>
         <button
           class="heart"
+          :disabled="saving || !customer"
           :aria-label="'Favorit ' + p.name"
           :aria-pressed="favorites.includes(p.slug)"
           @click="toggle(p.slug)"
