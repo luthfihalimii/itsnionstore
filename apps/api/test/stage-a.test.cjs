@@ -411,7 +411,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
       where: { category: 'Games' },
       data: { productId: null, label: '' },
     })
-    await t.test('F01–F34 browser', (ctx) =>
+    await t.test('F01–F34, F38, F41 browser', (ctx) =>
       require('./browser.cjs')(ctx, root),
     )
   }

@@ -354,8 +354,26 @@ module.exports = async function browserTest(t, root) {
     })
     for (const table of ['reservation', 'payment', 'receipt', 'delivery'])
       assert.equal(await db[table].count({ where: { orderId: order.id } }), 1)
+    await db.sku.update({
+      where: { code: 'GAME85' },
+      data: { markup: 4000, version: { increment: 1 } },
+    })
     await click('Beli lagi')
-    await text('Buat invoice · Rp25.000')
+    await text('Buat invoice · Rp26.000')
+    assert(!(await page.locator('body').innerText()).includes('001234567'))
+    await page.goto(url)
+    await page.route('**/orders/*/repeat', (route) => route.abort(), {
+      times: 1,
+    })
+    await click('Beli lagi')
+    await text('Harga terbaru belum bisa dimuat. Coba lagi.')
+    await db.sku.update({
+      where: { code: 'GAME85' },
+      data: { active: false, version: { increment: 1 } },
+    })
+    await click('Beli lagi')
+    await link('Pilih produk lain')
+    await page.locator('#produk').waitFor()
     assert.equal(await db.order.count({ where: { slug: 'tes-browser' } }), 1)
     await link('Riwayat')
     await link(order.invoice)
@@ -385,9 +403,25 @@ module.exports = async function browserTest(t, root) {
     await text('Saran operator · Seluler A')
     assert.equal(await page.getByLabel('Operator').inputValue(), 'Seluler A')
     await fill('Nomor HP', '081200000000')
+    await text('Saran operator · Seluler A')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Space')
     assert(await page.getByRole('radio').isChecked())
+    await fill('Nomor HP', '089900000000')
+    await text('Pilih operator secara manual.')
+    assert.equal(await page.getByLabel('Operator').inputValue(), '')
+    assert.equal(await page.getByRole('radio').count(), 0)
+    await page.getByLabel('Operator').selectOption('Seluler A')
+    assert(!(await page.getByRole('radio').isChecked()))
+    await page.getByRole('radio').check()
+    assert(
+      await page.getByRole('button', { name: 'Periksa pesanan' }).isDisabled(),
+    )
+    await fill('Nomor HP', '089900000001')
+    assert.equal(await page.getByLabel('Operator').inputValue(), '')
+    assert.equal(await page.getByRole('radio').count(), 0)
+    await fill('Nomor HP', '081200000000')
+    await page.getByRole('radio').check()
     await page.getByLabel('Operator').selectOption('Seluler B')
     assert(!(await page.getByRole('radio').isChecked()))
     assert.equal(

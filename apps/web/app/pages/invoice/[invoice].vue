@@ -120,16 +120,22 @@ async function checkout() {
   }
 }
 const draft = useDraft(),
-  repeating = ref(false)
+  repeating = ref(false),
+  repeatUnavailable = ref(false)
 async function repeat() {
   const ticket = data.value
   if (!ticket || repeating.value) return
   repeating.value = true
+  repeatUnavailable.value = false
+  message.value = ''
   try {
     const { skuId } = await get<{ skuId: string }>(path + '/repeat')
     const product = await get<Detail>('products/' + ticket.slug)
     const choice = product.choices.find((c) => c.skuId === skuId && c.available)
-    if (!choice) throw Error()
+    if (!choice) {
+      repeatUnavailable.value = true
+      return
+    }
     draft.value = {
       product,
       choice,
@@ -138,9 +144,10 @@ async function repeat() {
       repeatInvoice: ticket.invoice,
     }
     await navigateTo('/checkout')
-  } catch {
-    message.value =
-      'Pilihan belum tersedia atau sudah berubah. Periksa kembali produk di katalog.'
+  } catch (e) {
+    const status = (e as { status?: number }).status
+    if (status === 404 || status === 409) repeatUnavailable.value = true
+    else message.value = 'Harga terbaru belum bisa dimuat. Coba lagi.'
   } finally {
     repeating.value = false
   }
@@ -305,6 +312,10 @@ onUnmounted(() => {
         @click="repeat"
         >Beli lagi</UButton
       >
+      <p v-if="repeatUnavailable" role="status">
+        Pilihan ini tidak tersedia untuk pembelian ulang.
+        <NuxtLink to="/#produk">Pilih produk lain</NuxtLink>
+      </p>
       <p>Terakhir diperbarui {{ wib(data.updatedAt) }}</p>
       <p v-if="message" role="status">{{ message }}</p>
       <template v-if="canPay">

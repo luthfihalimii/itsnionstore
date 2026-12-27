@@ -76,10 +76,12 @@ const suggested = computed(() => {
       )
       .map((c) => c.operator),
   )
-  return names.size === 1 ? [...names][0] : ''
+  return names.size === 1 ? [...names][0] || '' : ''
 })
-watch(suggested, (name) => {
-  if (name && name !== operator.value) {
+const phonePattern = /^08\d{8,11}$/
+watch([suggested, number], ([name], [oldName, oldNumber]) => {
+  const changedUnknown = !name && phonePattern.test(oldNumber)
+  if (name !== operator.value && (name !== oldName || changedUnknown)) {
     operator.value = name
     changeOperator()
   }
@@ -87,7 +89,7 @@ watch(suggested, (name) => {
 const validPlayer = computed(() => {
   if (phone.value)
     return (
-      /^08\d{8,11}$/.test(number.value) &&
+      phonePattern.test(number.value) &&
       (!choice.value ||
         choice.value.prefixes?.some((p) => number.value.startsWith(p)))
     )

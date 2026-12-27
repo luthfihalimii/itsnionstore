@@ -2,7 +2,7 @@
 
 **Draf 1.0 · 26 Desember 2026 · 56 kandidat pekerjaan setelah MVP F01–F34**
 
-Dokumen ini melanjutkan PRD v0.2 untuk toko top-up game, pulsa, paket data dan token listrik. Gunakan setiap kotak sebagai calon tiket pengembangan. Semua kotak masih terbuka. Nomor fitur mengikuti roadmap awal agar mudah dirujuk dari desain, arsitektur dan pengujian.
+Dokumen ini melanjutkan PRD v0.2 untuk toko top-up game, pulsa, paket data dan token listrik. Gunakan setiap kotak sebagai calon tiket pengembangan. Kotak tercentang menandai fitur yang lulus uji lokal. Nomor fitur mengikuti roadmap awal agar mudah dirujuk dari desain, arsitektur dan pengujian.
 
 ## Mulai dari mana?
 
@@ -71,7 +71,7 @@ Bantu pembeli lama menyelesaikan pesanan berikutnya dengan lebih cepat. Pertahan
   - **Lingkup** — Sediakan daftar berdasarkan tanggal, kategori dan status, detail invoice serta tautan bantuan. Izinkan klaim satu invoice tamu setelah bukti kepemilikan diperiksa dan pelanggan memberi persetujuan.
   - **Uji penerimaan** — Akun A melihat order miliknya di dua perangkat. Akun B tidak bisa membuka detail dengan mengganti nomor invoice. Klaim satu order tidak memindahkan riwayat tamu lainnya.
 
-- [ ] **F38 · Beli ulang dari invoice** · Tinggi
+- [x] **F38 · Beli ulang dari invoice** · Tinggi
   - **Prasyarat** — F11, F12, F13, F20.
   - **Lingkup** — Tambahkan tombol Beli lagi pada invoice sukses milik pengguna. Isi ulang produk dan tujuan yang masih sah, ambil harga terkini, lalu buka konfirmasi. Tamu dapat memakai invoice aktif. F37 menambah pintasan dari riwayat.
   - **Uji penerimaan** — Ubah harga atau matikan SKU setelah transaksi pertama. Tampilkan harga baru atau pilihan pengganti. Klik tombol tidak langsung menagih, dan konfirmasi ganda hanya membuat satu order baru.
@@ -86,7 +86,7 @@ Bantu pembeli lama menyelesaikan pesanan berikutnya dengan lebih cepat. Pertahan
   - **Lingkup** — Untuk game dengan sumber lookup yang disetujui, periksa ID beserta zona dan tampilkan nickname sebelum konfirmasi. Tentukan per game apakah verifikasi wajib atau opsional. Batasi frekuensi pemeriksaan.
   - **Uji penerimaan** — Ubah ID saat respons pertama masih berjalan. Abaikan hasil lama. ID tidak ditemukan, layanan gangguan dan nama terverifikasi memiliki tampilan berbeda. Jangan mengklaim verifikasi saat hanya memeriksa format.
 
-- [ ] **F41 · Deteksi operator otomatis** · Tinggi
+- [x] **F41 · Deteksi operator otomatis** · Tinggi
   - **Prasyarat** — F29, F30.
   - **Lingkup** — Sarankan operator dari nomor yang dinormalisasi dan petakan ke katalog aktif. Izinkan koreksi pengguna serta validasi ulang sebelum checkout.
   - **Uji penerimaan** — Format 08 dan +62 untuk nomor yang sama memberi saran konsisten. Nomor tidak dikenal menawarkan pilihan manual. Mengganti operator menghapus nominal yang tidak cocok.
@@ -122,6 +122,13 @@ Bantu pembeli lama menyelesaikan pesanan berikutnya dengan lebih cepat. Pertahan
   - **Uji penerimaan** — Putus jaringan setelah checkout. Aplikasi menjelaskan status belum diperbarui dan tidak mengantrekan pembayaran offline. Logout lalu buka ulang tanpa jaringan. Invoice dan token tidak tersedia dari cache.
 
 ### Keputusan rilis Phase 2
+
+**27 Desember 2026 · F38 dan F41** — Pengujian lokal dengan PostgreSQL sementara, Chromium dan data simulasi lulus 37/37 (`bun run test:browser`).
+
+- **F38** — Harga uji berubah dari Rp25.000 ke Rp26.000. Konfirmasi menampilkan harga terbaru dan tujuan tersamar tanpa membuat order. SKU nonaktif menawarkan katalog, gangguan jaringan menawarkan percobaan ulang. Sesi lain ditolak dan dua konfirmasi dengan kunci sama menghasilkan satu invoice baru.
+- **F41** — Format 08 dan +62 memberi saran yang sama. Saat saran hilang, operator dan nominal lama dikosongkan. Pilihan manual tetap tersedia dan server menolak nomor yang tidak cocok dengan prefiks SKU.
+
+Pengujian akun lintas perangkat dan pilot dengan mitra belum dilakukan.
 
 Uji dua akun, satu tamu dan dua perangkat dengan produk yang sama. Akses silang harus ditolak. Pelanggan tetap bisa membeli ketika login sosial atau notifikasi gagal. Jika terjadi kebocoran akses, tutup fitur akun terkait dan periksa sesi yang terdampak.
 
@@ -439,4 +446,4 @@ Salin bagian ini ke tiket rilis terpilih. Sertakan data uji yang sudah disamarka
 | Pemulihan | Cara menonaktifkan perubahan, pemilik kasus dan penanganan order yang sudah dibayar |
 | Keputusan | Lanjut, perbaiki atau tunda beserta alasan yang bisa diverifikasi |
 
-**Batas dokumen** — Roadmap ini berhenti di F90. Semua pekerjaan merupakan usulan pengembangan. Belum ada klaim fitur telah diimplementasikan, kanal telah tersedia, atau pengujian telah lulus.
+**Batas dokumen** — Roadmap ini berhenti di F90. Hasil uji lokal tidak menyatakan kesiapan kanal atau peluncuran produksi.

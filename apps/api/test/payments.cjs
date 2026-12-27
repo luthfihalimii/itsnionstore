@@ -350,6 +350,26 @@ module.exports = async function payments(t, db, root, call, input, api) {
       const repeat = await call('orders/' + first + '/repeat')
       assert.equal(repeat.skuId, input.skuId)
       const body = { ...input, destination: undefined, repeatInvoice: first }
+      const stranger = {}
+      await call(
+        'guest-sessions/csrf',
+        200,
+        undefined,
+        undefined,
+        false,
+        stranger,
+      )
+      await call('guest-sessions', 201, {}, undefined, false, stranger)
+      assert.ok(stranger['__Host-guest'])
+      await call(
+        'orders/' + first + '/repeat',
+        404,
+        undefined,
+        undefined,
+        false,
+        stranger,
+      )
+      await call('orders', 404, body, randomUUID(), false, stranger)
       const key = randomUUID()
       const attempts = await Promise.all(
         [1, 2].map(() => call('orders', [201, 200], body, key)),
