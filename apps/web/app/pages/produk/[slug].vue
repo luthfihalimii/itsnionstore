@@ -76,10 +76,10 @@ const suggested = computed(() => {
       )
       .map((c) => c.operator),
   )
-  return names.size === 1 ? [...names][0] : ''
+  return names.size === 1 ? [...names][0] || '' : ''
 })
 watch(suggested, (name) => {
-  if (name && name !== operator.value) {
+  if (name !== operator.value) {
     operator.value = name
     changeOperator()
   }
