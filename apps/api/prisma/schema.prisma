@@ -37,6 +37,8 @@ model Audit {
 }
 
 model Product {
+  favorites Favorite[]
+  targets SavedTarget[]
   id       String   @id @default(uuid())
   name     String
   slug     String   @unique
@@ -121,6 +123,10 @@ model Guest {
 }
 
 model Order {
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  @@index([customerId, createdAt])
+  @@unique([customerId, attempt])
   promoCode String?
   discount BigInt @default(0)
   @@index([promoCode, paymentStatus])
@@ -313,4 +319,63 @@ model Collection {
   slugs String[]
   sort Int
   published Boolean
+}
+
+model Customer {
+  emailSubscription String?
+  emailFailed Boolean @default(false)
+  id        String @id @default(uuid())
+  email     String @unique
+  password  String?
+  googleSub String? @unique
+  sessions  CustomerSession[]
+  favorites Favorite[]
+  targets   SavedTarget[]
+  orders    Order[]
+}
+
+model CustomerSession {
+  hash       String @id
+  expires    DateTime
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([expires])
+}
+
+model CustomerCode {
+  hash    String @id
+  email   String
+  purpose String
+  expires DateTime
+
+  @@unique([email, purpose])
+  @@index([expires])
+}
+
+model Favorite {
+  customerId String
+  productId  String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([customerId, productId])
+}
+
+model SavedTarget {
+  id          String @id @default(uuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  alias       String
+  operator    String?
+  mapping     String
+  category    String
+  destination String
+  masked      String
+
+  @@index([customerId, productId])
 }

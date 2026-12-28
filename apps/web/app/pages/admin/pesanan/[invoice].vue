@@ -22,6 +22,7 @@ interface Receipt {
   settlements: { fee: string; proof: string; settledAt: string; at: string }[]
 }
 interface Detail {
+  claimed: boolean
   invoice: string
   product: string
   destinationMasked: string
@@ -185,7 +186,10 @@ async function submit() {
         <div class="pair">
           <NuxtLink :to="'/admin/kasus?invoice=' + data.invoice"
             >Buka kasus</NuxtLink
-          ><UButton variant="outline" @click="open('issue')"
+          ><UButton
+            v-if="!data.claimed"
+            variant="outline"
+            @click="open('issue')"
             >Pulihkan akses</UButton
           >
         </div>
@@ -323,8 +327,9 @@ async function submit() {
           Kode tampil sekali. Kirim hanya ke pembeli terverifikasi sebelum
           {{ wib(secret.expires) }}.
         </p>
-        <strong>{{ secret.code }}</strong
-        ><UButton @click="dialog?.close()">Tutup</UButton>
+        <strong>{{ secret.code }}</strong><UButton @click="dialog?.close()"
+          >Tutup</UButton
+        >
       </div>
       <form v-else @submit.prevent="submit">
         <template v-if="selected"
@@ -364,9 +369,7 @@ async function submit() {
         <template v-if="action === 'confirm' || action === 'fee'"
           ><label
             >Waktu
-            {{
-              action === 'confirm' ? 'dana kembali' : 'settlement'
-            }}
+            {{ action === 'confirm' ? 'dana kembali' : 'settlement' }}
             (WIB)<UInput
               v-model="form.returned"
               type="datetime-local"
@@ -387,8 +390,9 @@ async function submit() {
         /></label>
         <p v-if="problem" role="alert">{{ problem }}</p>
         <div class="pair">
-          <UButton type="submit" :loading="saving">{{ titles[action] }}</UButton
-          ><UButton
+          <UButton type="submit" :loading="saving">{{
+            titles[action]
+          }}</UButton><UButton
             variant="outline"
             :disabled="saving"
             @click="dialog?.close()"

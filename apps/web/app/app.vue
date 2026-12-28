@@ -1,13 +1,40 @@
 <script setup lang="ts">
 const { currentRoute: route } = useRouter()
 const admin = computed(() => route.value.path.startsWith('/admin'))
+const offline = useState('offline', () => false)
+const preference = useState('theme', () => 'dark')
+const systemLight = ref(false)
+let scheme: MediaQueryList
+function updateTheme() {
+  systemLight.value = scheme.matches
+}
+function connection() {
+  offline.value = !navigator.onLine
+}
+watch(preference, (value) => {
+  try {
+    localStorage.setItem('theme', value)
+  } catch {
+    /* Session only. */
+  }
+})
 const content = useContent()
 const baseURL = useRuntimeConfig().public.api.replace(/admin\/?$/, '')
 useHead(() => ({
+  htmlAttrs: {
+    'data-theme':
+      preference.value === 'system'
+        ? systemLight.value
+          ? 'light'
+          : 'dark'
+        : preference.value,
+  },
   title:
     content.value.name +
     (admin.value ? ' · Admin' : ' · Top up game, pulsa dan data'),
   link: [
+    { rel: 'manifest', href: '/manifest.webmanifest' },
+    { rel: 'apple-touch-icon', href: '/nion-192.png' },
     {
       rel: 'icon',
       href: content.value.favicon
@@ -58,6 +85,23 @@ function clear() {
   email.value = ''
 }
 onMounted(() => {
+  scheme = window.matchMedia('(prefers-color-scheme: light)')
+  updateTheme()
+  scheme.addEventListener('change', updateTheme)
+  try {
+    const saved = localStorage.getItem('theme')
+    if (saved === 'light' || saved === 'dark' || saved === 'system')
+      preference.value = saved
+  } catch {
+    /* Use default. */
+  }
+  connection()
+  window.addEventListener('online', connection)
+  window.addEventListener('offline', connection)
+  if (!import.meta.dev && 'serviceWorker' in navigator && !admin.value)
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      console.warn('Halaman offline tidak tersedia.')
+    })
   check()
   timer = setInterval(check, 15000)
   contentTimer = setInterval(updateContent, 30000)
@@ -74,6 +118,9 @@ watch(
   },
 )
 onUnmounted(() => {
+  scheme.removeEventListener('change', updateTheme)
+  window.removeEventListener('online', connection)
+  window.removeEventListener('offline', connection)
   clearInterval(timer)
   clearInterval(contentTimer)
   document.removeEventListener('visibilitychange', updateContent)
@@ -114,6 +161,10 @@ else if (!published.value) {
       </nav>
     </header>
     <main :class="{ workspace: admin && !login && email }">
+      <p v-if="offline" class="notice" role="status">
+        Anda sedang offline. Harga dan status pesanan belum diperbarui. Periksa
+        invoice sebelum membayar lagi.
+      </p>
       <SalesNotice v-if="!admin" />
       <p v-if="error && admin" role="alert">{{ error }}</p>
       <div v-if="!admin || login || email" :key="route.path" class="page-enter">

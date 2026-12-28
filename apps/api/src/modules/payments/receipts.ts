@@ -3,6 +3,7 @@ import { db, type Tx } from '../../db'
 import { lock } from '../catalog/rules'
 import { change, locked, minute, queue, review } from '../../jobs/state'
 import { hash } from '../auth/security'
+import { queueEmail } from '../customers/mailketing'
 import * as doku from './doku'
 
 function amount(value: unknown) {
@@ -106,6 +107,7 @@ export async function receive(
     paymentStatus: 'PAID',
     fulfillmentStatus: blocked ? 'WAITING_PAYMENT' : 'QUEUED',
   })
+  await queueEmail(tx, o, 'PAID')
   if (blocked) return review(tx, 'DELIVERY_HELD', o, eventId)
   await queue(tx, 'send:' + o.id)
 }

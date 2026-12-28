@@ -27,6 +27,7 @@ import {
 import { Type } from 'class-transformer'
 import {
   IsDefined,
+  Equals,
   IsInt,
   IsObject,
   IsUUID,
@@ -46,6 +47,14 @@ import { hash, seal, key, open as decrypt } from '../auth/security'
 import { describe, validTarget, category } from '../catalog/categories'
 import { reveal } from '../../jobs/state'
 import { reserve } from './reserve'
+import { invoicePdf } from './pdf'
+import { lookup, nicknamePolicy } from '../catalog/nickname'
+import {
+  requireCustomer,
+  sessionWhere,
+  customerCookie,
+} from '../customers/session'
+import { range, type Filters } from '../operations/reports'
 
 class Quote {
   @Matches(promoPattern) code!: string
@@ -73,7 +82,25 @@ class Destination {
   @Matches(/^\d{1,16}$/)
   zoneId?: string
 }
+class NicknameRequest {
+  @Matches(/^[a-z0-9-]{1,100}$/) slug!: string
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{1,32}$/)
+  playerId?: string
+  @ValidateIf((_, v) => v !== undefined) @Matches(/^\d{1,16}$/) zoneId?: string
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^INV-[A-F0-9]{20}$/)
+  repeatInvoice?: string
+}
 class Purchase {
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{13}\.[a-f0-9]{64}$/)
+  nicknameProof?: string
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @IsUUID()
+  accountId?: string
   @ValidateIf((_, v) => v !== undefined)
   @Matches(promoPattern)
   promoCode?: string
@@ -119,14 +146,51 @@ function digest(data: string) {
     .digest()
   return createHmac('sha256', lookupKey).update(data).digest('hex')
 }
+function proof(
+  product: { id: string; version: number },
+  policy: { game: string; simulation: boolean },
+  playerId: string,
+  zoneId: string | undefined,
+  expires: number,
+) {
+  return (
+    expires +
+    '.' +
+    digest(
+      JSON.stringify([
+        'nickname',
+        product.id,
+        product.version,
+        policy.game,
+        policy.simulation,
+        playerId,
+        zoneId,
+        expires,
+      ]),
+    )
+  )
+}
 export const owner = (req: Request) => ({
   hash: hash(cookies(req)[guestCookie] || ''),
   revokedAt: null,
   expires: { gt: new Date() },
 })
-export function owned(req: Request) {
+function guestOrders(req: Request) {
   const guest = owner(req)
-  return { OR: [{ accessId: null, guest }, { access: guest }] }
+  return {
+    customerId: null,
+    OR: [{ accessId: null, guest }, { access: guest }],
+  }
+}
+function accountOrders(req: Request) {
+  return { customer: { sessions: { some: sessionWhere(req) } } }
+}
+export function owned(req: Request): Prisma.OrderWhereInput {
+  return { OR: [guestOrders(req), accountOrders(req)] }
+}
+class Claim {
+  @ApiProperty() @IsUUID() accountId!: string
+  @ApiProperty() @Equals(true) consent!: boolean
 }
 class Recovery {
   @ApiProperty() @Matches(/^.{0,128}$/) code!: string
@@ -203,6 +267,7 @@ function invoice(
   } = o
   return {
     invoice,
+    claimed: !!o.customerId,
     product,
     slug,
     destinationMasked,
@@ -270,6 +335,49 @@ function repeatable(req: Request, invoice: string) {
 @Storefront()
 @Controller()
 export class Orders {
+  @Post('nickname') async nickname(
+    @Req() req: Request,
+    @Body() input: NicknameRequest,
+  ) {
+    limit('nickname:' + req.ip, 10)
+    const product = await db.product.findFirstOrThrow({
+      where: {
+        slug: input.slug,
+        category: 'Game',
+        skus: { some: { active: true } },
+      },
+      include: { skus: { where: { active: true }, select: { id: true } } },
+    })
+    const policy = nicknamePolicy(product)
+    if (!policy) throw new NotFoundException()
+    let { playerId, zoneId } = input
+    if (input.repeatInvoice) {
+      if (playerId || zoneId) throw invalid()
+      const prior = await db.order.findFirstOrThrow({
+        where: {
+          ...repeatable(req, input.repeatInvoice),
+          slug: product.slug,
+          mappingVersion: product.version,
+          reservation: { skuId: { in: product.skus.map((s) => s.id) } },
+        },
+      })
+      const saved = JSON.parse(
+        decrypt(prior.destination, key('DESTINATION_KEY')),
+      )
+      playerId = saved.playerId
+      zoneId = saved.zoneId
+    }
+    if (!playerId || (product.mapping === 'ID') !== !zoneId) throw invalid()
+    limit('nickname-provider', 30)
+    const name = await lookup(policy.game, playerId, zoneId)
+    if (!name) return { found: false }
+    return {
+      found: true,
+      name,
+      simulation: policy.simulation,
+      proof: proof(product, policy, playerId, zoneId, Date.now() + 300000),
+    }
+  }
   @Post('promo-quote') async quote(@Req() req: Request, @Body() input: Quote) {
     limit('promo:' + req.ip, 30)
     const sku = await db.sku.findUniqueOrThrow({
@@ -291,7 +399,6 @@ export class Orders {
   @ApiCookieAuth(guestCookie)
   async token(@Req() req: Request, @Param('invoice') invoice: string) {
     limit('token:' + req.ip, 30)
-    limit('token-owner:' + owner(req).hash, 8)
     return db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Order" WHERE invoice=${invoice} FOR UPDATE`
       const order = await tx.order.findFirst({
@@ -305,14 +412,16 @@ export class Orders {
         },
         select: {
           id: true,
+          customerId: true,
           delivery: { select: { serial: true, finished: true } },
         },
       })
       if (!order?.delivery?.finished || !order.delivery.serial)
         throw new NotFoundException()
+      limit('token-owner:' + (order.customerId ?? owner(req).hash), 8)
       const token = reveal(order.delivery.serial)
       if (!/^\d{20}$/.test(token)) throw new NotFoundException()
-      await audit(tx, 'guest', 'TOKEN_REVEALED', order.id)
+      await audit(tx, order.customerId ?? 'guest', 'TOKEN_REVEALED', order.id)
       return { token }
     })
   }
@@ -360,7 +469,12 @@ export class Orders {
       if (!o) throw invalid()
       const now = new Date()
       const updated = await tx.order.updateMany({
-        where: { id: o.id, recoveryHash, recoveryExpires: { gt: now } },
+        where: {
+          id: o.id,
+          customerId: null,
+          recoveryHash,
+          recoveryExpires: { gt: now },
+        },
         data: {
           accessId: guest.id,
           recoveryHash: null,
@@ -372,6 +486,30 @@ export class Orders {
       if (!updated.count) throw invalid()
       await audit(tx, 'guest', 'ACCESS_RECOVERED', o.id)
       return { invoice: o.invoice }
+    })
+  }
+  @Post('orders/:invoice/claim')
+  async claim(
+    @Req() req: Request,
+    @Param('invoice') invoice: string,
+    @Body() body: Claim,
+  ) {
+    limit('claim:' + req.ip, 15)
+    return db.$transaction(async (tx) => {
+      const customerId = await requireCustomer(req, tx, body.accountId)
+      const order = await tx.order.update({
+        where: { invoice, ...guestOrders(req) },
+        data: {
+          customerId,
+          recoveryHash: null,
+          recoveryExpires: null,
+          updatedAt: new Date(),
+          version: { increment: 1 },
+        },
+        select: { id: true },
+      })
+      await audit(tx, customerId, 'CUSTOMER_CLAIMED_ORDER', order.id)
+      return { ok: true }
     })
   }
   @Post('orders')
@@ -421,12 +559,28 @@ export class Orders {
           401,
         )
       const guestId = guest.id
-      const previous = await tx.order.findUnique({
+      const accountId = cookies(req)[customerCookie]
+        ? await requireCustomer(req, tx)
+        : null
+      if ((b.accountId ?? null) !== accountId)
+        throw new ConflictException('Akun berubah. Periksa kembali pesanan.')
+      if (accountId)
+        await tx.$queryRaw`SELECT id FROM "Customer" WHERE id=${accountId} FOR UPDATE`
+      const previous = await tx.order.findFirst({
         include: relations,
-        where: { guestId_attempt: { guestId, attempt } },
+        where: {
+          attempt,
+          OR: accountId
+            ? [{ customerId: accountId }, { guestId }]
+            : [{ guestId }],
+        },
       })
       if (previous) {
-        if (previous.accessId && previous.accessId !== guestId)
+        if (
+          previous.customerId
+            ? previous.customerId !== accountId
+            : previous.accessId && previous.accessId !== guestId
+        )
           throw new NotFoundException()
         if (previous.fingerprint !== fingerprint)
           throw new ConflictException({
@@ -492,6 +646,19 @@ export class Orders {
               ? meter
               : customerId
       if (!expected || (!playerId && zoneId)) throw invalid()
+      const policy = nicknamePolicy(product)
+      if (policy && (policy.mode === 'required' || b.nicknameProof)) {
+        const expires = Number(b.nicknameProof?.split('.')[0])
+        if (
+          !playerId ||
+          !(expires > Date.now()) ||
+          b.nicknameProof !== proof(product, policy, playerId, zoneId, expires)
+        )
+          throw new UnprocessableEntityException({
+            code: 'NICKNAME_REQUIRED',
+            message: 'Periksa kembali nickname sebelum membuat invoice.',
+          })
+      }
       const target =
         destination +
         (zoneId ? (product.mapping === 'ID_PIPE_ZONE' ? '|' : '') + zoneId : '')
@@ -513,6 +680,7 @@ export class Orders {
           id,
           invoice: 'INV-' + randomBytes(10).toString('hex').toUpperCase(),
           guestId,
+          customerId: accountId,
           attempt,
           fingerprint,
           product: [product.name, item.operator, item.label, item.terms]
@@ -548,7 +716,7 @@ export class Orders {
           ),
         },
       })
-      await audit(tx, 'guest', 'ORDER_CREATED', id, {
+      await audit(tx, accountId ?? 'guest', 'ORDER_CREATED', id, {
         invoice: order.invoice,
         total: String(order.total),
       })
@@ -568,17 +736,61 @@ export class Orders {
     return invoice(o, await paused(db))
   }
   @Get('orders/history')
-  async history(@Req() req: Request, @Query('page') page = '1') {
+  async history(@Req() req: Request, @Query() q: Filters) {
+    const { page = '1', category, status, scope } = q
+    const createdAt = range(q)
     if (typeof page !== 'string' || !/^[1-9]\d{0,4}$/.test(page))
       throw new BadRequestException()
+    if (
+      category &&
+      !['Game', 'Pulsa', 'Paket data', 'Token PLN'].includes(category)
+    )
+      throw new BadRequestException()
+    if (
+      status &&
+      ![
+        'PAID',
+        'EXPIRED',
+        'PENDING',
+        'SUCCESS',
+        'FAILED',
+        'PROCESSING',
+        'QUEUED',
+        'REFUND',
+      ].includes(status)
+    )
+      throw new BadRequestException()
+    const filter =
+      status === 'REFUND'
+        ? { refundStartedAt: { not: null } }
+        : status && ['PAID', 'EXPIRED', 'PENDING'].includes(status)
+          ? { paymentStatus: status }
+          : { fulfillmentStatus: status || undefined }
+    const access =
+      scope === 'guest'
+        ? guestOrders(req)
+        : scope === 'account'
+          ? accountOrders(req)
+          : owned(req)
     const rows = await db.order.findMany({
-      where: owned(req),
+      where: {
+        ...access,
+        ...filter,
+        createdAt,
+        category: category || undefined,
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: (Number(page) - 1) * 20,
       take: 21,
       select: {
         invoice: true,
         product: true,
+        slug: true,
+        cases: {
+          where: { resolved: null, blocks: true },
+          select: { blocks: true },
+          take: 1,
+        },
         total: true,
         createdAt: true,
         destinationMasked: true,
@@ -587,7 +799,17 @@ export class Orders {
         refundStartedAt: true,
       },
     })
-    return { items: rows.slice(0, 20), more: rows.length > 20 }
+    return {
+      items: rows.slice(0, 20).map(({ cases, ...row }) => ({
+        ...row,
+        canRepeat:
+          !cases.length &&
+          !row.refundStartedAt &&
+          row.paymentStatus === 'PAID' &&
+          row.fulfillmentStatus === 'SUCCESS',
+      })),
+      more: rows.length > 20,
+    }
   }
   @Get('orders/:invoice/repeat')
   async repeat(@Req() req: Request, @Param('invoice') invoice: string) {
@@ -619,6 +841,18 @@ export class Orders {
     if (attempt !== undefined && !isUUID(attempt, '4'))
       throw new BadRequestException()
     return this.read(req, { attempt })
+  }
+  @Get('orders/:invoice/pdf')
+  async pdf(
+    @Req() req: Request,
+    @Param('invoice') invoice: string,
+    @Res() res: Response,
+  ) {
+    limit('invoice-pdf:' + req.ip, 20)
+    const ticket = await this.read(req, { invoice })
+    res
+      .attachment(ticket.invoice + '.pdf')
+      .send(invoicePdf({ ...ticket, discount: ticket.discount ?? 0n }))
   }
   @Get('orders/:invoice')
   @ApiCookieAuth(guestCookie)

@@ -56,17 +56,17 @@ Bantu pembeli lama menyelesaikan pesanan berikutnya dengan lebih cepat. Pertahan
 
 ### Daftar pekerjaan
 
-- [ ] **F35 · Registrasi dan login pelanggan** · Tinggi
+- [x] **F35 · Registrasi dan login pelanggan** · Tinggi
   - **Prasyarat** — F12, F13, F26.
   - **Lingkup** — Pelanggan dapat mendaftar, memverifikasi email, masuk, memulihkan akses dan keluar. Bedakan sesi pelanggan, sesi tamu dan sesi admin. Tampilkan tawaran daftar sesudah pembelian.
   - **Uji penerimaan** — Selesaikan checkout sebagai tamu, buat akun lalu keluar. Order lama tidak berpindah otomatis berdasarkan email atau nomor tujuan. Sesi yang telah dicabut tidak bisa membuka data pribadi.
 
-- [ ] **F36 · Masuk dengan Google** · Sedang
+- [x] **F36 · Masuk dengan Google** · Sedang
   - **Prasyarat** — F35.
   - **Lingkup** — Tawarkan Google sebagai cara masuk tambahan. Pengguna yang sudah masuk dapat menautkan atau melepas metode autentikasi setelah membuktikan kepemilikan akun.
   - **Uji penerimaan** — Batalkan izin di tengah proses. Pengguna kembali ke halaman masuk tanpa akun ganda. Email yang sama tidak cukup untuk menggabungkan dua akun. Tolak pelepasan metode masuk terakhir.
 
-- [ ] **F37 · Riwayat transaksi lintas perangkat** · Tinggi
+- [x] **F37 · Riwayat transaksi lintas perangkat** · Tinggi
   - **Prasyarat** — F35, F19, F26.
   - **Lingkup** — Sediakan daftar berdasarkan tanggal, kategori dan status, detail invoice serta tautan bantuan. Izinkan klaim satu invoice tamu setelah bukti kepemilikan diperiksa dan pelanggan memberi persetujuan.
   - **Uji penerimaan** — Akun A melihat order miliknya di dua perangkat. Akun B tidak bisa membuka detail dengan mengganti nomor invoice. Klaim satu order tidak memindahkan riwayat tamu lainnya.
@@ -76,12 +76,12 @@ Bantu pembeli lama menyelesaikan pesanan berikutnya dengan lebih cepat. Pertahan
   - **Lingkup** — Tambahkan tombol Beli lagi pada invoice sukses milik pengguna. Isi ulang produk dan tujuan yang masih sah, ambil harga terkini, lalu buka konfirmasi. Tamu dapat memakai invoice aktif. F37 menambah pintasan dari riwayat.
   - **Uji penerimaan** — Ubah harga atau matikan SKU setelah transaksi pertama. Tampilkan harga baru atau pilihan pengganti. Klik tombol tidak langsung menagih, dan konfirmasi ganda hanya membuat satu order baru.
 
-- [ ] **F39 · Tujuan tersimpan** · Tinggi
+- [x] **F39 · Tujuan tersimpan** · Tinggi
   - **Prasyarat** — F35, F09, F29.
   - **Lingkup** — Simpan alias, game atau operator, ID dan zona sesuai izin pelanggan. Tampilkan tujuan tersamarkan pada daftar, sediakan ubah serta hapus, dan minta konfirmasi sebelum dipakai.
   - **Uji penerimaan** — Simpan dua ID game dengan zona berbeda. Memilih alias mengisi pasangan yang benar. Menghapus alias mencegah pemakaian berikutnya tanpa mengubah invoice lama.
 
-- [ ] **F40 · Validasi nickname game** · Tinggi
+- [x] **F40 · Validasi nickname game** · Tinggi
   - **Prasyarat** — F09, F11.
   - **Lingkup** — Untuk game dengan sumber lookup yang disetujui, periksa ID beserta zona dan tampilkan nickname sebelum konfirmasi. Tentukan per game apakah verifikasi wajib atau opsional. Batasi frekuensi pemeriksaan.
   - **Uji penerimaan** — Ubah ID saat respons pertama masih berjalan. Abaikan hasil lama. ID tidak ditemukan, layanan gangguan dan nama terverifikasi memiliki tampilan berbeda. Jangan mengklaim verifikasi saat hanya memeriksa format.
@@ -96,27 +96,27 @@ Bantu pembeli lama menyelesaikan pesanan berikutnya dengan lebih cepat. Pertahan
   - **Lingkup** — Tawarkan persetujuan pengiriman ke nomor kontak yang dibuktikan pemiliknya. Pisahkan nomor kontak dari tujuan top-up. Kirim pembaruan pembayaran, hasil akhir dan refund melalui kanal resmi.
   - **Uji penerimaan** — Pembelian untuk orang lain hanya mengirim kabar ke kontak yang disetujui. Dua callback identik memicu satu pesan. Pesan tanpa token PLN atau tautan akses rahasia. Kegagalan pesan tidak mengubah transaksi.
 
-- [ ] **F43 · Notifikasi email** · Sedang
+- [x] **F43 · Notifikasi email** · Sedang
   - **Prasyarat** — F19, F24.
   - **Lingkup** — Kirim ringkasan transaksi ke alamat terverifikasi yang dipilih pembeli. Kelola pilihan kanal, percobaan ulang terbatas dan alamat yang gagal menerima pesan.
   - **Uji penerimaan** — Kirim ulang event lama setelah order sukses. Email tidak mundur ke status pending. Alamat gagal ditandai dan invoice web tetap tersedia.
 
-- [ ] **F44 · Unduh invoice PDF** · Sedang
+- [x] **F44 · Unduh invoice PDF** · Sedang
   - **Prasyarat** — F13, F19, F20, F24.
   - **Lingkup** — Sediakan unduhan dari detail order setelah pemeriksaan hak akses. Cantumkan nomor, waktu WIB, rincian produk, potongan, total, status dan refund. Pisahkan token atau kode voucher dari bukti pembayaran.
   - **Uji penerimaan** — PDF dari transaksi yang dikembalikan memuat status dan nominal refund yang benar. Browser tanpa akses ditolak. Tidak ada nomor tujuan lengkap, rahasia pembayaran atau token.
 
-- [ ] **F45 · Produk favorit** · Rendah
+- [x] **F45 · Produk favorit** · Rendah
   - **Prasyarat** — F35, F07.
   - **Lingkup** — Pelanggan dapat menandai dan menghapus produk favorit lintas perangkat. Tampilkan ketersediaan dan harga terkini setiap kali daftar dibuka.
   - **Uji penerimaan** — Dua ketukan simpan tidak menggandakan produk. SKU yang dinonaktifkan tetap dikenali, tetapi tidak bisa dibeli dari daftar favorit.
 
-- [ ] **F46 · Mode gelap** · Rendah
+- [x] **F46 · Mode gelap** · Rendah
   - **Prasyarat** — F07, F19, F33.
   - **Lingkup** — Sediakan tema terang, gelap dan mengikuti sistem. Terapkan token warna pada katalog, formulir, invoice dan dialog. Simpan preferensi perangkat.
   - **Uji penerimaan** — Periksa kedua tema pada 320 px dan 1280 px. Harga, fokus keyboard, status, teks kesalahan dan tombol tetap terbaca. Tema tidak menimpa halaman pembayaran eksternal.
 
-- [ ] **F47 · Progressive Web App** · Rendah
+- [x] **F47 · Progressive Web App** · Rendah
   - **Prasyarat** — F13, F19, F33.
   - **Lingkup** — Sediakan manifest, ikon, pemasangan pada perangkat yang mendukung dan halaman offline. Cache hanya aset publik yang aman. Muat ulang harga dari server saat koneksi pulih.
   - **Uji penerimaan** — Putus jaringan setelah checkout. Aplikasi menjelaskan status belum diperbarui dan tidak mengantrekan pembayaran offline. Logout lalu buka ulang tanpa jaringan. Invoice dan token tidak tersedia dari cache.
@@ -128,9 +128,22 @@ Bantu pembeli lama menyelesaikan pesanan berikutnya dengan lebih cepat. Pertahan
 - **F38** — Harga uji berubah dari Rp25.000 ke Rp26.000. Konfirmasi menampilkan harga terbaru dan tujuan tersamar tanpa membuat order. SKU nonaktif menawarkan katalog, gangguan jaringan menawarkan percobaan ulang. Sesi lain ditolak dan dua konfirmasi dengan kunci sama menghasilkan satu invoice baru.
 - **F41** — Format 08 dan +62 memberi saran yang sama. Saat saran hilang, operator dan nominal lama dikosongkan. Pilihan manual tetap tersedia dan server menolak nomor yang tidak cocok dengan prefiks SKU.
 
-Pengujian akun lintas perangkat dan pilot dengan mitra belum dilakukan.
+**27 Desember 2026 · F35–F37, F39 dan F45** — Seluruh 44 tes lokal lulus dengan PostgreSQL sementara, Chromium dan simulasi provider (`bun run test:browser`).
 
-Uji dua akun, satu tamu dan dua perangkat dengan produk yang sama. Akses silang harus ditolak. Pelanggan tetap bisa membeli ketika login sosial atau notifikasi gagal. Jika terjadi kebocoran akses, tutup fitur akun terkait dan periksa sesi yang terdampak.
+- **F35 dan F36** — Kode verifikasi dan pemulihan hanya berlaku sekali. Reset mencabut sesi di kedua perangkat. Pembatalan Google, penautan dengan sandi dan penolakan pelepasan metode terakhir sudah diuji.
+- **F37** — Klaim memindahkan satu invoice. Server menolak akses sesi tamu lama dan akun lain ke invoice dan token PLN tersebut. Dua perangkat dengan kunci upaya yang sama mendapat satu invoice.
+- **F39 dan F45** — Pengujian mencakup dua zona game, perubahan dan penghapusan tujuan, pergantian akun, favorit ganda serta penonaktifan SKU. Produk favorit yang tidak tersedia tetap terlihat tanpa tautan pembelian.
+
+Uji pengiriman Mailketing, pengalihan Google dan checkout tamu saat layanan akun terganggu di staging sebelum pilot. Jika terjadi kebocoran akses, tutup fitur akun terkait dan periksa sesi yang terdampak.
+
+**27 Desember 2026 · F40, F43, F44, F46 dan F47** — Seluruh 46 tes lokal lulus dengan PostgreSQL sementara, Chromium dan simulasi provider (`bun run test:browser`).
+
+- **F40** — GGapi dapat diaktifkan per game. Pengujian mencakup perubahan tujuan saat respons tertunda, ID tidak ditemukan, gangguan layanan dan penolakan checkout tanpa bukti yang cocok.
+- **F43** — Pengujian mencakup persetujuan, deduplikasi, pengabaian status lama, pengembalian dana dan jeda setelah lima kegagalan. Kegagalan email tidak mengubah hasil top-up.
+- **F44** — PDF memeriksa hak akses tamu dan akun. Refund utama dan tambahan tercantum tanpa bukti internal, token atau tujuan lengkap.
+- **F46 dan F47** — Tema manual dan sistem diuji pada lebar 320–1280 px. Saat koneksi pulih, toko memuat ulang harga tanpa membuat order. Cache aplikasi hanya memuat halaman offline publik.
+
+F42 (WhatsApp) ditunda atas permintaan pemilik. Sebelum rilis, uji pemetaan game dan kuota GGapi, email transaksi Mailketing dan pemasangan PWA pada perangkat sasaran.
 
 ## Phase 3
 

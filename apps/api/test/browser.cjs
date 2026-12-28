@@ -3,7 +3,7 @@ const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const { generateSync } = require('otplib')
 const assert = require('node:assert/strict')
-module.exports = async function browserTest(t, root) {
+module.exports = async function browserTest(t, root, mail) {
   const email = 'browser@example.test',
     password = randomBytes(20).toString('hex')
   const secret = execFileSync(process.execPath, ['dist/admin.js'], {
@@ -226,6 +226,31 @@ module.exports = async function browserTest(t, root) {
     if (process.env.UI_CAPTURE)
       await page.screenshot({ path: '/tmp/g2light.png', fullPage: true })
     await click('Mode gelap')
+    await page.getByLabel('Tema toko').selectOption('system')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.locator('html[data-theme=light]').waitFor()
+    await page.reload()
+    await page.locator('html[data-theme=light]').waitFor()
+    assert.equal(await page.getByLabel('Tema toko').inputValue(), 'system')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.locator('html[data-theme=dark]').waitFor()
+    await page.waitForFunction(() => !!navigator.serviceWorker?.controller)
+    assert.deepEqual(
+      await page.evaluate(async () => {
+        const manifest = await fetch(
+          document.querySelector('link[rel=manifest]').href,
+        ).then((r) => r.json())
+        return Promise.all(
+          manifest.icons.map(async (icon) => {
+            const image = new Image()
+            image.src = icon.src
+            await image.decode()
+            return image.naturalWidth
+          }),
+        )
+      }),
+      [192, 512],
+    )
     await click('Favorit Tes Browser')
     await link('Favorit')
     await text('Hapus favorit')
@@ -249,6 +274,35 @@ module.exports = async function browserTest(t, root) {
       .getByRole('link', { name: /Tes Browser/ })
       .click()
     await fill('ID pemain', '001234567')
+    let complete
+    const delayed = new Promise((resolve) => {
+      complete = resolve
+    })
+    await page.route(
+      '**/api/v1/nickname',
+      async (route) => {
+        const result = await route.fetch()
+        await delayed
+        await route.fulfill({ response: result })
+      },
+      { times: 1 },
+    )
+    const sent = page.waitForRequest('**/api/v1/nickname')
+    await click('Cek nickname')
+    await sent
+    await fill('ID pemain', '123456')
+    const received = page.waitForResponse('**/api/v1/nickname')
+    complete()
+    await received
+    await text('Cek nickname opsional. Pastikan tujuan benar.')
+    await click('Cek nickname')
+    await text('ID atau zona tidak ditemukan. Periksa kembali tujuan.')
+    await fill('ID pemain', '503')
+    await click('Cek nickname')
+    await text('Layanan nickname sedang terganggu. Coba lagi.')
+    await fill('ID pemain', '001234567')
+    await click('Cek nickname')
+    await text('Nion Demo')
     assert.ok(
       await page.getByRole('button', { name: 'Periksa pesanan' }).isDisabled(),
     )
@@ -260,6 +314,11 @@ module.exports = async function browserTest(t, root) {
     await widths()
     await click('Periksa pesanan')
     await text('001234567')
+    await text('Nion Demo')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.locator('html[data-theme=light]').waitFor()
+    await widths()
+    await page.emulateMedia({ colorScheme: 'dark' })
     await text('Buat invoice · Rp24.400')
     await click('Hapus promo')
     await fill('Kode promo', 'flash100')
@@ -313,6 +372,23 @@ module.exports = async function browserTest(t, root) {
     await widths()
     const url = page.url()
     assert.match(url, /invoice\/INV-/)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.locator('html[data-theme=light]').waitFor()
+    await widths()
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const download = page.waitForEvent('download')
+    await link('Unduh invoice PDF')
+    const file = await download
+    assert.equal(file.suggestedFilename(), url.split('/').at(-1) + '.pdf')
+    assert.equal(await file.failure(), null)
+    await context.setOffline(true)
+    await page.getByText('Anda sedang offline.', { exact: false }).waitFor()
+    assert.equal(
+      await page.getByRole('button', { name: /Lanjut ke DOKU/ }).count(),
+      0,
+    )
+    await context.setOffline(false)
+    await text('Lanjut ke DOKU · Rp25.000')
     assert.ok(!(await page.locator('body').innerText()).includes('001234567'))
     await page.reload()
     await text('Belum dibayar')
@@ -438,6 +514,19 @@ module.exports = async function browserTest(t, root) {
     await text('Seluler B')
     await text('Pulsa Rp10.000')
     await text('Rp12.500')
+    const beforeOffline = await db.order.count()
+    const createInvoice = page.getByRole('button', {
+      name: 'Buat invoice · Rp12.500',
+    })
+    await context.setOffline(true)
+    await page.getByText('Anda sedang offline.', { exact: false }).waitFor()
+    assert(await createInvoice.isDisabled())
+    const refreshPrice = page.waitForResponse('**/products/pulsa')
+    await context.setOffline(false)
+    assert((await refreshPrice).ok())
+    await createInvoice.waitFor()
+    assert(await createInvoice.isEnabled())
+    assert.equal(await db.order.count(), beforeOffline)
     await page.goBack()
     await text('1. Masukkan tujuan')
     await product('paket')
@@ -505,6 +594,99 @@ module.exports = async function browserTest(t, root) {
         '01234567890123456789',
       ),
     )
+    await page.goto(url)
+    await link('Daftar setelah pembelian')
+    await fill('Email pelanggan', 'browser-buyer@example.test')
+    await click('Kirim kode verifikasi')
+    await text('Verifikasi email')
+    await fill('Kode email', mail.at(-1).content.match(/[a-f0-9]{32}/)[0])
+    await fill('Kata sandi baru', password)
+    await click('Aktifkan akun')
+    await fill('Kata sandi pelanggan', password)
+    await click('Masuk')
+    await text('browser-buyer@example.test')
+    await click('Aktifkan notifikasi email')
+    await text('Matikan notifikasi email')
+    await click('Matikan notifikasi email')
+    await text('Aktifkan notifikasi email')
+    await widths()
+    await link('Riwayat')
+    await text('Belum ada pesanan di akun ini.')
+    await click('Pesanan tamu')
+    await link(order.invoice)
+    await page.getByLabel('Simpan hanya invoice ini ke akun saya').check()
+    await click('Klaim invoice')
+    await text('Tersimpan di akun Anda.')
+    await link('Riwayat')
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('SUCCESS')
+    await widths()
+    await click('Beli lagi')
+    await page.getByRole('link', { name: 'Pilih produk lain' }).waitFor()
+    await link('Beranda')
+    await click('Favorit Pulsa')
+    await page
+      .getByRole('button', { name: 'Favorit Pulsa', exact: true })
+      .and(page.locator('[aria-pressed=true]'))
+      .waitFor()
+    await link('Favorit')
+    await text('Tersimpan di akun Anda.')
+    await page.locator('a[href="/produk/pulsa"]').waitFor()
+    const pulsa = { code: { in: ['PULSA-A', 'PULSA-B'] } }
+    await db.sku.updateMany({ where: pulsa, data: { active: false } })
+    try {
+      await page.reload()
+      await text('pulsa belum tersedia.')
+      assert.equal(await page.locator('a[href="/produk/pulsa"]').count(), 0)
+    } finally {
+      await db.sku.updateMany({ where: pulsa, data: { active: true } })
+    }
+    await click('Hapus favorit')
+    await text(
+      'Pilih ikon hati pada produk di katalog untuk menyimpannya di sini.',
+    )
+    await product('pulsa')
+    await fill('Nomor HP', '081200000000')
+    await fill('Alias tujuan', 'Rumah')
+    await click('Simpan tujuan')
+    await text('Tujuan tersimpan.')
+    await page.reload()
+    await page.getByLabel('Pilih tujuan tersimpan').selectOption({ index: 1 })
+    await click('Gunakan tujuan')
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="Nomor HP"]')?.value ===
+        '081200000000',
+    )
+    await link('Akun')
+    await click('Keluar dari akun')
+    await text('Masuk ke akun')
+    await page.goto(url)
+    await text('Invoice tidak dapat dibuka')
+    await link('Akun')
+    await click('Lupa kata sandi')
+    await fill('Email pelanggan', 'browser-buyer@example.test')
+    await click('Kirim kode pemulihan')
+    await text('Atur ulang kata sandi')
+    await fill('Kode email', mail.at(-1).content.match(/[a-f0-9]{32}/)[0])
+    await fill('Kata sandi baru', password + '2')
+    await click('Simpan kata sandi')
+    await text('Kata sandi diubah. Silakan masuk kembali.')
+    await context.setOffline(true)
+    await page.goto(url)
+    await text('Anda sedang offline')
+    assert(!(await page.locator('body').innerText()).includes(order.invoice))
+    assert.deepEqual(
+      await page.evaluate(async () => {
+        const cache = await caches.open('itsnion-offline-v1')
+        return (await cache.keys()).map(
+          (request) => new URL(request.url).pathname,
+        )
+      }),
+      ['/offline.html'],
+    )
+    await context.setOffline(false)
+    await link('Coba lagi')
+    await text('Invoice tidak dapat dibuka')
   } catch (e) {
     console.error('Halaman uji', await page.locator('h1').allTextContents())
     throw e

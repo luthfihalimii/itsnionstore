@@ -6,6 +6,7 @@ import { lock } from '../modules/catalog/rules'
 import { receive, reconcile } from '../modules/payments/receipts'
 import { deliver, result } from '../modules/fulfillment/delivery'
 import { minute, reveal, review, locked } from './state'
+import { sendUpdate } from '../modules/customers/mailketing'
 
 async function processEvent(id: string) {
   await db.$transaction(async (tx) => {
@@ -44,13 +45,17 @@ export class Worker {
   @Interval(2000) async tick() {
     await Promise.all(Array.from({ length: 4 }, () => this.run()))
   }
-  async run() {
+  @Interval(2000) async email() {
+    await this.run(true)
+  }
+  async run(mail = false) {
     const lease = randomUUID()
     const job = await db.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<
         { kind: string }[]
       >`SELECT kind FROM "Job"
- WHERE (kind LIKE 'event:%' OR (kind LIKE 'send:%' AND ${process.env.DELIVERY_PAUSED !== 'true'}) OR kind LIKE 'pay:%')
+ WHERE CASE WHEN ${mail} THEN kind LIKE 'mail:%'
+ ELSE (kind LIKE 'event:%' OR (kind LIKE 'send:%' AND ${process.env.DELIVERY_PAUSED !== 'true'}) OR kind LIKE 'pay:%') END
  AND state IN ('QUEUED','RUNNING') AND due<=timezone('UTC',statement_timestamp())
  AND (until IS NULL OR until<timezone('UTC',statement_timestamp()))
  ORDER BY due,kind FOR UPDATE SKIP LOCKED LIMIT 1`
@@ -61,10 +66,11 @@ export class Worker {
       })
     })
     if (!job) return false
-    const [type, id] = job.kind.split(':')
+    const [type, id, event, subscription] = job.kind.split(':')
     let next: Date | void = undefined
     let attempts = 0
     try {
+      if (type === 'mail') await sendUpdate(id, event, subscription)
       if (type === 'event') await processEvent(id)
       if (type === 'send') next = await deliver(id, job.manual)
       if (type === 'pay') next = await reconcile(id)
@@ -86,7 +92,16 @@ export class Worker {
         },
       })
       if (done.count && failed) {
-        if (type === 'event') await review(tx, 'EVENT_FAILED', undefined, id)
+        if (type === 'mail') {
+          await tx.customer.updateMany({
+            where: {
+              orders: { some: { id } },
+              emailSubscription: subscription,
+            },
+            data: { emailSubscription: null, emailFailed: true },
+          })
+        } else if (type === 'event')
+          await review(tx, 'EVENT_FAILED', undefined, id)
         else await review(tx, 'JOB_FAILED', await locked(tx, id))
       }
     })

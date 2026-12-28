@@ -1,9 +1,31 @@
 <script setup lang="ts">
-import type { Detail, Ticket } from '@topup/shared'
+import type { Ticket } from '@topup/shared'
 definePageMeta({ key: (route) => route.path })
 const { get, pay } = useStore()
+const offline = useState('offline', () => false)
+const { customer, post } = useCustomer()
+const consent = ref(false),
+  claiming = ref(false)
+async function claim() {
+  if (!consent.value || claiming.value) return
+  claiming.value = true
+  try {
+    await post(path + '/claim', {
+      consent: true,
+      accountId: customer.value?.id,
+    })
+    if (busy.value) reloadAfterRead = true
+    else await load()
+  } catch (e) {
+    message.value = (e as Error).message
+  } finally {
+    claiming.value = false
+  }
+}
 const route = useRoute()
 const path = 'orders/' + encodeURIComponent(String(route.params.invoice))
+const pdf =
+  useRuntimeConfig().public.api.replace(/admin\/?$/, '') + path + '/pdf'
 const data = ref<Ticket>(),
   denied = ref(false),
   error = ref(false),
@@ -14,6 +36,7 @@ const message = ref(''),
   returned = ref(route.query.return === '1')
 const seconds = ref(0)
 let start = 0,
+  reloadAfterRead = false,
   deadline = 0,
   stopped = false
 let poll: ReturnType<typeof setTimeout>, clock: ReturnType<typeof setInterval>
@@ -37,6 +60,7 @@ const countdown = computed(
 )
 const canPay = computed(
   () =>
+    !offline.value &&
     !verifying.value &&
     !error.value &&
     data.value?.actions.some((a) => a === 'PAY' || a === 'RESUME'),
@@ -90,7 +114,10 @@ async function load() {
     } else error.value = true
   } finally {
     busy.value = false
-    schedule()
+    if (reloadAfterRead) {
+      reloadAfterRead = false
+      await load()
+    } else schedule()
   }
 }
 function resume() {
@@ -117,39 +144,6 @@ async function checkout() {
   } finally {
     paying.value = false
     await load()
-  }
-}
-const draft = useDraft(),
-  repeating = ref(false),
-  repeatUnavailable = ref(false)
-async function repeat() {
-  const ticket = data.value
-  if (!ticket || repeating.value) return
-  repeating.value = true
-  repeatUnavailable.value = false
-  message.value = ''
-  try {
-    const { skuId } = await get<{ skuId: string }>(path + '/repeat')
-    const product = await get<Detail>('products/' + ticket.slug)
-    const choice = product.choices.find((c) => c.skuId === skuId && c.available)
-    if (!choice) {
-      repeatUnavailable.value = true
-      return
-    }
-    draft.value = {
-      product,
-      choice,
-      playerId: ticket.destinationMasked,
-      zoneId: '',
-      repeatInvoice: ticket.invoice,
-    }
-    await navigateTo('/checkout')
-  } catch (e) {
-    const status = (e as { status?: number }).status
-    if (status === 404 || status === 409) repeatUnavailable.value = true
-    else message.value = 'Harga terbaru belum bisa dimuat. Coba lagi.'
-  } finally {
-    repeating.value = false
   }
 }
 async function duplicate(value: string) {
@@ -300,23 +294,36 @@ onUnmounted(() => {
         }}
         · {{ wib(r.confirmed || r.requested) }} · {{ r.reference }}
       </p>
-      <UButton
+      <RepeatPurchase
         v-if="
           data.fulfillmentStatus === 'SUCCESS' &&
           data.paymentStatus === 'PAID' &&
           !data.refunds.some((r) => r.primary) &&
           data.caseStatus !== 'OPEN'
         "
-        block
-        :loading="repeating"
-        @click="repeat"
-        >Beli lagi</UButton
+        :ticket="data"
+      />
+      <p v-if="data.claimed" role="status">Tersimpan di akun Anda.</p>
+      <div v-else-if="customer?.id" class="stack">
+        <p>
+          Setelah diklaim, invoice ini hanya bisa dibuka dari akun
+          {{ customer.email }}.
+        </p>
+        <label
+          ><input type="checkbox" v-model="consent" /> Simpan hanya invoice ini
+          ke akun saya</label
+        >
+        <UButton :disabled="!consent" :loading="claiming" @click="claim"
+          >Klaim invoice</UButton
+        >
+      </div>
+      <NuxtLink
+        v-else-if="customer && data.paymentStatus === 'PAID'"
+        to="/akun?daftar=1"
+        >Daftar setelah pembelian</NuxtLink
       >
-      <p v-if="repeatUnavailable" role="status">
-        Pilihan ini tidak tersedia untuk pembelian ulang.
-        <NuxtLink to="/#produk">Pilih produk lain</NuxtLink>
-      </p>
       <p>Terakhir diperbarui {{ wib(data.updatedAt) }}</p>
+      <a :href="pdf" download>Unduh invoice PDF</a>
       <p v-if="message" role="status">{{ message }}</p>
       <template v-if="canPay">
         <div class="pair countdown">

@@ -1290,3 +1290,20 @@ input[type='datetime-local'] {
 [data-theme='light'] main [role='alert'] {
   color: #941d1d;
 }
+[data-theme='light'] :focus-visible {
+  outline-color: #780099;
+}
+[data-theme='light'] :is(.metrics div, .inventory, dialog, .receipt .steps) {
+  background: var(--ui-bg-muted);
+  color: var(--ui-text);
+}
+[data-theme='light'] :is(.sidebar nav strong, .sidebar nav a:not([class*='bg-']), .amount, .accent) {
+  color: #711590;
+}
+[data-theme='light'] .sidebar nav a.router-link-active:not([class*='bg-']) {
+  color: white;
+  background: #602176;
+}
+[data-theme='light'] footer :focus-visible {
+  outline-color: #eaafff;
+}

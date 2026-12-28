@@ -20,6 +20,7 @@ import { db } from '../../db'
 import { Storefront } from '../auth/auth'
 import { describe } from './categories'
 import { balance, view } from './rules'
+import { nicknamePolicy } from './nickname'
 
 class Search {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) q?: string
@@ -61,6 +62,7 @@ function product(
   )
   return {
     name: p.name,
+    nickname: nicknamePolicy(p)?.mode,
     slug: p.slug,
     category: p.category,
     icon: p.icon,

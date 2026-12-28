@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "ItsNionStore",
+  "short_name": "ItsNion",
+  "lang": "id",
+  "description": "Top up game, pulsa, paket data dan token PLN.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111810",
+  "theme_color": "#36144c",
+  "icons": [
+    { "src": "/nion-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/nion-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

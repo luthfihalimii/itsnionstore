@@ -2,7 +2,13 @@
 import type { Listing, Ticket } from '@topup/shared'
 const props = defineProps<{ category?: string }>()
 const { get } = useStore()
-const { favorites, toggle, error: favoriteError } = useFavorites()
+const {
+  favorites,
+  toggle,
+  error: favoriteError,
+  customer,
+  busy: saving,
+} = useFavorites()
 const suggestions = useState<Listing['products']>('suggestions', () => [])
 const search = useState('search', () => '')
 const saved = useState('listing', () => ({ category: '', page: 1, scroll: 0 }))
@@ -44,6 +50,7 @@ watch(search, () => {
   timer = setTimeout(load, 200)
 })
 onMounted(async () => {
+  window.addEventListener('online', load)
   await load()
   if (returning && saved.value.scroll) {
     await nextTick()
@@ -63,7 +70,10 @@ onBeforeRouteLeave((to) => {
     scroll: to.path.startsWith('/produk/') ? window.scrollY : 0,
   }
 })
-onUnmounted(() => clearTimeout(timer))
+onUnmounted(() => {
+  window.removeEventListener('online', load)
+  clearTimeout(timer)
+})
 function turn(step: number) {
   page.value += step
   load()
@@ -137,6 +147,7 @@ function turn(step: number) {
         </NuxtLink>
         <button
           class="heart"
+          :disabled="saving || !customer"
           :aria-label="'Favorit ' + p.name"
           :aria-pressed="favorites.includes(p.slug)"
           @click="toggle(p.slug)"

@@ -1,4 +1,7 @@
 import 'reflect-metadata'
+import { Google } from './modules/customers/google'
+import { Library } from './modules/customers/library'
+import { Customers } from './modules/customers/customer'
 import { StoreTools, Offers } from './modules/catalog/campaigns'
 import { ContentAdmin, PublicContent } from './modules/catalog/content'
 import { Operations } from './modules/operations/operations'
@@ -33,6 +36,9 @@ import { db, amount, setting } from './db'
 @Module({
   controllers: [
     Auth,
+    Customers,
+    Google,
+    Library,
     CatalogController,
     ContentAdmin,
     StoreTools,

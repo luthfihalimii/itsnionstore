@@ -1,5 +1,28 @@
 <script setup lang="ts">
 const content = useContent()
+const theme = useState('theme', () => 'dark')
+type InstallPrompt = Event & { prompt(): Promise<void> }
+const install = shallowRef<InstallPrompt>()
+function offer(event: Event) {
+  event.preventDefault()
+  install.value = event as InstallPrompt
+}
+function clear() {
+  install.value = undefined
+}
+async function installStore() {
+  const prompt = install.value
+  clear()
+  await prompt?.prompt()
+}
+onMounted(() => {
+  window.addEventListener('beforeinstallprompt', offer)
+  window.addEventListener('appinstalled', clear)
+})
+onUnmounted(() => {
+  window.removeEventListener('beforeinstallprompt', offer)
+  window.removeEventListener('appinstalled', clear)
+})
 </script>
 <template>
   <footer>
@@ -12,6 +35,17 @@ const content = useContent()
           ><b v-else>{{ content.name }}</b></NuxtLink
         >
         <p>{{ content.tagline }}</p>
+        <label
+          >Tema toko
+          <select v-model="theme">
+            <option value="dark">Gelap</option>
+            <option value="light">Terang</option>
+            <option value="system">Ikuti sistem</option>
+          </select>
+        </label>
+        <UButton v-if="install" @click="installStore"
+          >Instal ItsNionStore</UButton
+        >
       </div>
       <div>
         <h2>Jelajahi</h2>
@@ -56,8 +90,16 @@ const content = useContent()
 </template>
 <style scoped>
 footer {
+  color: white;
   background: linear-gradient(110deg, #36144c, #21122e);
   border-top: 1px solid #642788;
+}
+.identity label {
+  margin-top: 12px;
+  color: white;
+}
+.identity select {
+  color: var(--ui-text);
 }
 footer > nav {
   display: grid;

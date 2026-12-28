@@ -80,7 +80,8 @@ export class Payments {
         where: { invoice: body.invoice, ...owned(req) },
       })
       const o = await locked(tx, found.id)
-      if (o.accessId !== found.accessId) throw new NotFoundException()
+      if (o.accessId !== found.accessId || o.customerId !== found.customerId)
+        throw new NotFoundException()
       if (!o.payment && (await paused(tx)))
         throw new ServiceUnavailableException({
           code: 'CHECKOUT_PAUSED',
@@ -110,13 +111,9 @@ export class Payments {
         .createSession(start.o, start.requestId)
         .catch(() => null)
       if (session) {
-        return db.$transaction(async (tx) => {
+        const accessible = await db.$transaction(async (tx) => {
           const o = await locked(tx, start.o.id)
-          if (
-            o.accessId !== start.o.accessId ||
-            !canPay(o) ||
-            session.expiresAt <= new Date()
-          )
+          if (!canPay(o) || session.expiresAt <= new Date())
             throw new ConflictException('Periksa status invoice.')
           await tx.payment.update({
             where: { orderId: o.id },
@@ -125,8 +122,13 @@ export class Payments {
           await change(tx, o, 'CHECKOUT_READY', {
             expiresAt: session.expiresAt,
           })
-          return session
+          return tx.order.findFirst({
+            where: { id: o.id, ...owned(req) },
+            select: { id: true },
+          })
         })
+        if (!accessible) throw new NotFoundException()
+        return session
       }
     }
     res.status(202)
