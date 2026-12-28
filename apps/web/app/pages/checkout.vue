@@ -102,8 +102,18 @@ async function checkMember() {
       accountId === customer.value?.id
     )
       member.value = q
-  } catch {
+  } catch (e) {
+    if (accountId !== customer.value?.id) return
     quoteFailed.value = true
+    const status = ((e as Error).cause as { status?: number } | undefined)
+      ?.status
+    if (status === 401 || status === 409) {
+      try {
+        await refreshCustomer()
+      } catch {
+        // Keep the retry button available if the session check also fails.
+      }
+    }
   } finally {
     checking.value = false
   }

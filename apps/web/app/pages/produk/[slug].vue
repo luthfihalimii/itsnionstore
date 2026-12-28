@@ -63,9 +63,7 @@ const player = ref(old?.playerId || ''),
   selected = ref(old?.choice.skuId || '')
 watch([selected, visit], ([skuId, v]) => {
   if (skuId && v && v.until > Date.now())
-    post('campaign-visits', { id: v.id, code: v.code, skuId }).catch(() => {
-      /* Non-blocking analytics. */
-    })
+    trackSelection(v, skuId, post)
 })
 const nickname = ref<Nickname | undefined>(old?.nickname)
 const flashes = useFlashes()

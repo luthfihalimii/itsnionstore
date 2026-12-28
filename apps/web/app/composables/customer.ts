@@ -43,6 +43,7 @@ export function useCustomer() {
       throw Error(
         (e as { data?: { message?: string } }).data?.message ||
           'Periksa koneksi dan coba lagi.',
+        { cause: e },
       )
     }
   }

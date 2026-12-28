@@ -104,7 +104,7 @@ export async function delivered(tx: Tx, o: Order, now: Date) {
         },
       })
   }
-  if (o.commission && o.verifyDays)
+  if (o.commission && o.verifyDays && !o.commissionState)
     await tx.order.update({
       where: { id: o.id },
       data: {
@@ -149,14 +149,26 @@ export async function cancelBenefits(tx: Tx, orderId: string) {
     )
     await adjust(tx, lot, orderId, 'REVERSE', -net)
   }
-  for (const [from, to] of [
-    [['PENDING', 'VALID'], 'CANCELLED'],
-    [['PAID'], 'CORRECTED'],
-  ] as const)
-    await tx.order.updateMany({
-      where: { id: orderId, commissionState: { in: [...from] } },
-      data: { commissionState: to, cancelledCommissionAt: new Date() },
-    })
+  await cancelCommission(tx, orderId)
+}
+
+export async function cancelCommission(tx: Tx, orderId: string) {
+  const cancelledCommissionAt = new Date()
+  await tx.order.updateMany({
+    where: {
+      id: orderId,
+      commission: { gt: 0 },
+      OR: [
+        { commissionState: null },
+        { commissionState: { in: ['PENDING', 'VALID'] } },
+      ],
+    },
+    data: { commissionState: 'CANCELLED', cancelledCommissionAt },
+  })
+  await tx.order.updateMany({
+    where: { id: orderId, commissionState: 'PAID' },
+    data: { commissionState: 'CORRECTED', cancelledCommissionAt },
+  })
 }
 
 const eligible = {

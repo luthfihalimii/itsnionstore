@@ -14,6 +14,7 @@ Object.assign(process.env, {
   DATABASE_URL: url.href,
   WEB_ORIGIN: 'http://127.0.0.1:3107',
   SUPPLIER: 'fixture',
+  TRUSTED_PROXY_IP: '127.0.0.1',
   NICKNAME_GAMES: 'tes-browser:demo:optional',
   GGAPI_KEY: randomUUID(),
   CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
@@ -144,8 +145,9 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await db.$executeRawUnsafe('DROP SCHEMA "' + schema + '" CASCADE')
     await db.$disconnect()
   })
-  // Model API fixtures and Chromium as separate clients of the same local server.
-  app.getHttpAdapter().getInstance().set('trust proxy', 'loopback')
+  const trusts = app.getHttpAdapter().getInstance().get('trust proxy fn')
+  assert.ok(trusts('127.0.0.1'))
+  assert.ok(!trusts('192.0.2.1'))
   await app.listen(0, '127.0.0.1')
   const root = (await app.getUrl()) + '/api/v1/admin/'
   const cookies = {},

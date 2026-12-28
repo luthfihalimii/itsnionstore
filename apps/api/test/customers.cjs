@@ -7,7 +7,7 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
   const second = {},
     other = {}
   const request = (session, path, body, status = body ? 201 : 200, attempt) =>
-    call(path, status, body, attempt, false, session)
+    call(path, status, body, attempt, false, session, '192.0.2.3')
   const code = () => mail.at(-1).content.match(/[a-f0-9]{32}/)[0]
   const login = { email, password }
   const guest = { ...jar }

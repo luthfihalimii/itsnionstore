@@ -57,6 +57,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 - Rahasia hanya dari variabel lingkungan. Jangan commit `.env`, jangan mencatat kunci API, kata sandi, URL pembayaran, isi webhook, atau tujuan pelanggan lengkap ke log/catatan kasus.
 - Kunci enkripsi (`MFA_KEY`, `DESTINATION_KEY`, `PROVIDER_DATA_KEY`) terpisah dari cadangan database; menggantinya tanpa migrasi membuat data lama tidak terbaca.
 - Mode simulasi (`SUPPLIER=fixture`) ditolak saat `NODE_ENV=production`.
+- Percayai header penerusan hanya dari IP proxy yang ditetapkan di `TRUSTED_PROXY_IP`. Klaim invoice milik mitra melalui kampanyenya sendiri membatalkan komisi atau mencatat koreksi jika sudah dibayar.
 - Batasi laju endpoint autentikasi, checkout, dan pencarian invoice. Invoice tamu memerlukan sesi asal atau sesi pemulihan. Invoice akun memerlukan sesi pelanggan aktif, termasuk saat replay, pembayaran dan pembukaan token. Klaim memerlukan bukti akses tamu dan persetujuan satu invoice.
 - Pisahkan cookie admin, pelanggan dan tamu. Simpan kredensial Mailketing dan Google hanya di API. Gunakan simulasi pada tes.
 - Cek nickname GGapi hanya untuk game yang dipetakan di server. Jangan simpan URL lookup, ID pemain atau kunci GGapi di log. Mode wajib memerlukan bukti server yang masih berlaku untuk tujuan tersebut.

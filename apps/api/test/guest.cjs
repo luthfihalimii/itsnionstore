@@ -58,6 +58,23 @@ module.exports = async function guestTests(t, db, root, sku, api) {
     destination: { playerId: '001234567', zoneId: '123' },
   }
   const attempt = randomUUID()
+  await t.test('F60 batas kunjungan per klien di belakang proxy', async () => {
+    const client = {}
+    await call('guest-sessions/csrf', 200, undefined, undefined, false, client)
+    const visit = (ip, status) =>
+      call(
+        'campaign-visits',
+        status,
+        { id: randomUUID(), code: 'unregistered' },
+        undefined,
+        false,
+        client,
+        ip,
+      )
+    for (let i = 0; i < 60; i++) await visit('192.0.2.90', 201)
+    await visit('192.0.2.92, 192.0.2.90', 429)
+    await visit('192.0.2.91', 201)
+  })
   await t.test('F07 F08 F10 P01 katalog, alias dan harga minimum', async () => {
     const result = await call('products?q=GaMe&category=Game')
     assert.equal(result.products[0].minimum, '24500')

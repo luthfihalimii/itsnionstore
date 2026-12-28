@@ -34,9 +34,9 @@ module.exports = async function loyalty(t, db, api, request, buyer, partner) {
     session = buyer,
   ) => request(session, 'orders', { ...base, ...extra }, status, key)
   const worker = new Worker()
-  async function deliver(invoice) {
-    await request(buyer, 'payments', { invoice }, 200, randomUUID())
-    await request(buyer, 'payments/simulate', { invoice }, 200)
+  async function deliver(invoice, session = buyer) {
+    await request(session, 'payments', { invoice }, 200, randomUUID())
+    await request(session, 'payments/simulate', { invoice }, 200)
     await worker.run()
     await worker.run()
     const row = await db.order.findUniqueOrThrow({
@@ -247,6 +247,47 @@ module.exports = async function loyalty(t, db, api, request, buyer, partner) {
         data: { expiresAt: new Date(0) },
       })
       await new Expiry().release()
+    },
+  )
+  await t.test(
+    'F55 klaim mitra sebelum pengiriman dan setelah pembayaran komisi',
+    async () => {
+      const guest = { ...partner }
+      delete guest['__Host-customer']
+      await request(guest, 'guest-sessions', {})
+      const claimant = { ...partner, '__Host-guest': guest['__Host-guest'] }
+      const consent = {
+        accountId: (await request(partner, 'customer')).id,
+        consent: true,
+      }
+      for (const early of [true, false]) {
+        const { invoice } = await order(
+          { accountId: undefined, loyaltyVersion: undefined },
+          201,
+          randomUUID(),
+          guest,
+        )
+        const claim = () =>
+          request(claimant, 'orders/' + invoice + '/claim', consent)
+        if (early) await claim()
+        const row = await deliver(invoice, early ? claimant : guest)
+        assert.equal(row.commission, 125n)
+        await db.order.update({
+          where: { invoice },
+          data: { verifyAt: new Date(0) },
+        })
+        await new RewardReview().run()
+        const pay = (status) => api('loyalty/paid', { orderId: row.id }, status)
+        if (!early) {
+          await pay(201)
+          await claim()
+        }
+        await pay(409)
+        const claimed = await db.order.findUniqueOrThrow({ where: { invoice } })
+        assert.equal(claimed.commissionState, early ? 'CANCELLED' : 'CORRECTED')
+        assert.equal(!!claimed.paidCommissionAt, !early)
+        assert.ok(claimed.cancelledCommissionAt)
+      }
     },
   )
   await api(

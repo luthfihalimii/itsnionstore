@@ -1,5 +1,5 @@
-import { redeem, type Currency } from '../loyalty/rewards'
-import { price } from '../catalog/rules'
+import { cancelCommission, redeem, type Currency } from '../loyalty/rewards'
+import { lock, price } from '../catalog/rules'
 import { paused, promoPattern, discountFor } from '../catalog/campaigns'
 import {
   BadRequestException,
@@ -573,6 +573,7 @@ export class Orders {
     limit('claim:' + req.ip, 15)
     return db.$transaction(async (tx) => {
       const customerId = await requireCustomer(req, tx, body.accountId)
+      await lock(tx)
       const order = await tx.order.update({
         where: { invoice, ...guestOrders(req) },
         data: {
@@ -582,8 +583,16 @@ export class Orders {
           updatedAt: new Date(),
           version: { increment: 1 },
         },
-        select: { id: true },
+        select: { id: true, campaign: true, commission: true },
       })
+      if (
+        order.commission &&
+        order.campaign &&
+        (await tx.campaign.findFirst({
+          where: { code: order.campaign, partner: { id: customerId } },
+        }))
+      )
+        await cancelCommission(tx, order.id)
       await audit(tx, customerId, 'CUSTOMER_CLAIMED_ORDER', order.id)
       return { ok: true }
     })
