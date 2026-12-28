@@ -11,6 +11,7 @@ export async function reserve(
   expectedTotal: bigint,
   promoCode?: string,
   guestId?: string,
+  customerId?: string | null,
 ) {
   await lock(tx)
   if (await paused(tx))
@@ -29,9 +30,10 @@ export async function reserve(
   if (!sku?.product) throw unavailable
   const item = view(sku, await balance(tx))
   if (!item.available) throw unavailable
-  const discount = promoCode
-    ? await discountFor(tx, promoCode, skuId, item.price, guestId)
-    : 0n
+  const promo = promoCode
+    ? await discountFor(tx, promoCode, skuId, item.price, guestId, customerId)
+    : null
+  const discount = promo?.discount ?? 0n
   item.price.total -= discount
   item.price.maxCost -= discount
   item.price.contribution -= discount
@@ -44,5 +46,11 @@ export async function reserve(
   await tx.reservation.create({
     data: { orderId, skuId, amount: item.price.maxCost, createdAt: new Date() },
   })
-  return { discount, sku, product: sku.product, price: item.price }
+  return {
+    discount,
+    promoEnds: promo?.ends,
+    sku,
+    product: sku.product,
+    price: item.price,
+  }
 }

@@ -314,6 +314,69 @@ module.exports = async function guestTests(t, db, root, sku, api) {
       })
     },
   )
+  await t.test(
+    'F48 F49 pagu atomik, masa flash berakhir dan harga invoice terkunci',
+    async () => {
+      const promo = {
+        code: 'PAGU',
+        skuId: sku.id,
+        flash: true,
+        discount: 500,
+        minimum: 0,
+        quota: 5,
+        perGuest: 2,
+        budget: 999,
+        starts: '2020-01-01T00:00',
+        ends: '2099-01-01T00:00',
+      }
+      await api('store/promos', { ...promo, budget: 499 }, 400)
+      await api('store/promos', promo, 201)
+      const account = await db.account.findUniqueOrThrow({ where: { id: 1 } })
+      await db.account.update({ where: { id: 1 }, data: { balance: 200000 } })
+      try {
+        const offer = await call('promo-quote', 201, {
+          code: promo.code,
+          skuId: sku.id,
+        })
+        assert(offer.flash && Date.parse(offer.ends) > Date.parse(offer.now))
+        const purchase = {
+          ...input,
+          expectedTotal: offer.total,
+          promoCode: promo.code,
+        }
+        const keys = [randomUUID(), randomUUID()]
+        const results = await Promise.all(
+          keys.map((key) => call('orders', [201, 409], purchase, key)),
+        )
+        const i = results.findIndex((r) => r.status === 201)
+        assert.match(results[1 - i].message, /Pagu/)
+        assert.equal((await call('flash-sales')).items[0].remaining, 0)
+        await db.promotion.update({
+          where: { code: promo.code },
+          data: { ends: new Date(Date.now() - 1) },
+        })
+        assert.equal((await call('flash-sales')).items.length, 0)
+        await call('orders', 409, purchase, randomUUID())
+        const replay = await call('orders', 200, purchase, keys[i])
+        assert.equal(replay.invoice, results[i].invoice)
+        assert.equal(replay.total, '24000')
+        await db.order.update({
+          where: { invoice: replay.invoice },
+          data: { expiresAt: new Date(0) },
+        })
+        await new Expiry().release()
+        assert.equal(
+          (await api('store')).promos.find((p) => p.code === promo.code).used,
+          0,
+        )
+      } finally {
+        await db.account.update({
+          where: { id: 1 },
+          data: { balance: account.balance },
+        })
+      }
+    },
+  )
   let invoice
   await t.test('F12 P04 double submit bersamaan dan replay', async () => {
     const results = await Promise.all(

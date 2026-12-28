@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const props = defineProps<{ file: string; fallback?: string }>()
+const props = defineProps<{ file: string; fallback?: string; alt?: string }>()
 const base = useRuntimeConfig().public.r2Url.replace(/\/+$/, '')
 const local = ref(false)
 const src = computed(() => {
@@ -21,5 +21,5 @@ watch(
 )
 </script>
 <template>
-  <img ref="element" :src="src" alt="" @error="local = true" />
+  <img ref="element" :src="src" :alt="alt || ''" @error="local = true" />
 </template>

@@ -13,6 +13,7 @@ const blankCampaign = () => ({
   discount: 0,
   minimum: 0,
   quota: 1,
+  budget: '' as number | '',
   perGuest: 1,
   flash: false,
   starts: '',
@@ -23,9 +24,11 @@ interface Settings {
   paused: boolean
   forced: boolean
   groups: ReturnType<typeof blankGroup>[]
-  promos: (ReturnType<typeof blankCampaign> & {
+  promos: (Omit<ReturnType<typeof blankCampaign>, 'budget'> & {
+    budget: string
     active: boolean
     used: number
+    capacity: number
   })[]
   products: {
     name: string
@@ -55,7 +58,17 @@ async function save(path: string, body: object, patch = false) {
   error.value = notice.value = ''
   busy.value = true
   try {
-    await api('store/' + path, body, patch ? 'PATCH' : 'POST')
+    await api(
+      'store/' + path,
+      path === 'promos'
+        ? {
+            ...campaign.value,
+            budget:
+              campaign.value.budget === '' ? undefined : campaign.value.budget,
+          }
+        : body,
+      patch ? 'PATCH' : 'POST',
+    )
     if (path === 'promos') campaign.value = blankCampaign()
     if (path === 'groups' || path.endsWith('/remove'))
       group.value = blankGroup()
@@ -198,7 +211,15 @@ async function save(path: string, body: object, patch = false) {
               required
           /></label>
           <label
-            >Batas per sesi tamu<UInput
+            >Pagu promo (Rp, opsional)<UInput
+              type="number"
+              v-model.number="campaign.budget"
+              :min="campaign.discount || 1"
+              max="9007199254740991"
+              placeholder="Otomatis sesuai kuota"
+          /></label>
+          <label
+            >Batas per akun atau sesi tamu<UInput
               type="number"
               v-model.number="campaign.perGuest"
               min="1"
@@ -219,7 +240,7 @@ async function save(path: string, body: object, patch = false) {
           /></label>
         </div>
         <p>
-          Pagu potongan
+          Maksimum potongan sesuai kuota
           {{
             rp(
               String(
@@ -228,7 +249,7 @@ async function save(path: string, body: object, patch = false) {
                   : 0,
               ),
             )
-          }}. Satu promo per invoice.
+          }}. Pagu dapat membatasi kuota. Satu promo per invoice.
         </p>
         <UButton type="submit">Buat promo</UButton>
       </form>
@@ -247,9 +268,13 @@ async function save(path: string, body: object, patch = false) {
         </div>
         <p>
           {{ skus.find((s) => s.id === p.skuId)?.name }} · {{ p.used }}/{{
-            p.quota
+            p.capacity
           }}
-          terpakai
+          terpakai · Kuota awal {{ p.quota }}
+        </p>
+        <p>
+          Pagu terpakai {{ rp(String(p.used * p.discount)) }} dari
+          {{ rp(p.budget) }} · Batas {{ p.perGuest }} per akun atau sesi tamu
         </p>
         <p>{{ wib(p.starts) }} – {{ wib(p.ends) }}</p>
       </div>

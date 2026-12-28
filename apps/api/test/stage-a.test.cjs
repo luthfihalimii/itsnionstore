@@ -214,6 +214,8 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('me', undefined, 401)
     await api('content', undefined, 401)
     await api('content/media', {}, 401)
+    await api('reports/campaigns', undefined, 401)
+    await api('store/campaigns', { code: 'promo-uji' }, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)
     assert.equal((await api('me')).email, email)
   })
@@ -258,6 +260,8 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await save({ logo: '../x.png' }, 400)
     await save({ instagram: 'javascript:alert(1)' }, 400)
     await save({ slides: [{ ...slide, to: '//invalid.test' }] }, 400)
+    await save({ slides: [{ ...slide, campaign: 'belum-ada' }] }, 400)
+    await save({ slides: [{ ...slide, alt: 'a'.repeat(141) }] }, 400)
     await save({ slides: [{ ...slide, published: true }] }, 400)
     await save({ articles: [article, article] }, 400)
     await save({}, 200)
@@ -273,7 +277,16 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
         data: {
           ...data,
           articles: [{ ...article, published: true }],
-          slides: [{ ...slide, published: true }],
+          slides: [
+            { ...slide, published: true, alt: 'Panduan toko' },
+            { ...slide, published: true, to: '/produk/tutup' },
+            {
+              ...slide,
+              published: true,
+              to: '#produk',
+              ends: '2020-01-01T00:00',
+            },
+          ],
         },
       },
       200,
@@ -282,6 +295,8 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     const published = (await api('../content')).data
     assert.equal(published.articles[0].slug, article.slug)
     assert.equal(published.slides[0].to, slide.to)
+    assert.equal(published.slides.length, 1)
+    assert.equal(published.slides[0].alt, 'Panduan toko')
     await api(
       'content',
       {
@@ -445,7 +460,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await assert.rejects(buy(), /SKU_UNAVAILABLE/)
   })
   await require('./categories.cjs')(t, db, api, guest)
-  await require('./customers.cjs')(t, db, guest, mail)
+  await require('./customers.cjs')(t, db, guest, mail, api)
   await t.test('F01 P10 sesi lama ditolak setelah logout', async () => {
     const old = cookies['__Host-admin']
     await api('auth/logout', {}, 201)

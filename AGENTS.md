@@ -60,6 +60,8 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 - Pisahkan cookie admin, pelanggan dan tamu. Simpan kredensial Mailketing dan Google hanya di API. Gunakan simulasi pada tes.
 - Cek nickname GGapi hanya untuk game yang dipetakan di server. Jangan simpan URL lookup, ID pemain atau kunci GGapi di log. Mode wajib memerlukan bukti server yang masih berlaku untuk tujuan tersebut.
 - Kirim email transaksi hanya atas persetujuan akun terverifikasi. Kegagalan email tidak mengubah pesanan. PDF mengikuti hak akses invoice. Jangan masukkan tujuan lengkap, token atau URL pembayaran ke PDF, notifikasi atau cache PWA.
+- Analitik hanya menerima kode kampanye terdaftar. Jangan menyimpan URL lengkap, parameter lain, identitas atau tujuan pelanggan pada data kunjungan. Sitemap hanya untuk beranda dan produk publik. Biarkan `NUXT_PUBLIC_SITE_URL` kosong di staging.
+- Periksa kuota, pagu dan batas promo per akun serta sesi dalam transaksi reservasi. Perubahan kampanye tidak boleh mengubah harga invoice atau menggandakan konversi.
 
 ## Pengujian
 

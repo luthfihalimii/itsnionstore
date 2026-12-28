@@ -19,6 +19,7 @@ module.exports = async function browserTest(t, root, mail) {
       HOST: '127.0.0.1',
       PORT: '3107',
       NUXT_PUBLIC_API: root,
+      NUXT_PUBLIC_SITE_URL: process.env.WEB_ORIGIN,
       NUXT_PUBLIC_TURNSTILE_SITE_KEY: 'test-widget',
       NUXT_PUBLIC_R2_URL: 'https://media.example.test',
       NUXT_PUBLIC_SUPPORT_URL: 'https://support.example.test/',
@@ -129,10 +130,19 @@ module.exports = async function browserTest(t, root, mail) {
       .getByLabel('Produk dan nominal')
       .selectOption(await option.getAttribute('value'))
     await fill('Potongan (Rp)', '100')
+    await fill('Kuota total', '3')
+    await fill('Pagu promo (Rp, opsional)', '150')
     await fill('Mulai (WIB)', '2020-01-01T00:00')
     await fill('Berakhir (WIB)', '2099-01-01T00:00')
     await click('Buat promo')
     await text('Perubahan tersimpan.')
+    await widths()
+    await text('Pagu terpakai Rp0 dari Rp150 · Batas 1 per akun atau sesi tamu')
+    await link('Laporan')
+    await link('Analitik kampanye')
+    await fill('Kode kampanye publik', 'uji-browser')
+    await click('Daftarkan kampanye')
+    await text('uji-browser')
     await widths()
     await link('Konten toko')
     await text('Identitas toko')
@@ -159,6 +169,11 @@ module.exports = async function browserTest(t, root, mail) {
       .first()
       .getByLabel('Deskripsi banner')
       .fill('Pilih produk uji.')
+    const banner = page.locator('details').first()
+    await banner.getByLabel('Teks alternatif gambar').fill('Promo dari toko')
+    await banner.getByLabel('Kode kampanye (opsional)').fill('uji-browser')
+    await banner.locator('.preview img[alt="Promo dari toko"]').waitFor()
+    assert((await banner.locator('.preview').boundingBox()).width <= 390)
     await widths()
     await click('Simpan konten')
     await text('Perubahan tersimpan.')
@@ -204,6 +219,40 @@ module.exports = async function browserTest(t, root, mail) {
     await text('Masuk sebagai admin')
     assert.equal(await page.getByText('Produk dan nominal').count(), 0)
     const { db } = require('../dist/db')
+    const site = process.env.WEB_ORIGIN
+    const html = async (path) => {
+      const response = await fetch(site + path)
+      assert.equal(response.status, 200)
+      return response.text()
+    }
+    const sitemap = await html('/sitemap.xml')
+    assert(sitemap.includes('<loc>' + site + '/produk/tes-browser</loc>'))
+    assert(!/admin|invoice|akun|checkout|[?]q=|utm_campaign/.test(sitemap))
+    assert(
+      (await html('/robots.txt')).includes('Sitemap: ' + site + '/sitemap.xml'),
+    )
+    const productHtml = (
+      await html('/produk/tes-browser?utm_campaign=uji-browser&token=secret')
+    ).split('</head>')
+    assert(
+      productHtml[0].includes(
+        'rel="canonical" href="' + site + '/produk/tes-browser"',
+      ),
+    )
+    assert(
+      !productHtml[0].includes('noindex') && !productHtml[0].includes('secret'),
+    )
+    assert(
+      productHtml[0].includes('Top up Tes Browser') &&
+        productHtml[0].includes('Buka profil'),
+    )
+    assert(productHtml[1].split('<script')[0].includes('Buka profil'))
+    assert((await html('/')).includes('href="/produk/tes-browser"'))
+    assert.equal((await fetch(site + '/produk/tidak-ada')).status, 404)
+    for (const path of ['/akun', '/admin/login', '/invoice/INV-TEST']) {
+      const response = await fetch(site + path)
+      assert.match(response.headers.get('x-robots-tag') || '', /noindex/)
+    }
     const remote = page.waitForRequest(
       'https://media.example.test/media/arena.webp',
     )
@@ -211,6 +260,14 @@ module.exports = async function browserTest(t, root, mail) {
     await remote
     await text('Katalog uji G.1')
     await text('Pilih produk uji.')
+    const hero = page.locator('.hero')
+    await hero
+      .locator('img[alt="Promo dari toko"][src="/media/hero.webp"]')
+      .waitFor()
+    const visit = page.waitForResponse('**/campaign-visits')
+    await hero.locator('.hero-action').click()
+    assert((await (await visit).json()).accepted)
+    await page.waitForFunction(() => !!sessionStorage.getItem('campaign-visit'))
     assert.equal(await page.getByText('Berita uji').count(), 0)
     assert.equal(
       await page.getByRole('link', { name: 'Instagram' }).getAttribute('href'),
@@ -335,6 +392,34 @@ module.exports = async function browserTest(t, root, mail) {
     await click('Periksa pesanan')
     await widths()
     await click('Hapus promo')
+    const tab = await context.newPage()
+    await tab.addInitScript(() => {
+      Date.now = () => 4102444800000
+    })
+    await tab.goto(site + '/produk/tes-browser?flash=FLASH100')
+    await tab.getByText(/^Flash sale ·/).waitFor({ timeout: 6000 })
+    await db.promotion.update({
+      where: { code: 'FLASH100' },
+      data: { ends: new Date(Date.now() + 3200) },
+    })
+    await tab.reload()
+    await tab.getByText(/^Flash sale ·/).waitFor({ timeout: 6000 })
+    await fill('Kode promo', 'FLASH100')
+    await click('Terapkan')
+    await text('Buat invoice · Rp24.400')
+    await text(
+      'Promo berakhir. Periksa kembali harga normal sebelum membuat invoice.',
+    )
+    await tab
+      .getByText(/^Flash sale ·/)
+      .waitFor({ state: 'hidden', timeout: 6000 })
+    await tab.close()
+    await page.bringToFront()
+    assert.equal(
+      await page.getByRole('button', { name: /Buat invoice/ }).count(),
+      0,
+    )
+    await click('Gunakan harga normal · Rp24.500')
     await db.sku.update({
       where: { code: 'GAME85' },
       data: { markup: 3000, version: { increment: 1 } },
@@ -428,6 +513,12 @@ module.exports = async function browserTest(t, root, mail) {
     const order = await db.order.findUniqueOrThrow({
       where: { invoice: url.split('/').at(-1) },
     })
+    assert.equal(order.campaign, 'uji-browser')
+    const visits = await db.campaignVisit.findMany({
+      where: { code: 'uji-browser' },
+    })
+    assert.equal(visits.length, 1)
+    assert(visits[0].skuId)
     for (const table of ['reservation', 'payment', 'receipt', 'delivery'])
       assert.equal(await db[table].count({ where: { orderId: order.id } }), 1)
     await db.sku.update({
@@ -447,6 +538,7 @@ module.exports = async function browserTest(t, root, mail) {
       where: { code: 'GAME85' },
       data: { active: false, version: { increment: 1 } },
     })
+    assert(!(await html('/sitemap.xml')).includes('/produk/tes-browser'))
     await click('Beli lagi')
     await link('Pilih produk lain')
     await page.locator('#produk').waitFor()

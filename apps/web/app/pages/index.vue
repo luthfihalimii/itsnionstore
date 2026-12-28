@@ -4,27 +4,14 @@ const content = useContent()
 const slides = computed(() => content.value.slides)
 const flashes = useFlashes()
 const active = ref(0)
+watch(slides, (items) => {
+  if (active.value >= items.length) active.value = 0
+})
 const slide = computed(() => slides.value[active.value] ?? slides.value[0])
 </script>
 <template>
   <section v-if="!search && slide" class="feature" aria-label="Pilihan toko">
-    <div class="hero">
-      <StoreImage
-        :key="active"
-        :file="slide.file"
-        fallback="hero.webp"
-        fetchpriority="high"
-        :class="{ alternate: active }"
-      />
-      <div class="pitch" aria-live="polite">
-        <h1>
-          {{ slide.title }}<br /><span>{{ slide.accent }}</span>
-        </h1>
-        <p>{{ slide.text }}</p>
-        <NuxtLink class="hero-action" :to="slide.to"
-          >{{ slide.action }} <span aria-hidden="true">→</span></NuxtLink
-        >
-      </div>
+    <StoreBanner :slide="slide" :active="active">
       <div v-if="slides.length > 1" class="arrows">
         <button
           aria-label="Banner sebelumnya"
@@ -39,7 +26,7 @@ const slide = computed(() => slides.value[active.value] ?? slides.value[0])
           ›
         </button>
       </div>
-    </div>
+    </StoreBanner>
     <div v-if="slides.length > 1" class="dots">
       <button
         v-for="(_, i) in slides"

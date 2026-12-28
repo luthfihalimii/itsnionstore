@@ -64,6 +64,7 @@ function amount(key: string, value: string | null) {
 <template>
   <div class="heading">
     <h1>Laporan</h1>
+    <NuxtLink to="/admin/laporan/kampanye">Analitik kampanye</NuxtLink>
     <NuxtLink to="/admin/laporan/selisih">Rekonsiliasi</NuxtLink
     ><NuxtLink to="/admin/audit">Jejak tindakan</NuxtLink>
   </div>
@@ -129,8 +130,9 @@ function amount(key: string, value: string | null) {
                   ? '/admin/pesanan/' + row.invoice
                   : '/admin/laporan/selisih'
             "
-            >{{ row.invoice || 'Tanpa invoice' }}</NuxtLink
-          ><strong>{{ amount(active, row.value) }}</strong>
+            >{{ row.invoice || 'Tanpa invoice' }}</NuxtLink><strong>{{
+            amount(active, row.value)
+          }}</strong>
         </div>
         <p>
           {{ wib(row.at) }} · {{ row.sku }}

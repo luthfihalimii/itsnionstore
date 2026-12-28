@@ -127,6 +127,8 @@ model Order {
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   @@index([customerId, createdAt])
   @@unique([customerId, attempt])
+  campaign String?
+  @@index([createdAt, campaign])
   promoCode String?
   discount BigInt @default(0)
   @@index([promoCode, paymentStatus])
@@ -300,7 +302,20 @@ model StoreContent {
   data    Json?
 }
 
+model Campaign {
+  code String @id
+}
+
+model CampaignVisit {
+  id String @id
+  code String
+  skuId String?
+  createdAt DateTime @default(now())
+  @@index([createdAt, code])
+}
+
 model Promotion {
+  budget BigInt
   code String @id
   skuId String
   flash Boolean

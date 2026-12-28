@@ -3,6 +3,7 @@ const privatePage = {
   headers: {
     'cache-control': 'private, no-store',
     'referrer-policy': 'no-referrer',
+    'x-robots-tag': 'noindex, nofollow',
   },
 }
 export default defineNuxtConfig({
@@ -23,10 +24,12 @@ export default defineNuxtConfig({
     '/bantuan/pulihkan': privatePage,
     '/simulasi/**': privatePage,
     '/invoice/**': privatePage,
+    '/admin': privatePage,
     '/admin/**': privatePage,
   },
   runtimeConfig: {
     public: {
+      siteUrl: '',
       supportUrl: '',
       supportHours: '',
       turnstileSiteKey: '',
@@ -38,7 +41,6 @@ export default defineNuxtConfig({
     head: {
       htmlAttrs: { lang: 'id' },
       title: 'ItsNionStore',
-      meta: [{ name: 'robots', content: 'noindex' }],
     },
   },
 })

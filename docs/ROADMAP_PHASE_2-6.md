@@ -157,17 +157,17 @@ Ukur seberapa banyak penjualan tambahan yang masih memberi kontribusi positif se
 
 ### Daftar pekerjaan
 
-- [ ] **F48 · Voucher dan kode promo** · Tinggi
+- [x] **F48 · Voucher dan kode promo** · Tinggi
   - **Prasyarat** — F04, F11, F12, F27.
   - **Lingkup** — Admin menentukan diskon, SKU, minimum pembelian, periode WIB, batas per pengguna, pagu dan kuota. Tampilkan harga sebelum diskon, nilai potongan, total dan sebab penolakan.
   - **Uji penerimaan** — Dua pembeli mencoba kuota terakhir. Hanya satu memperoleh reservasi. Lepas kuota setelah kedaluwarsa final. Pengulangan callback tidak memotong kuota lagi.
 
-- [ ] **F49 · Flash sale** · Tinggi
+- [x] **F49 · Flash sale** · Tinggi
   - **Prasyarat** — F48, F06.
   - **Lingkup** — Jadwalkan harga khusus dengan waktu server dan kuota. Tampilkan sisa waktu, kondisi habis dan harga normal sesudah kampanye. Lindungi invoice yang sudah disetujui.
   - **Uji penerimaan** — Ubah jam perangkat dan buka dua tab tepat saat promo berakhir. Checkout mengikuti waktu server. Harga yang sudah terkunci tidak berubah.
 
-- [ ] **F50 · Pengelolaan banner** · Tinggi
+- [x] **F50 · Pengelolaan banner** · Tinggi
   - **Prasyarat** — F07, F08.
   - **Lingkup** — Admin dapat membuat draf, meninjau versi ponsel, menjadwalkan, mengurutkan dan mencabut banner. Gunakan tautan tujuan yang diizinkan serta teks alternatif.
   - **Uji penerimaan** — Banner kedaluwarsa hilang setelah masa cache. Produk tujuan yang ditutup tidak menawarkan checkout. Beranda tetap berfungsi bila gambar gagal dimuat.
@@ -212,17 +212,24 @@ Ukur seberapa banyak penjualan tambahan yang masih memberi kontribusi positif se
   - **Lingkup** — Sediakan draf, pratinjau, publikasi, jadwal dan arsip. Prioritaskan panduan menemukan ID, zona atau syarat produk. Beri tautan ke katalog yang sesuai.
   - **Uji penerimaan** — Draf tidak dapat diakses publik. Mengarsipkan tulisan menghapusnya dari indeks internal. Tautan produk yang sudah ditutup tidak mengarahkan pembaca ke checkout buntu.
 
-- [ ] **F59 · SEO halaman game dan produk** · Tinggi
+- [x] **F59 · SEO halaman game dan produk** · Tinggi
   - **Prasyarat** — F03, F07.
   - **Lingkup** — Tentukan URL kanonis, judul, deskripsi, konten unik, tautan internal dan sitemap untuk produk publik. Pilih prerender atau SSR sesuai pengukuran di Workers.
   - **Uji penerimaan** — Periksa HTML awal tanpa JavaScript. Nama produk dan petunjuk terbaca. Pencarian berparameter tidak menghasilkan halaman duplikat dalam sitemap. Invoice, akun dan admin tetap privat.
 
-- [ ] **F60 · Analitik kampanye** · Tinggi
+- [x] **F60 · Analitik kampanye** · Tinggi
   - **Prasyarat** — F12, F15, F20, F27.
   - **Lingkup** — Hubungkan kunjungan, pemilihan SKU, invoice, pembayaran dan pengiriman dengan ID kampanye. Tetapkan aturan atribusi dan pisahkan data agregat dari identitas pembeli.
   - **Uji penerimaan** — Refresh serta webhook berulang tidak menggandakan konversi. Cocokkan potongan dan hasil akhir dengan laporan order. Parameter URL sensitif tidak masuk analitik.
 
 ### Keputusan rilis Phase 3
+
+**28 Desember 2026 · Batch 1** — Pengujian lokal menggunakan PostgreSQL sementara, Chromium dan simulasi layanan eksternal.
+
+- **F48 dan F49** — Dua checkout berebut sisa pagu Rp999 dengan potongan Rp500. Hanya satu memperoleh potongan. Server mempertahankan harga saat permintaan diulang setelah promo berakhir. Pengujian juga mencakup batas akun lintas perangkat dan dua tab dengan jam perangkat berbeda.
+- **F50** — Pratinjau ponsel, teks alternatif, gambar cadangan, penolakan tautan luar dan penyaringan banner kedaluwarsa atau produk nonaktif telah diuji.
+- **F59** — HTML awal memuat tautan dan petunjuk produk. Sitemap mengecualikan parameter URL dan halaman privat. Periksa latensi SSR di Workers serta konfigurasi origin publik sebelum membuka pengindeksan.
+- **F60** — Kunjungan berulang di tab yang sama tidak menambah hitungan dalam jendela 30 menit. Pengulangan webhook dan pembayaran tambahan tidak menggandakan konversi. Validasi laporan memakai batas hari WIB.
 
 Simulasikan kuota terakhir, promo berakhir saat checkout dan refund. Hentikan kampanye bila pagu terlampaui atau produk dijual di bawah batas kontribusi. Harga terkunci tetap dihormati.
 

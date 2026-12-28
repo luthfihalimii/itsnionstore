@@ -67,9 +67,42 @@ module.exports = async function payments(t, db, root, call, input, api) {
   const env = global.process.env
   env.OPEN_PER_GUEST = '20'
   env.OPEN_PER_DESTINATION = '20'
+  const visit = { id: randomUUID(), code: 'uji-atribusi' }
+  await t.test(
+    'F60 hanya menerima kampanye terdaftar, deduplikasi kunjungan dan pilihan',
+    async () => {
+      assert.equal((await call('campaign-visits', 201, visit)).accepted, false)
+      await api('store/campaigns', { code: visit.code }, 201)
+      await api('store/campaigns', { code: visit.code }, 409)
+      await api('store/campaigns', { code: 'buyer@example.test' }, 400)
+      await api(
+        'reports/campaigns?from=2026-01-01&to=2026-06-01',
+        undefined,
+        400,
+      )
+      await call('campaign-visits', 400, {
+        ...visit,
+        url: 'https://example.test/?token=abc',
+      })
+      await call('campaign-visits', 400, { ...visit, skuId: randomUUID() })
+      for (const body of [visit, { ...visit, skuId: input.skuId }, visit])
+        assert((await call('campaign-visits', 201, body)).accepted)
+      const row = (await api('reports/campaigns')).find(
+        (r) => r.code === visit.code,
+      )
+      assert.deepEqual([row.visits, row.selected, row.invoices], [1, 1, 0])
+      const old = { id: randomUUID(), code: visit.code }
+      await db.campaignVisit.create({
+        data: { ...old, createdAt: new Date(Date.now() - 31 * 60000) },
+      })
+      assert.equal((await call('campaign-visits', 201, old)).accepted, false)
+    },
+  )
   let first, attempt, success
   await t.test('F14 P04 sesi tunggal, URL privat dan timeout', async () => {
-    first = (await make()).invoice
+    first = (
+      await call('orders', 201, { ...input, visitId: visit.id }, randomUUID())
+    ).invoice
     attempt = randomUUID()
     const [a, b] = await Promise.all([
       pay(first, attempt, [200, 202]),
@@ -134,6 +167,17 @@ module.exports = async function payments(t, db, root, call, input, api) {
       assert.deepEqual(extra.additionalPayments, ['24500'])
       assert.equal(extra.caseStatus, 'NONE')
       assert.equal(extra.fulfillmentStatus, 'SUCCESS')
+      const row = (await api('reports/campaigns')).find(
+        (r) => r.code === visit.code,
+      )
+      assert.deepEqual(
+        [row.invoices, row.paid, row.delivered, row.sales, row.contribution],
+        [1, 1, 1, '24500', '2000'],
+      )
+      assert(
+        !JSON.stringify(row).includes(first) &&
+          !JSON.stringify(row).includes(visit.id),
+      )
       assert.equal(await db.delivery.count(), 1)
     },
   )

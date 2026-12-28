@@ -1,4 +1,15 @@
-# ItsNionStore • Phase 2
+# ItsNionStore • Phase 3
+
+## Batch 1 · Kampanye dan promosi
+
+Jalankan migrasi `202612270005_campaigns` setelah migrasi akun dan email. Terapkan API dan web yang sesuai bersama-sama. Pagu awal promo lama sama dengan kuota dikali potongan.
+
+- **Analitik kampanye (F60)** — Buka **Laporan → Analitik kampanye** di panel admin. Daftarkan kode publik seperti `libur-sekolah`, salin tautan atau tambahkan `?utm_campaign=libur-sekolah` pada halaman produk. Jangan gunakan data pribadi atau kode voucher sebagai nama kampanye.
+- **Atribusi** — Kampanye terdaftar terakhir berlaku selama 30 menit per tab. Muat ulang tidak memperpanjang masa kunjungan. Toko mencatat pilihan SKU pertama per kunjungan dan menyimpan kode kampanye pada invoice. Data kunjungan hanya berisi kode publik, ID acak, waktu dan SKU. Pelacakan dapat terlewat jika jaringan atau penyimpanan browser bermasalah.
+- **Laporan** — Pilih rentang hingga 92 hari WIB. Kunjungan dan invoice dikelompokkan menurut tanggal pembuatannya masing-masing. Konversi memakai jumlah invoice dibayar dibagi jumlah invoice dibayar dan kedaluwarsa. Penjualan, potongan dan kontribusi mengikuti hasil pengiriman sukses terkini. Laporan keuangan memakai tanggal peristiwa sehingga total harian bisa berbeda. Bandingkan dengan baris tanpa kampanye dan promo.
+- **SEO (F59)** — Tetapkan `NUXT_PUBLIC_SITE_URL` di web saat build dan runtime hanya setelah siap diindeks. Gunakan origin HTTPS tanpa garis miring akhir. Jika kosong, situs tetap `noindex` dan sitemap kosong. Periksa HTML awal produk, `/sitemap.xml` dan `/robots.txt`. Sitemap hanya memuat beranda dan produk dengan SKU aktif. URL kanonis tidak menyertakan parameter pencarian atau kampanye.
+- **Banner (F50)** — Buka **Konten toko** untuk melihat pratinjau ponsel, mengisi teks alternatif dan kode kampanye opsional. Teks alternatif bawaan memakai judul. Banner produk tanpa SKU aktif disembunyikan saat konten dimuat ulang.
+- **Voucher dan flash sale (F48–F49)** — Buka **Pengaturan toko** untuk mengatur pagu dalam rupiah. Batas per akun berlaku lintas perangkat. Promo yang berakhir saat checkout meminta persetujuan harga normal. Lihat [aturan kuota dan margin](docs/TAHAP-G.2.md#promo-dan-flash-sale).
 
 ## Cek nickname, notifikasi dan invoice
 

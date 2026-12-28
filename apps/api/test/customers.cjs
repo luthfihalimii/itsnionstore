@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 
-module.exports = async function customers(t, db, { call, jar }, mail) {
+module.exports = async function customers(t, db, { call, jar }, mail, api) {
   const email = 'buyer@example.test',
     password = randomUUID()
   const second = {},
@@ -176,14 +176,45 @@ module.exports = async function customers(t, db, { call, jar }, mail) {
         destination: { phone: '081200000555' },
       }
       await request(second, 'guest-sessions', {})
+      await api(
+        'store/promos',
+        {
+          code: 'AKUN100',
+          skuId: item.skuId,
+          flash: false,
+          discount: 100,
+          minimum: 0,
+          quota: 5,
+          perGuest: 1,
+          starts: '2020-01-01T00:00',
+          ends: '2099-01-01T00:00',
+        },
+        201,
+      )
       const key = randomUUID()
       const accountId = (await request(jar, 'customer')).id
+      const promoInput = {
+        ...input,
+        accountId,
+        promoCode: 'AKUN100',
+        expectedTotal: String(BigInt(item.total) - 100n),
+      }
       const [a, b] = await Promise.all(
         [jar, second].map((d) =>
-          request(d, 'orders', { ...input, accountId }, [200, 201], key),
+          request(d, 'orders', promoInput, [200, 201], key),
         ),
       )
       assert.equal(a.invoice, b.invoice)
+      for (const device of [jar, second]) {
+        const refused = await request(
+          device,
+          'orders',
+          promoInput,
+          409,
+          randomUUID(),
+        )
+        assert.match(refused.message, /akun ini/)
+      }
       await request(guest, 'orders/' + a.invoice, undefined, 404)
       const source = { ...(a.status === 201 ? jar : second) }
       delete source['__Host-customer']
@@ -195,10 +226,17 @@ module.exports = async function customers(t, db, { call, jar }, mail) {
         data: { expiresAt: new Date(0) },
       })
       await new (require('../dist/modules/orders/expire').Expiry)().release()
+      await api('store/campaigns', { code: 'uji-diskon' }, 201)
+      const visitId = randomUUID()
+      await request(guest, 'campaign-visits', {
+        id: visitId,
+        code: 'uji-diskon',
+        skuId: item.skuId,
+      })
       const { invoice } = await request(
         guest,
         'orders',
-        input,
+        { ...promoInput, accountId: undefined, visitId },
         201,
         randomUUID(),
       )
@@ -306,6 +344,16 @@ module.exports = async function customers(t, db, { call, jar }, mail) {
       assert(!profile.emailUpdates && profile.emailFailed)
       const ticket = await request(second, 'orders/' + invoice)
       assert.equal(ticket.fulfillmentStatus, 'SUCCESS')
+      const campaign = (await api('reports/campaigns')).find(
+        (r) => r.code === 'uji-diskon',
+      )
+      assert.equal(campaign.discount, '100')
+      assert.equal(campaign.sales, ticket.total)
+      assert.equal(campaign.delivered, 1)
+      assert.equal(
+        (await api('store')).promos.find((p) => p.code === 'AKUN100').used,
+        1,
+      )
       assert.equal(ticket.caseStatus, 'NONE')
       await request(jar, path, enable)
       await queueEmail(db, order, 'SUCCESS')

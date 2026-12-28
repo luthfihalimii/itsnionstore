@@ -52,6 +52,12 @@ class Entry {
   @IsBoolean() published!: boolean
 }
 class Slide extends Entry {
+  @ValidateIf((_, v) => v !== undefined)
+  @MaxLength(140)
+  alt?: string
+  @ValidateIf((_, v) => v !== undefined && v !== '')
+  @Matches(/^[a-z][a-z0-9-]{2,39}$/)
+  campaign?: string
   @MaxLength(38) accent!: string
   @MaxLength(140) text!: string
   @Matches(/\S/) @MaxLength(32) action!: string
@@ -113,12 +119,23 @@ export class PublicContent {
       (!e.starts || wibDate(e.starts) <= now) &&
       (!e.ends || wibDate(e.ends) > now)
     const articles = content.articles.filter(visible)
+    const targets = content.slides
+      .filter((s) => s.to.startsWith('/produk/'))
+      .map((s) => s.to.slice(8))
+    const products = targets.length
+      ? await db.product.findMany({
+          where: { slug: { in: targets }, skus: { some: { active: true } } },
+          select: { slug: true },
+        })
+      : []
     return {
       data: {
         ...content,
         slides: content.slides.filter(
           (s) =>
             visible(s) &&
+            (!s.to.startsWith('/produk/') ||
+              products.some((p) => s.to === '/produk/' + p.slug)) &&
             (!s.to.startsWith('/blog/') ||
               articles.some((a) => s.to === '/blog/' + a.slug)),
         ),
@@ -142,6 +159,19 @@ export class ContentAdmin {
       if (start && end && start >= end)
         throw new BadRequestException('Waktu akhir harus setelah waktu mulai.')
     }
+    const codes = [
+      ...new Set(
+        input.data.slides.flatMap((s) => (s.campaign ? [s.campaign] : [])),
+      ),
+    ]
+    if (
+      codes.length &&
+      (await db.campaign.count({ where: { code: { in: codes } } })) !==
+        codes.length
+    )
+      throw new BadRequestException(
+        'Daftarkan kode kampanye di Analitik kampanye terlebih dahulu.',
+      )
     for (const s of input.data.slides) {
       if (
         s.published &&

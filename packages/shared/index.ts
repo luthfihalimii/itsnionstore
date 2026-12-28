@@ -120,6 +120,7 @@ export interface Detail extends Card {
   guide: string
 }
 export interface Purchase {
+  visitId?: string
   nicknameProof?: string
   accountId?: string
   promoCode?: string

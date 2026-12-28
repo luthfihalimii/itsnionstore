@@ -52,6 +52,41 @@ type Entry = {
   estimated: boolean
   reference: string
 }
+const costs = {
+  total: true,
+  fee: true,
+  delivery: { select: { actualCost: true, finished: true } },
+  payment: {
+    select: {
+      receipts: {
+        where: { currency: 'IDR' },
+        select: {
+          primary: true,
+          settlements: {
+            orderBy: { id: 'desc' },
+            take: 1,
+            select: { fee: true },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.OrderSelect
+function contribution(o: Prisma.OrderGetPayload<{ select: typeof costs }>) {
+  const cost = o.delivery?.actualCost
+  const funds = o.payment?.receipts ?? []
+  const fee = funds.reduce(
+    (sum, r) => sum + (r.settlements[0]?.fee ?? (r.primary ? o.fee : 0n)),
+    0n,
+  )
+  return {
+    estimated: funds.some((r) => !r.settlements.length),
+    value:
+      cost == null || !funds.some((r) => r.primary)
+        ? null
+        : o.total - cost - fee,
+  }
+}
 async function report(tx: Tx, q: Filters, at: Date) {
   const period = range(q, today(at))!
   const category = q.category || undefined
@@ -125,23 +160,7 @@ async function report(tx: Tx, q: Filters, at: Date) {
     },
     select: {
       ...order,
-      total: true,
-      delivery: { select: { actualCost: true, finished: true } },
-      payment: {
-        select: {
-          receipts: {
-            where: { currency: 'IDR' },
-            select: {
-              primary: true,
-              settlements: {
-                orderBy: { id: 'desc' },
-                take: 1,
-                select: { fee: true },
-              },
-            },
-          },
-        },
-      },
+      ...costs,
     },
   })
   for (const o of delivered) {
@@ -153,22 +172,14 @@ async function report(tx: Tx, q: Filters, at: Date) {
       estimated: false,
     }
     const cost = o.delivery!.actualCost
-    const funds = o.payment?.receipts || []
-    const fee = funds.reduce(
-      (sum, r) => sum + (r.settlements[0]?.fee ?? (r.primary ? o.fee : 0n)),
-      0n,
-    )
+
     entries.push(
       { ...base, metric: 'sales', value: o.total },
       { ...base, metric: 'cost', value: cost },
       {
         ...base,
         metric: 'contribution',
-        estimated: funds.some((r) => !r.settlements.length),
-        value:
-          cost === null || !funds.some((r) => r.primary)
-            ? null
-            : o.total - cost - fee,
+        ...contribution(o),
       },
     )
   }
@@ -210,6 +221,79 @@ async function report(tx: Tx, q: Filters, at: Date) {
 }
 @Controller('admin')
 export class Reports {
+  @Get('reports/campaigns') campaigns(@Query() q: Filters) {
+    const createdAt = range(q, today())!
+    if (+createdAt.lt - +createdAt.gte > 92 * 86400000)
+      throw new BadRequestException('Pilih rentang hingga 92 hari.')
+    return db.$transaction(
+      async (tx) => {
+        const sources = await tx.campaign.findMany({ orderBy: { code: 'asc' } })
+        const stats = (code: string) => ({
+          code,
+          visits: 0,
+          selected: 0,
+          invoices: 0,
+          paid: 0,
+          expired: 0,
+          delivered: 0,
+          discount: 0n,
+          sales: 0n,
+          contribution: 0n as bigint | null,
+          estimated: false,
+        })
+        const rows = new Map(sources.map(({ code }) => [code, stats(code)]))
+        const direct = stats(''),
+          promo = stats('')
+        const visits = await tx.campaignVisit.groupBy({
+          by: ['code'],
+          where: { createdAt },
+          _count: { id: true, skuId: true },
+        })
+        for (const v of visits) {
+          const row = rows.get(v.code)!
+          row.visits = v._count.id
+          row.selected = v._count.skuId
+        }
+        const orders = await tx.order.findMany({
+          where: { createdAt },
+          select: {
+            ...costs,
+            campaign: true,
+            paymentStatus: true,
+            fulfillmentStatus: true,
+            discount: true,
+          },
+        })
+        for (const o of orders) {
+          const row = o.campaign
+            ? rows.get(o.campaign)!
+            : o.discount
+              ? promo
+              : direct
+          row.invoices++
+          if (o.paymentStatus === 'EXPIRED') row.expired++
+          if (o.paymentStatus === 'PAID') row.paid++
+          if (o.fulfillmentStatus !== 'SUCCESS') continue
+          row.delivered++
+          row.discount += o.discount
+          row.sales += o.total
+          const result = contribution(o)
+          row.estimated ||= result.estimated
+          row.contribution =
+            row.contribution === null || result.value === null
+              ? null
+              : row.contribution + result.value
+        }
+        return [
+          ...rows.values(),
+          { ...direct, label: 'Tanpa kampanye dan promo' },
+          { ...promo, label: 'Promo tanpa kampanye' },
+        ]
+      },
+      { isolationLevel: 'RepeatableRead' },
+    )
+  }
+
   @Get('overview') overview() {
     return db.$transaction(
       async (tx) => {

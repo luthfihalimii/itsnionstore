@@ -70,6 +70,8 @@ export function defaultContent() {
     supportHours,
     supportUrl,
     slides: slides.map((s) => ({
+      alt: '',
+      campaign: '',
       ...s,
       starts: '',
       ends: '',

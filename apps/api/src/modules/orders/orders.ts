@@ -1,5 +1,10 @@
 import { price } from '../catalog/rules'
-import { paused, promoPattern, discountFor } from '../catalog/campaigns'
+import {
+  paused,
+  promoPattern,
+  discountFor,
+  visitWindow,
+} from '../catalog/campaigns'
 import {
   BadRequestException,
   Body,
@@ -93,6 +98,10 @@ class NicknameRequest {
   repeatInvoice?: string
 }
 class Purchase {
+  @ApiPropertyOptional()
+  @ValidateIf((_, v) => v !== undefined)
+  @IsUUID('4')
+  visitId?: string
   @ApiPropertyOptional()
   @ValidateIf((_, v) => v !== undefined)
   @Matches(/^\d{13}\.[a-f0-9]{64}$/)
@@ -388,8 +397,23 @@ export class Orders {
       where: owner(req),
       select: { id: true },
     })
-    const discount = await discountFor(db, input.code, sku.id, base, guest?.id)
-    return { discount, total: base.total - discount, priceVersion: sku.version }
+    const customerId = cookies(req)[customerCookie]
+      ? await requireCustomer(req)
+      : null
+    const offer = await discountFor(
+      db,
+      input.code,
+      sku.id,
+      base,
+      guest?.id,
+      customerId,
+    )
+    return {
+      ...offer,
+      now: new Date(),
+      total: base.total - offer.discount,
+      priceVersion: sku.version,
+    }
   }
   @Get('store-status') async status() {
     return { paused: await paused(db) }
@@ -590,7 +614,7 @@ export class Orders {
         return { order: previous, status: 200 }
       }
       const id = randomUUID()
-      const { sku, product, price, discount } = await reserve(
+      const { sku, product, price, discount, promoEnds } = await reserve(
         tx,
         id,
         b.skuId,
@@ -598,6 +622,7 @@ export class Orders {
         BigInt(b.expectedTotal),
         b.promoCode,
         guestId,
+        accountId,
       )
       let destinationInput = b.destination
       if (b.repeatInvoice) {
@@ -675,6 +700,20 @@ export class Orders {
           429,
         )
       const now = new Date()
+      if (promoEnds && now >= promoEnds)
+        throw new ConflictException({
+          code: 'PROMO_INVALID',
+          message: 'Masa promo telah berakhir.',
+        })
+      const visit = b.visitId
+        ? await tx.campaignVisit.findFirst({
+            where: {
+              id: b.visitId,
+              createdAt: { gt: new Date(+now - visitWindow) },
+            },
+            select: { code: true },
+          })
+        : null
       const order = await tx.order.create({
         data: {
           id,
@@ -702,6 +741,7 @@ export class Orders {
             (zoneId ? ' (••••)' : ''),
           total: price.total,
           promoCode: b.promoCode,
+          campaign: visit?.code,
           discount,
           cost: sku.cost,
           fee: price.fee,

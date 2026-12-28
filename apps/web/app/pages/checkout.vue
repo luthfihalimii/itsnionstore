@@ -3,6 +3,7 @@ import type { Detail, Ticket, Purchase } from '@topup/shared'
 const { get, checkout, quote } = useStore()
 const { customer } = useCustomer()
 const draft = useDraft()
+const visit = useVisit()
 const blocked = computed(
   () =>
     !!draft.value && needsNickname(draft.value.product, draft.value.nickname),
@@ -18,7 +19,28 @@ const changed = computed(() =>
   offer.value?.choices.find((c) => c.skuId === draft.value?.choice.skuId),
 )
 const code = ref(''),
-  promo = ref<{ code: string; total: string; discount: string }>()
+  promo = ref<{
+    code: string
+    total: string
+    discount: string
+    flash: boolean
+    deadline: number
+  }>()
+const seconds = ref(0)
+const reviewNormal = ref(false)
+let timer: ReturnType<typeof setInterval>
+function tick() {
+  const p = promo.value
+  if (!p || attempt.value) return
+  seconds.value = Math.ceil((p.deadline - performance.now()) / 1000)
+  if (seconds.value <= 0) {
+    promo.value = undefined
+    reviewNormal.value = true
+    error.value =
+      'Promo berakhir. Periksa kembali harga normal sebelum membuat invoice.'
+  }
+}
+onUnmounted(() => clearInterval(timer))
 const total = computed(
   () => promo.value?.total ?? draft.value?.choice.total ?? '0',
 )
@@ -29,13 +51,20 @@ async function apply() {
   error.value = ''
   try {
     const value = code.value.trim().toUpperCase()
+    const sent = performance.now()
     const result = await quote(d.choice.skuId, value)
     if (
       result.priceVersion !== d.choice.priceVersion ||
       BigInt(result.total) + BigInt(result.discount) !== BigInt(d.choice.total)
     )
       throw Error()
-    promo.value = { ...result, code: value }
+    reviewNormal.value = false
+    promo.value = {
+      ...result,
+      code: value,
+      deadline: sent + Date.parse(result.ends) - Date.parse(result.now),
+    }
+    tick()
   } catch (e) {
     error.value =
       (e as { data?: { message: string } }).data?.message ||
@@ -45,6 +74,7 @@ async function apply() {
   }
 }
 function removePromo() {
+  reviewNormal.value = false
   promo.value = undefined
   code.value = ''
   error.value = ''
@@ -94,6 +124,7 @@ async function reconnect() {
         'Pilihan atau harga berubah saat offline. Pilih kembali nominal.'
     } else if (promo.value) {
       promo.value = undefined
+      reviewNormal.value = true
       error.value = 'Terapkan kembali promo untuk memeriksa potongan terbaru.'
     }
   } catch {
@@ -105,6 +136,7 @@ async function reconnect() {
 }
 onUnmounted(() => window.removeEventListener('online', reconnect))
 onMounted(() => {
+  timer = setInterval(tick, 1000)
   window.addEventListener('online', reconnect)
   try {
     attempt.value = sessionStorage.getItem(storage) || ''
@@ -119,12 +151,17 @@ onMounted(() => {
   } else if (!draft.value) navigateTo('/', { replace: true })
   else if (draft.value.flashCode) {
     code.value = draft.value.flashCode
+    reviewNormal.value = true
     apply()
   }
 })
 async function submit() {
   if (offline.value || busy.value || !draft.value || unavailable.value) return
-  if (!attempt.value && blocked.value) return
+  if (!attempt.value && (blocked.value || reviewNormal.value)) return
+  if (promo.value && !attempt.value) {
+    tick()
+    if (!promo.value) return
+  }
   const d = draft.value
   busy.value = true
   error.value = ''
@@ -141,6 +178,10 @@ async function submit() {
     }
   }
   const input: Purchase = {
+    visitId:
+      visit.value && visit.value.until > Date.now()
+        ? visit.value.id
+        : undefined,
     nicknameProof: d.nickname?.proof,
     accountId: customer.value?.id,
     skuId: d.choice.skuId,
@@ -190,9 +231,11 @@ async function submit() {
       reason.data?.code === 'PROMO_INVALID' ||
       reason.data?.code === 'PRICE_CHANGED'
     ) {
-      if (promo.value)
+      if (promo.value) {
+        reviewNormal.value = true
         error.value =
           'Promo dilepas. Periksa kembali harga normal sebelum melanjutkan.'
+      }
       promo.value = undefined
     }
     if (reason.data?.code === 'PRICE_CHANGED') {
@@ -229,13 +272,16 @@ async function submit() {
       d.choice = { ...d.choice, skuId: '' }
       unavailable.value = true
     } else
-      error.value = reason.data?.message || 'Periksa pesanan dan coba lagi.'
+      error.value =
+        [reason.data?.message, error.value].filter(Boolean).join(' ') ||
+        'Periksa pesanan dan coba lagi.'
   } finally {
     busy.value = false
   }
 }
 function accept() {
   if (!changed.value || !offer.value || !draft.value) return
+  reviewNormal.value = false
   draft.value = { ...draft.value, choice: changed.value, product: offer.value }
   offer.value = undefined
   submit()
@@ -304,6 +350,10 @@ function accept() {
           <dd>{{ rp(total) }}</dd>
         </div>
       </dl>
+      <p v-if="promo && !attempt" class="hold">
+        {{ promo.flash ? 'Flash sale' : 'Promo' }} berakhir dalam
+        {{ saleTime(seconds) }}. Kuota dikunci saat invoice dibuat.
+      </p>
       <NicknameCheck
         v-if="draft.product.nickname && !attempt"
         :product="draft.product"
@@ -374,6 +424,14 @@ function accept() {
         >Setujui {{ rp(changed.total) }}</UButton
       >
     </template>
+    <UButton
+      v-else-if="reviewNormal && draft && !unavailable"
+      block
+      :disabled="busy || offline"
+      @click="removePromo"
+    >
+      Gunakan harga normal · {{ rp(total) }}
+    </UButton>
     <UButton
       v-else-if="draft && !unavailable"
       :disabled="offline || ((paused || blocked) && !attempt)"

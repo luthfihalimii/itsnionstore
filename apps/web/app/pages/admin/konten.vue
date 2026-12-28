@@ -36,6 +36,8 @@ function add(key: keyof typeof lists) {
   if (key === 'slides')
     form.value!.slides.unshift({
       ...entry,
+      alt: '',
+      campaign: '',
       accent: '',
       text: '',
       action: 'Pilih Produk',
@@ -205,6 +207,19 @@ async function save() {
               <label
                 >Deskripsi banner<UInput v-model="item.text" maxlength="140"
               /></label>
+              <label
+                >Teks alternatif gambar<UInput
+                  v-model.trim="item.alt"
+                  maxlength="140"
+                  placeholder="Kosongkan untuk memakai judul"
+              /></label>
+              <label
+                >Kode kampanye (opsional)<UInput
+                  v-model.trim="item.campaign"
+                  maxlength="40"
+                  pattern="[a-z][a-z0-9\x2d]{2,39}"
+                  placeholder="libur-sekolah"
+              /></label>
               <div class="split">
                 <label
                   >Teks tombol<UInput
@@ -249,6 +264,12 @@ async function save() {
               /></label>
             </div>
             <small>Kosongkan untuk tayang tanpa batas waktu.</small>
+            <template v-if="'action' in item">
+              <strong>Pratinjau ponsel</strong>
+              <div class="feature preview">
+                <StoreBanner :slide="item" :active="i" preview />
+              </div>
+            </template>
             <label class="publish"
               ><input type="checkbox" v-model="item.published" />
               Terbitkan</label
