@@ -61,6 +61,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 - Cek nickname GGapi hanya untuk game yang dipetakan di server. Jangan simpan URL lookup, ID pemain atau kunci GGapi di log. Mode wajib memerlukan bukti server yang masih berlaku untuk tujuan tersebut.
 - Kirim email transaksi hanya atas persetujuan akun terverifikasi. Kegagalan email tidak mengubah pesanan. PDF mengikuti hak akses invoice. Jangan masukkan tujuan lengkap, token atau URL pembayaran ke PDF, notifikasi atau cache PWA.
 - Analitik hanya menerima kode kampanye terdaftar. Jangan menyimpan URL lengkap, parameter lain, identitas atau tujuan pelanggan pada data kunjungan. Sitemap hanya untuk beranda dan produk publik. Biarkan `NUXT_PUBLIC_SITE_URL` kosong di staging.
+- F51–F56 hanya mengizinkan satu potongan per invoice. Kunci saldo dan periksa harga dalam transaksi reservasi. Simpan perolehan, penukaran, kedaluwarsa dan koreksi sebagai peristiwa terpisah. Hanya refund utama yang membalik manfaat. Jangan kirim detail pesanan kepada mitra atau mencairkan saldo diskon.
 - Periksa kuota, pagu dan batas promo per akun serta sesi dalam transaksi reservasi. Perubahan kampanye tidak boleh mengubah harga invoice atau menggandakan konversi.
 
 ## Pengujian

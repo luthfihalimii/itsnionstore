@@ -169,6 +169,7 @@ else if (!published.value) {
         ><NuxtLink to="/admin/produk">Produk</NuxtLink>
         <NuxtLink to="/admin/konten">Konten toko</NuxtLink>
         <NuxtLink to="/admin/toko">Pengaturan toko</NuxtLink>
+        <NuxtLink to="/admin/loyalitas">Loyalitas</NuxtLink>
         <NuxtLink to="/">Lihat toko ↗</NuxtLink>
         <UButton variant="ghost" color="neutral" @click="logout"
           >Keluar</UButton

@@ -161,8 +161,15 @@ export class Offers {
   ) {
     limit('visits:' + req.ip, 60)
     const { id, code, skuId } = input
-    if (!(await db.campaign.findUnique({ where: { code } })))
+    const campaign = await db.campaign.findUnique({ where: { code } })
+    if (!campaign || (campaign.partnerCode && !campaign.approved))
       return { accepted: false }
+    let duration = visitWindow
+    if (campaign.partnerCode) {
+      const policy = await db.loyalty.findUniqueOrThrow({ where: { id: 1 } })
+      if (!policy.enabled) return { accepted: false }
+      duration = policy.attributionDays * 86400000
+    }
     if (
       skuId &&
       !(await db.sku.findFirst({
@@ -172,11 +179,11 @@ export class Offers {
     )
       throw new BadRequestException()
     const changed = await db.$executeRaw`
-      INSERT INTO "CampaignVisit" (id, code, "skuId", "createdAt") VALUES (${id}, ${code}, ${skuId ?? null}, timezone('UTC',statement_timestamp()))
+      INSERT INTO "CampaignVisit" (id, code, "skuId", "createdAt","expiresAt") VALUES (${id}, ${code}, ${skuId ?? null}, timezone('UTC',statement_timestamp()),timezone('UTC',statement_timestamp())+${duration}* interval '1 millisecond')
       ON CONFLICT (id) DO UPDATE SET "skuId" = COALESCE("CampaignVisit"."skuId", EXCLUDED."skuId")
       WHERE "CampaignVisit".code = EXCLUDED.code
-      AND "CampaignVisit"."createdAt" > EXCLUDED."createdAt" - ${visitWindow} * interval '1 millisecond'`
-    return { accepted: changed === 1 }
+      AND COALESCE("CampaignVisit"."expiresAt","CampaignVisit"."createdAt" + ${visitWindow} * interval '1 millisecond') > EXCLUDED."createdAt"`
+    return { accepted: changed === 1, duration }
   }
 
   @Get('sitemap-products') async sitemap() {

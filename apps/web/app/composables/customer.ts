@@ -18,8 +18,10 @@ export function useCustomer() {
     const profile = await get<CustomerProfile>('customer')
     if (request !== revision.value) return
     if (customer.value && customer.value.id !== profile.id) {
-      location.reload()
-      return
+      if (location.pathname !== '/checkout' || profile.id) {
+        location.reload()
+        return
+      }
     }
     customer.value = profile
   }

@@ -55,6 +55,7 @@ model Product {
 }
 
 model Sku {
+  memberPrice MemberPrice?
   spec      Json?
   id        String   @id @default(uuid())
   code      String   @unique
@@ -123,6 +124,21 @@ model Guest {
 }
 
 model Order {
+  benefit String?
+  memberTier String?
+  points BigInt @default(0)
+  cashback BigInt @default(0)
+  rewardDays Int?
+  commission BigInt @default(0)
+  verifyDays Int?
+  commissionState String?
+  verifyAt DateTime?
+  paidCommissionAt DateTime?
+  cancelledCommissionAt DateTime?
+  @@index([commissionState, verifyAt])
+  invitation Invitation?
+  rewardLots RewardLot[]
+  rewardEvents RewardEvent[]
   customerId String?
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   @@index([customerId, createdAt])
@@ -303,10 +319,14 @@ model StoreContent {
 }
 
 model Campaign {
+  partnerCode String? @unique
+  partner Customer? @relation(fields: [partnerCode], references: [inviteCode])
+  approved Boolean @default(false)
   code String @id
 }
 
 model CampaignVisit {
+  expiresAt DateTime?
   id String @id
   code String
   skuId String?
@@ -337,6 +357,12 @@ model Collection {
 }
 
 model Customer {
+  inviteCode String @unique @default(dbgenerated("gen_random_uuid()::text"))
+  campaign Campaign?
+  tiers TierChange[]
+  invitation Invitation? @relation("Invited")
+  invites Invitation[] @relation("Inviter")
+  rewards RewardLot[]
   emailSubscription String?
   emailFailed Boolean @default(false)
   id        String @id @default(uuid())
@@ -393,4 +419,86 @@ model SavedTarget {
   masked      String
 
   @@index([customerId, productId])
+}
+
+model Loyalty {
+  id Int @id @default(1)
+  version Int @default(1)
+  enabled Boolean @default(false)
+  period Int @default(30)
+  silver Int @default(3)
+  gold Int @default(10)
+  platinum Int @default(20)
+  pointsBps Int @default(0)
+  cashbackBps Int @default(0)
+  redeemCap Int @default(0)
+  rewardDays Int @default(30)
+  referralMinimum Int @default(0)
+  referralReward Int @default(0)
+  verificationDays Int @default(7)
+  partnerBps Int @default(0)
+  attributionDays Int @default(1)
+}
+
+model MemberPrice {
+  skuId String @id
+  sku Sku @relation(fields: [skuId], references: [id])
+  member Int
+  silver Int
+  gold Int
+  platinum Int
+}
+
+model TierChange {
+  id Int @id @default(autoincrement())
+  customerId String
+  customer Customer @relation(fields: [customerId], references: [id])
+  tier String
+  count Int
+  at DateTime @default(now())
+  @@index([customerId, id])
+}
+
+model Invitation {
+  customerId String @id
+  customer Customer @relation("Invited", fields: [customerId], references: [id])
+  inviterId String
+  inviter Customer @relation("Inviter", fields: [inviterId], references: [id])
+  orderId String? @unique
+  order Order? @relation(fields: [orderId], references: [id])
+  minimum Int
+  reward Int
+  rewardDays Int
+  verificationDays Int
+  verifyAt DateTime?
+  state String @default("WAITING")
+  @@index([state, verifyAt])
+  @@index([inviterId])
+}
+
+model RewardLot {
+  customerId String
+  customer Customer @relation(fields: [customerId], references: [id])
+  source String
+  order Order @relation(fields: [source], references: [id])
+  kind String
+  balance BigInt
+  expiresAt DateTime
+  revoked Boolean @default(false)
+  events RewardEvent[]
+  @@id([source, kind])
+  @@index([customerId, expiresAt])
+}
+
+model RewardEvent {
+  id Int @id @default(autoincrement())
+  source String
+  kind String
+  lot RewardLot @relation(fields: [source, kind], references: [source, kind])
+  orderId String
+  order Order @relation(fields: [orderId], references: [id])
+  action String
+  amount BigInt
+  at DateTime @default(now())
+  @@unique([orderId, action, source, kind])
 }

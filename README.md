@@ -1,11 +1,21 @@
 # ItsNionStore • Phase 3
 
+## Batch 2A dan 2B · Loyalitas dan afiliasi
+
+Jalankan migrasi `202612280001_loyalty` sesudah migrasi kampanye. Program awalnya **nonaktif** dengan perolehan dan batas penukaran nol. Buka **Admin → Loyalitas** untuk menyimpan aturan, potongan per SKU dan persetujuan mitra. Pelanggan dapat membuka **Akun → Manfaat member dan undangan**. Uji dalam simulasi sebelum mengaktifkan program.
+
+- **Harga dan tingkat (F51–F52)** — Tetapkan potongan rupiah per SKU untuk Member, Silver, Gold dan Platinum. Harga berlaku sesudah dipilih di checkout. Pilih satu potongan saja, termasuk voucher, flash sale dan penukaran saldo. Server memeriksa ulang sesi, versi aturan, tingkat, saldo, margin dan total saat membuat invoice. Ambang menghitung pesanan akun yang lunas dan terkirim tanpa refund utama dalam N hari kalender termasuk hari ini. Evaluasi dilakukan saat membuka manfaat, meminta harga atau memesan. Periode bergeser tiap pukul 00.00 WIB. Perubahan tingkat tidak mengubah invoice lama.
+- **Poin dan cashback (F53, F56)** — 100 basis poin (bps) = 1%. Masing-masing nilai dibulatkan ke bawah. Pesanan harga normal yang memenuhi margin mendapat kredit setelah pengiriman sukses. Satu poin bernilai Rp1. Cashback dan voucher undangan juga berupa saldo diskon tanpa pencairan. Penukaran memakai saldo yang akan kedaluwarsa paling awal, dibatasi saldo, batas per invoice dan margin SKU. Invoice mengunci penukaran hingga kedaluwarsa atau refund utama terkonfirmasi. Pengembalian tidak memperpanjang masa berlaku. Koreksi perolehan yang sudah dipakai dapat menghasilkan saldo negatif.
+- **Undangan (F54)** — Satu kode per akun sebelum invoice pertama. Hanya invoice akun pertama setelah pengikatan yang dinilai. Periksa minimum dari total setelah potongan. Pengiriman gagal, invoice kedaluwarsa, atau refund utama menggugurkan hadiah. Setelah masa verifikasi, pengundang mendapat voucher sesuai aturan saat kode diikat.
+- **Mitra (F55)** — Setujui kode akun mitra untuk menerbitkan tautan kampanye. Atribusi mengikuti kampanye terdaftar terakhir per tab. Masa atribusi mitra dihitung sejak kunjungan, dalam kelipatan 24 jam. Akun mitra yang membeli lewat tautannya sendiri tidak mendapat komisi. Komisi dihitung dari total setelah potongan jika sisa margin mencukupi sesudah poin dan cashback. Laporan mengurangi kontribusi sebesar komisi tertunda, sah atau dibayar. Mitra hanya melihat agregat. Admin mencatat komisi yang sudah dibayar secara manual. Konfirmasi refund utama membatalkan komisi atau mencatat koreksi atas pembayaran sebelumnya.
+- **Operasional** — Scheduler memeriksa verifikasi dan kedaluwarsa setiap menit. Kasus pemblokir menunda verifikasi. Menonaktifkan program menghentikan penawaran dan penukaran baru. Invoice yang terbit tetap mengikuti snapshot, dan masa berlaku saldo tetap berjalan. Kebijakan refund operasional F24 tetap berlaku. Pembayaran tambahan tidak membalik manfaat pesanan.
+
 ## Batch 1 · Kampanye dan promosi
 
 Jalankan migrasi `202612270005_campaigns` setelah migrasi akun dan email. Terapkan API dan web yang sesuai bersama-sama. Pagu awal promo lama sama dengan kuota dikali potongan.
 
 - **Analitik kampanye (F60)** — Buka **Laporan → Analitik kampanye** di panel admin. Daftarkan kode publik seperti `libur-sekolah`, salin tautan atau tambahkan `?utm_campaign=libur-sekolah` pada halaman produk. Jangan gunakan data pribadi atau kode voucher sebagai nama kampanye.
-- **Atribusi** — Kampanye terdaftar terakhir berlaku selama 30 menit per tab. Muat ulang tidak memperpanjang masa kunjungan. Toko mencatat pilihan SKU pertama per kunjungan dan menyimpan kode kampanye pada invoice. Data kunjungan hanya berisi kode publik, ID acak, waktu dan SKU. Pelacakan dapat terlewat jika jaringan atau penyimpanan browser bermasalah.
+- **Atribusi** — Kampanye biasa berlaku selama 30 menit per tab. Atribusi mitra mengikuti aturan Batch 2. Muat ulang tidak memperpanjang masa kunjungan. Toko mencatat pilihan SKU pertama per kunjungan dan menyimpan kode kampanye pada invoice. Data kunjungan hanya berisi kode publik, ID acak, waktu dan SKU. Pelacakan dapat terlewat jika jaringan atau penyimpanan browser bermasalah.
 - **Laporan** — Pilih rentang hingga 92 hari WIB. Kunjungan dan invoice dikelompokkan menurut tanggal pembuatannya masing-masing. Konversi memakai jumlah invoice dibayar dibagi jumlah invoice dibayar dan kedaluwarsa. Penjualan, potongan dan kontribusi mengikuti hasil pengiriman sukses terkini. Laporan keuangan memakai tanggal peristiwa sehingga total harian bisa berbeda. Bandingkan dengan baris tanpa kampanye dan promo.
 - **SEO (F59)** — Tetapkan `NUXT_PUBLIC_SITE_URL` di web saat build dan runtime hanya setelah siap diindeks. Gunakan origin HTTPS tanpa garis miring akhir. Jika kosong, situs tetap `noindex` dan sitemap kosong. Periksa HTML awal produk, `/sitemap.xml` dan `/robots.txt`. Sitemap hanya memuat beranda dan produk dengan SKU aktif. URL kanonis tidak menyertakan parameter pencarian atau kampanye.
 - **Banner (F50)** — Buka **Konten toko** untuk melihat pratinjau ponsel, mengisi teks alternatif dan kode kampanye opsional. Teks alternatif bawaan memakai judul. Banner produk tanpa SKU aktif disembunyikan saat konten dimuat ulang.
@@ -157,7 +167,3 @@ Lihat [bukti pengujian Tahap E](docs/TAHAP-E.md) untuk cakupan simulasi dan bata
 - `bun run --cwd apps/web build:worker` membuat build Cloudflare Workers di lokasi output Nuxt yang sama. Tetapkan NUXT_PUBLIC_API saat build dan runtime agar server Nuxt serta browser dapat membaca konten toko. Perintah ini tidak melakukan deploy.
 
 Semua pengujian memakai data simulasi. Uji staging masih diperlukan untuk memvalidasi respons akun DigiFlazz, kuota sinkronisasi, aturan tujuan seller dan biaya sebenarnya.
-
-
-
-

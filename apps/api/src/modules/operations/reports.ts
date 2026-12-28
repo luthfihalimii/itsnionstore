@@ -53,6 +53,8 @@ type Entry = {
   reference: string
 }
 const costs = {
+  commission: true,
+  commissionState: true,
   total: true,
   fee: true,
   delivery: { select: { actualCost: true, finished: true } },
@@ -84,7 +86,12 @@ function contribution(o: Prisma.OrderGetPayload<{ select: typeof costs }>) {
     value:
       cost == null || !funds.some((r) => r.primary)
         ? null
-        : o.total - cost - fee,
+        : o.total -
+          cost -
+          fee -
+          (['PENDING', 'VALID', 'PAID'].includes(o.commissionState ?? '')
+            ? o.commission
+            : 0n),
   }
 }
 async function report(tx: Tx, q: Filters, at: Date) {

@@ -363,6 +363,7 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       assert.equal(mail.length, length)
     },
   )
+  await require('./loyalty.cjs')(t, db, api, request, other, second)
   await t.test(
     'F36 Google batal, email sama, tautkan dan lepas dengan sandi',
     async () => {

@@ -1,3 +1,4 @@
+import { releaseDiscounts } from '../loyalty/rewards'
 import { Interval } from '@nestjs/schedule'
 import { Injectable } from '@nestjs/common'
 import { db } from '../../db'
@@ -24,9 +25,13 @@ export class Expiry {
           version: { increment: 1 },
           updatedAt: now,
         },
-        select: { id: true },
+        select: { id: true, rewardDays: true },
       })
       if (!expired.length) return
+      await releaseDiscounts(
+        tx,
+        expired.filter((o) => o.rewardDays).map((o) => o.id),
+      )
       await tx.reservation.updateMany({
         where: { orderId: { in: expired.map((o) => o.id) }, releasedAt: null },
         data: { releasedAt: now },

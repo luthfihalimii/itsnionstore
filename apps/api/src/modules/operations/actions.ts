@@ -1,3 +1,4 @@
+import { cancelBenefits } from '../loyalty/rewards'
 import {
   BadRequestException,
   Body,
@@ -19,6 +20,7 @@ import {
   isUUID,
 } from 'class-validator'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { lock } from '../catalog/rules'
 import { db, audit } from '../../db'
 import { locked, protect, minute } from '../../jobs/state'
 import { limit, type AdminRequest } from '../auth/auth'
@@ -207,6 +209,7 @@ export class Actions {
         where: { id: receiptId },
       })
       if (!receipt.orderId) throw ineligible()
+      await lock(tx)
       const o = await locked(tx, receipt.orderId)
       await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id=${receiptId} FOR UPDATE`
       const r = await tx.receipt.findUniqueOrThrow({
@@ -277,6 +280,7 @@ export class Actions {
               : { status, started: now },
         })
       }
+      if (status === 'REFUNDED' && r.primary) await cancelBenefits(tx, o.id)
       if (status === 'REFUNDED') await queueEmail(tx, o, refund.id)
       await tx.refundAttempt.create({
         data: { key, fingerprint, refundId: refund.id, status },

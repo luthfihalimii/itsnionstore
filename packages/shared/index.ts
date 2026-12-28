@@ -119,7 +119,20 @@ export interface Detail extends Card {
   zone: string | null
   guide: string
 }
+export type Benefit = 'member' | 'points' | 'cashback' | 'referral'
+export interface MemberQuote {
+  version: number
+  tier: string
+  discounts: Record<Benefit, string>
+  points: string
+  cashback: string
+  priceVersion: number
+  rewardDays: number
+  redeemCap: number
+}
 export interface Purchase {
+  benefit?: Benefit
+  loyaltyVersion?: number
   visitId?: string
   nicknameProof?: string
   accountId?: string
@@ -137,6 +150,11 @@ export interface Purchase {
   }
 }
 export interface Ticket {
+  benefit?: Benefit
+  points?: string
+  cashback?: string
+  rewardDays?: number
+  memberTier?: string
   claimed: boolean
   discount?: string
   promoCode?: string

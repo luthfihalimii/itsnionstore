@@ -15,6 +15,7 @@ module.exports = async function guestTests(t, db, root, sku, api) {
     const headers = {
       'content-type': 'application/json',
       origin: process.env.WEB_ORIGIN,
+      'x-forwarded-for': '192.0.2.1',
       cookie: other
         ? ''
         : Object.entries(session)

@@ -16,12 +16,12 @@ export function trackCampaign() {
     const current = ++revision
     try {
       const id = crypto.randomUUID()
-      const { accepted } = await post<{ accepted: boolean }>(
-        'campaign-visits',
-        { id, code },
-      )
+      const { accepted, duration } = await post<{
+        accepted: boolean
+        duration: number
+      }>('campaign-visits', { id, code })
       if (!accepted || current !== revision) return
-      visit.value = { code, id, until: Date.now() + 1800000 }
+      visit.value = { code, id, until: Date.now() + duration }
       sessionStorage.setItem(key, JSON.stringify(visit.value))
     } catch {
       // Analytics must never block browsing or checkout.

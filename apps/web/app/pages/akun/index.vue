@@ -84,6 +84,7 @@ async function submit(action: string) {
       <h1>Akun saya</h1>
       <strong>{{ customer.email }}</strong>
       <NuxtLink to="/riwayat">Riwayat dan klaim pesanan tamu</NuxtLink>
+      <NuxtLink to="/akun/loyalitas">Manfaat member dan undangan</NuxtLink>
       <NuxtLink to="/favorit">Produk favorit</NuxtLink>
       <NuxtLink to="/#produk">Kelola tujuan di halaman produk</NuxtLink>
       <div>

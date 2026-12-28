@@ -172,32 +172,32 @@ Ukur seberapa banyak penjualan tambahan yang masih memberi kontribusi positif se
   - **Lingkup** — Admin dapat membuat draf, meninjau versi ponsel, menjadwalkan, mengurutkan dan mencabut banner. Gunakan tautan tujuan yang diizinkan serta teks alternatif.
   - **Uji penerimaan** — Banner kedaluwarsa hilang setelah masa cache. Produk tujuan yang ditutup tidak menawarkan checkout. Beranda tetap berfungsi bila gambar gagal dimuat.
 
-- [ ] **F51 · Harga khusus member** · Sedang
+- [x] **F51 · Harga khusus member** · Sedang
   - **Prasyarat** — F35, F04, F48.
   - **Lingkup** — Konfigurasikan harga pelanggan masuk per SKU. Tunjukkan penghematan dan aturan kombinasi dengan voucher. Periksa kelayakan kembali saat membuat order.
   - **Uji penerimaan** — Logout sebelum checkout memicu konfirmasi harga baru. Satu order tidak mendapat potongan ganda saat aturan mengizinkan hanya satu penawaran.
 
-- [ ] **F52 · Membership Silver, Gold dan Platinum** · Sedang
+- [x] **F52 · Membership Silver, Gold dan Platinum** · Sedang
   - **Prasyarat** — F37, F51, F27.
   - **Lingkup** — Admin menetapkan ambang dan periode evaluasi berdasarkan transaksi sukses bersih. Tampilkan progres, manfaat, tanggal evaluasi dan riwayat perubahan tingkat.
   - **Uji penerimaan** — Akun di batas kenaikan hanya naik sekali. Refund memengaruhi evaluasi berikutnya sesuai kebijakan. Perhitungan ulang tidak mengubah harga invoice lama.
 
-- [ ] **F53 · Poin loyalitas** · Sedang
+- [x] **F53 · Poin loyalitas** · Sedang
   - **Prasyarat** — F35, F48, F24.
   - **Lingkup** — Catat perolehan, penukaran, kedaluwarsa dan pembalikan poin dalam riwayat terpisah. Terbitkan sesudah pengiriman sukses dan gunakan untuk diskon sesuai batas.
   - **Uji penerimaan** — Callback sukses berulang hanya memberi satu kredit. Dua checkout tidak dapat memakai poin yang sama. Refund mengoreksi perolehan dengan catatan baru yang dapat ditelusuri.
 
-- [ ] **F54 · Program referral** · Sedang
+- [x] **F54 · Program referral** · Sedang
   - **Prasyarat** — F35, F48, F60.
   - **Lingkup** — Sediakan kode undangan, status calon penerima dan syarat transaksi pertama. Usulan hadiah berupa voucher setelah transaksi memenuhi syarat dan masa pemeriksaan selesai.
   - **Uji penerimaan** — Undangan diri sendiri ditolak. Dua kode yang digunakan satu pelanggan tidak membayar dua hadiah. Transaksi gagal atau dikembalikan sebelum validasi tidak memenuhi syarat.
 
-- [ ] **F55 · Program afiliasi** · Sedang
+- [x] **F55 · Program afiliasi** · Sedang
   - **Prasyarat** — F60, F27, F24.
   - **Lingkup** — Admin menyetujui mitra, masa atribusi, besaran komisi serta jadwal verifikasi. Mitra melihat konversi agregat, komisi tertunda, sah dan dibatalkan tanpa data tujuan pelanggan.
   - **Uji penerimaan** — Dua tautan mendahului satu pesanan. Satu aturan atribusi menentukan satu penerima. Refund membatalkan komisi yang belum dibayar atau mencatat koreksi bila sudah dibayar.
 
-- [ ] **F56 · Cashback promosi** · Sedang
+- [x] **F56 · Cashback promosi** · Sedang
   - **Prasyarat** — F48, F53, F24.
   - **Lingkup** — Pilot menggunakan kredit diskon untuk pembelian berikutnya. Nyatakan bentuk manfaat, waktu terbit, batas penggunaan dan kedaluwarsa sebelum bayar. Jangan menjanjikan dana tunai pada pilot ini.
   - **Uji penerimaan** — Pesanan sukses mendapat satu manfaat. Refund membalik manfaat sesuai aturan yang ditampilkan. Kredit yang kedaluwarsa tidak dapat dipakai dan tidak bisa dicairkan.
@@ -223,6 +223,13 @@ Ukur seberapa banyak penjualan tambahan yang masih memberi kontribusi positif se
   - **Uji penerimaan** — Refresh serta webhook berulang tidak menggandakan konversi. Cocokkan potongan dan hasil akhir dengan laporan order. Parameter URL sensitif tidak masuk analitik.
 
 ### Keputusan rilis Phase 3
+
+**28 Desember 2026 · Batch 2A dan 2B** — Uji lokal memakai PostgreSQL sementara dan Chromium dengan layanan simulasi. Lihat [pengaturan program dan batas operasional](../README.md#batch-2a-dan-2b--loyalitas-dan-afiliasi).
+
+- **F51 dan F52** — Checkout menolak potongan ganda dan meminta konfirmasi harga tamu saat sesi berakhir. Transaksi tepat di ambang menaikkan tingkat sekali. Perhitungan ulang setelah koreksi mempertahankan total invoice lama.
+- **F53 dan F56** — Callback ulang hanya menghasilkan satu kredit per jenis. Dua upaya bersamaan menghasilkan satu penukaran. Pengujian mencakup invoice kedaluwarsa, saldo habis masa berlaku dan koreksi setelah cashback dipakai.
+- **F54 dan F55** — Kode sendiri dan kode kedua ditolak. Uji dua tautan per tab, verifikasi bersamaan, agregat mitra, pembayaran komisi manual serta koreksi komisi sebelum dan sesudah pencatatan pembayaran.
+- **Batas pilot** — Default nonaktif. Pemilik menetapkan ambang, potongan, perolehan, batas, masa berlaku, dan mitra sebelum aktivasi. Pembalikan manfaat setelah pengiriman sukses diuji dengan simulasi pada fungsi koreksi. F24 tetap membatasi refund utama operasional pada pengiriman gagal. Tidak ada pembayaran komisi otomatis.
 
 **28 Desember 2026 · Batch 1** — Pengujian lokal menggunakan PostgreSQL sementara, Chromium dan simulasi layanan eksternal.
 

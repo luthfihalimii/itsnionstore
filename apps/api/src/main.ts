@@ -1,4 +1,7 @@
 import 'reflect-metadata'
+import { LoyaltyAdmin } from './modules/loyalty/admin'
+import { CustomerLoyalty } from './modules/loyalty/customer'
+import { RewardReview } from './modules/loyalty/rewards'
 import { Google } from './modules/customers/google'
 import { Library } from './modules/customers/library'
 import { Customers } from './modules/customers/customer'
@@ -37,6 +40,8 @@ import { db, amount, setting } from './db'
   controllers: [
     Auth,
     Customers,
+    LoyaltyAdmin,
+    CustomerLoyalty,
     Google,
     Library,
     CatalogController,
@@ -57,7 +62,7 @@ import { db, amount, setting } from './db'
 class AdminModule {}
 @Module({
   imports: [AdminModule, ScheduleModule.forRoot()],
-  providers: [Scheduler, Expiry, Worker, Reconciliation],
+  providers: [Scheduler, Expiry, Worker, Reconciliation, RewardReview],
 })
 class App {}
 export async function createApp(jobs = true) {

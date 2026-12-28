@@ -1,10 +1,6 @@
+import { redeem, type Currency } from '../loyalty/rewards'
 import { price } from '../catalog/rules'
-import {
-  paused,
-  promoPattern,
-  discountFor,
-  visitWindow,
-} from '../catalog/campaigns'
+import { paused, promoPattern, discountFor } from '../catalog/campaigns'
 import {
   BadRequestException,
   Body,
@@ -34,6 +30,7 @@ import {
   IsDefined,
   Equals,
   IsInt,
+  IsIn,
   IsObject,
   IsUUID,
   Matches,
@@ -98,6 +95,14 @@ class NicknameRequest {
   repeatInvoice?: string
 }
 class Purchase {
+  @ValidateIf((_, v) => v !== undefined)
+  @IsIn(['member', 'points', 'cashback', 'referral'])
+  benefit?: Currency | 'member'
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  loyaltyVersion?: number
   @ApiPropertyOptional()
   @ValidateIf((_, v) => v !== undefined)
   @IsUUID('4')
@@ -287,7 +292,21 @@ function invoice(
     paymentStatus,
     fulfillmentStatus,
     version,
-    ...(o.promoCode ? { promoCode: o.promoCode, discount: o.discount } : {}),
+    ...(o.discount
+      ? {
+          promoCode: o.promoCode ?? undefined,
+          benefit: o.benefit ?? undefined,
+          discount: o.discount,
+        }
+      : {}),
+    ...(o.rewardDays
+      ? {
+          points: o.points,
+          cashback: o.cashback,
+          rewardDays: o.rewardDays,
+          memberTier: o.memberTier,
+        }
+      : {}),
     currency: 'IDR',
     caseStatus: blocked ? 'OPEN' : 'NONE',
     additionalPayments:
@@ -565,6 +584,9 @@ export class Orders {
         playerId,
         zoneId,
         ...(playerId ? [] : [phone, meter, customerId]),
+        ...(b.benefit || b.loyaltyVersion
+          ? [{ benefit: b.benefit, loyaltyVersion: b.loyaltyVersion }]
+          : []),
         ...(b.promoCode || b.repeatInvoice
           ? [b.promoCode, b.repeatInvoice]
           : []),
@@ -587,9 +609,12 @@ export class Orders {
         ? await requireCustomer(req, tx)
         : null
       if ((b.accountId ?? null) !== accountId)
-        throw new ConflictException('Akun berubah. Periksa kembali pesanan.')
+        throw new ConflictException({
+          code: 'ACCOUNT_CHANGED',
+          message: 'Akun berubah. Periksa kembali pesanan.',
+        })
       if (accountId)
-        await tx.$queryRaw`SELECT id FROM "Customer" WHERE id=${accountId} FOR UPDATE`
+        await tx.$queryRaw`SELECT id FROM "Customer" WHERE id=${accountId} FOR NO KEY UPDATE`
       const previous = await tx.order.findFirst({
         include: relations,
         where: {
@@ -614,16 +639,18 @@ export class Orders {
         return { order: previous, status: 200 }
       }
       const id = randomUUID()
-      const { sku, product, price, discount, promoEnds } = await reserve(
-        tx,
-        id,
-        b.skuId,
-        b.priceVersion,
-        BigInt(b.expectedTotal),
-        b.promoCode,
-        guestId,
-        accountId,
-      )
+      const { sku, product, price, discount, promoEnds, snapshot } =
+        await reserve(
+          tx,
+          id,
+          b.skuId,
+          b.priceVersion,
+          BigInt(b.expectedTotal),
+          b.promoCode,
+          guestId,
+          accountId,
+          b,
+        )
       let destinationInput = b.destination
       if (b.repeatInvoice) {
         const prior = await tx.order.findFirstOrThrow({
@@ -705,15 +732,6 @@ export class Orders {
           code: 'PROMO_INVALID',
           message: 'Masa promo telah berakhir.',
         })
-      const visit = b.visitId
-        ? await tx.campaignVisit.findFirst({
-            where: {
-              id: b.visitId,
-              createdAt: { gt: new Date(+now - visitWindow) },
-            },
-            select: { code: true },
-          })
-        : null
       const order = await tx.order.create({
         data: {
           id,
@@ -741,7 +759,7 @@ export class Orders {
             (zoneId ? ' (••••)' : ''),
           total: price.total,
           promoCode: b.promoCode,
-          campaign: visit?.code,
+          ...snapshot,
           discount,
           cost: sku.cost,
           fee: price.fee,
@@ -756,6 +774,17 @@ export class Orders {
           ),
         },
       })
+      if (accountId) {
+        if (b.benefit && b.benefit !== 'member')
+          await redeem(tx, accountId, id, b.benefit, discount)
+        await tx.invitation.updateMany({
+          where: { customerId: accountId, orderId: null, state: 'WAITING' },
+          data: {
+            orderId: id,
+            state: snapshot.rewardDays ? 'WAITING' : 'CANCELLED',
+          },
+        })
+      }
       await audit(tx, accountId ?? 'guest', 'ORDER_CREATED', id, {
         invoice: order.invoice,
         total: String(order.total),

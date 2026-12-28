@@ -144,6 +144,8 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await db.$executeRawUnsafe('DROP SCHEMA "' + schema + '" CASCADE')
     await db.$disconnect()
   })
+  // Model API fixtures and Chromium as separate clients of the same local server.
+  app.getHttpAdapter().getInstance().set('trust proxy', 'loopback')
   await app.listen(0, '127.0.0.1')
   const root = (await app.getUrl()) + '/api/v1/admin/'
   const cookies = {},
@@ -214,6 +216,8 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('me', undefined, 401)
     await api('content', undefined, 401)
     await api('content/media', {}, 401)
+    await api('loyalty', undefined, 401)
+    await api('loyalty/policy', {}, 401)
     await api('reports/campaigns', undefined, 401)
     await api('store/campaigns', { code: 'promo-uji' }, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)

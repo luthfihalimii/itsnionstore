@@ -1,3 +1,4 @@
+import { delivered } from '../loyalty/rewards'
 import { randomUUID } from 'node:crypto'
 import { db, type Tx } from '../../db'
 import { change, locked, minute, protect, review } from '../../jobs/state'
@@ -78,6 +79,12 @@ export async function result(
     },
   })
   await change(tx, o, 'DELIVERY_' + final, { fulfillmentStatus: final })
+  if (success) await delivered(tx, o, now)
+  else
+    await tx.invitation.updateMany({
+      where: { orderId: o.id },
+      data: { state: 'CANCELLED' },
+    })
   await queueEmail(tx, o, final)
   if (!success || actual) {
     await tx.reservation.update({
