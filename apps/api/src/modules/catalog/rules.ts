@@ -1,4 +1,6 @@
-import { category } from './categories'
+import { category, voucherInfo, validWallet } from './categories'
+import { isVoucher } from './provider'
+import type { Specification } from '@topup/shared'
 import type { Sku, Account } from '@prisma/client'
 import { ConflictException } from '@nestjs/common'
 import { amount, type Tx } from '../../db'
@@ -60,8 +62,27 @@ export function view(
 ) {
   const p = price(s),
     reasons: string[] = []
-  if (!category(s.category) || (category(s.category) !== 'Game' && !s.spec))
+  const kind = category(s.category)
+  if (!kind || (kind !== 'Game' && !s.spec))
     reasons.push('Spesifikasi belum diverifikasi')
+  if (kind === 'E-wallet' && !validWallet(s))
+    reasons.push('Di luar batas simulasi e-wallet')
+  const voucher = voucherInfo(s)
+  if (isVoucher(kind)) {
+    const spec = s.spec as Specification | null
+    if (
+      !voucher ||
+      voucher.nominal !== s.label ||
+      !spec?.verified ||
+      spec.terms !== voucher.terms
+    )
+      reasons.push('Periksa nominal dan ketentuan voucher')
+    if (kind === 'Voucher aplikasi') {
+      const age = Date.now() - Date.parse(spec?.verifiedAt ?? '')
+      if (!(age >= 0 && age < 86400000))
+        reasons.push('Verifikasi ulang distribusi voucher setiap 24 jam')
+    }
+  }
   if (!s.active) reasons.push('Nonaktif di toko')
   if (p.total > amount('MAX_TOTAL')) reasons.push('Melebihi batas transaksi')
   if (!s.productId || !s.label) reasons.push('Belum dipetakan')
@@ -78,7 +99,7 @@ export function view(
   if (!b.catalogValid) reasons.push('Katalog usang')
   if (!b.valid) reasons.push('Saldo belum terverifikasi atau usang')
   else if (b.effective! < p.maxCost) reasons.push('Saldo kurang')
-  return { ...s, price: p, reasons, available: !reasons.length }
+  return { ...s, voucher, price: p, reasons, available: !reasons.length }
 }
 export function conflict(): never {
   throw new ConflictException('VERSION_CONFLICT')

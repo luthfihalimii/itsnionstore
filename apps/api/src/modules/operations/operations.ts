@@ -22,6 +22,7 @@ import { db, audit } from '../../db'
 import { locked, minute, protect, reveal } from '../../jobs/state'
 import type { AdminRequest } from '../auth/auth'
 import { deliveryDue } from '../fulfillment/delivery'
+import { fixture, isVoucher } from '../catalog/provider'
 import { aged, pending, range, openRefund, type Filters } from './reports'
 
 class Note {
@@ -408,6 +409,41 @@ export class Operations {
       const o = c.orderId ? await locked(tx, c.orderId) : null
       if (b.summary && c.reason === 'WAITING_NOTIFICATION')
         throw new ConflictException('Tunggu notifikasi pembayaran yang cocok.')
+      if (
+        b.summary &&
+        c.reason === 'MISSING_RESULT' &&
+        o &&
+        isVoucher(o.category) &&
+        !o.delivery?.serial
+      )
+        throw new ConflictException(
+          'Tunggu kode voucher yang valid dari supplier.',
+        )
+      if (
+        b.summary &&
+        ['WALLET_SIMULATION_ONLY', 'VOUCHER_SIMULATION_ONLY'].includes(
+          c.reason,
+        ) &&
+        o
+      ) {
+        if (!fixture())
+          throw new ConflictException(
+            'Pulihkan mode simulasi sebelum menutup kasus.',
+          )
+        const resumed = await tx.job.updateMany({
+          where: { kind: 'send:' + o.id, state: 'DONE' },
+          data: {
+            state: 'QUEUED',
+            due: new Date(),
+            manual: false,
+            attempts: 0,
+          },
+        })
+        if (!resumed.count)
+          throw new ConflictException(
+            'Antrean belum siap. Periksa kembali kasus.',
+          )
+      }
       if (
         b.summary &&
         ['DELIVERY_PENDING', 'CHECK_BLOCKED'].includes(c.reason) &&

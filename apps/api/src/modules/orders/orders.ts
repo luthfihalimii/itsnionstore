@@ -48,6 +48,8 @@ import { Storefront, cookies, opts, limit, issueCsrf } from '../auth/auth'
 import { hash, seal, key, open as decrypt } from '../auth/security'
 import { describe, validTarget, category } from '../catalog/categories'
 import { reveal } from '../../jobs/state'
+import { isVoucher, voucherCategories } from '../catalog/provider'
+import { voucherPattern } from '../fulfillment/digiflazz'
 import { reserve } from './reserve'
 import { invoicePdf } from './pdf'
 import { lookup, nicknamePolicy } from '../catalog/nickname'
@@ -274,6 +276,8 @@ function invoice(
   const actions: string[] = []
   if (delivered && o.category === 'Token PLN' && o.delivery?.serial && !blocked)
     actions.push('REVEAL_TOKEN')
+  if (delivered && isVoucher(o.category) && o.delivery?.serial && !blocked)
+    actions.push('REVEAL_VOUCHER')
   if (!blocked && o.paymentStatus === 'EXPIRED') actions.push('NEW_ORDER')
   if (
     pending &&
@@ -308,6 +312,7 @@ function invoice(
   return {
     invoice,
     claimed: !!o.customerId,
+    category: o.category,
     lines: o.lines?.map(({ ref, ...line }) => ({
       ...line,
       status: line.finished ? line.status : fulfillmentStatus,
@@ -388,6 +393,7 @@ function repeatable(req: Request, invoice: string) {
     invoice,
     ...owned(req),
     lines: { none: {} },
+    category: { notIn: voucherCategories },
     fulfillmentStatus: 'SUCCESS',
     paymentStatus: 'PAID',
     refundStartedAt: null,
@@ -482,13 +488,19 @@ export class Orders {
         where: {
           invoice,
           ...owned(req),
-          category: 'Token PLN',
+          category: { in: ['Token PLN', ...voucherCategories] },
           paymentStatus: 'PAID',
           fulfillmentStatus: 'SUCCESS',
-          cases: { none: { resolved: null, blocks: true } },
+          cases: {
+            none: {
+              resolved: null,
+              OR: [{ blocks: true }, { reason: 'MISSING_RESULT' }],
+            },
+          },
         },
         select: {
           id: true,
+          category: true,
           customerId: true,
           delivery: { select: { serial: true, finished: true } },
         },
@@ -497,8 +509,15 @@ export class Orders {
         throw new NotFoundException()
       limit('token-owner:' + (order.customerId ?? owner(req).hash), 8)
       const token = reveal(order.delivery.serial)
-      if (!/^\d{20}$/.test(token)) throw new NotFoundException()
-      await audit(tx, order.customerId ?? 'guest', 'TOKEN_REVEALED', order.id)
+      const voucher = isVoucher(order.category)
+      if (!(voucher ? voucherPattern : /^\d{20}$/).test(token))
+        throw new NotFoundException()
+      await audit(
+        tx,
+        order.customerId ?? 'guest',
+        voucher ? 'VOUCHER_REVEALED' : 'TOKEN_REVEALED',
+        order.id,
+      )
       return { token }
     })
   }
@@ -739,10 +758,14 @@ export class Orders {
         destinationInput = saved
       }
       const { playerId, zoneId, phone, meter, customerId } = destinationInput
-      const destination = playerId ?? phone ?? meter ?? customerId
+      const voucher = isVoucher(product.category)
+      const destination = voucher
+        ? id
+        : (playerId ?? phone ?? meter ?? customerId)
       if (
         !destination ||
-        [playerId, phone, meter, customerId].filter(Boolean).length !== 1
+        [playerId, phone, meter, customerId].filter(Boolean).length !==
+          (voucher ? 0 : 1)
       )
         throw invalid()
 
@@ -750,7 +773,7 @@ export class Orders {
       const item = describe(sku)
       if (
         category(sku.category) !== product.category ||
-        !validTarget(sku, destination)
+        (!voucher && !validTarget(sku, destination))
       )
         throw invalid()
       const expected =
@@ -761,7 +784,7 @@ export class Orders {
             : item.destination === 'Nomor meter'
               ? meter
               : customerId
-      if (!expected || (!playerId && zoneId)) throw invalid()
+      if ((!voucher && !expected) || (!playerId && zoneId)) throw invalid()
       const policy = nicknamePolicy(product)
       if (policy && (policy.mode === 'required' || b.nicknameProof)) {
         const expires = Number(b.nicknameProof?.split('.')[0])
@@ -778,7 +801,9 @@ export class Orders {
       const target =
         destination +
         (zoneId ? (product.mapping === 'ID_PIPE_ZONE' ? '|' : '') + zoneId : '')
-      const destinationHash = digest(product.id + ':' + target)
+      const destinationHash = digest(
+        product.id + ':' + (voucher ? (accountId ?? guestId) : target),
+      )
       const open = { paymentStatus: 'PENDING' }
       const count = await tx.order.count({ where: { ...open, ...owned(req) } })
       const extraHash =
@@ -830,10 +855,11 @@ export class Orders {
           key('DESTINATION_KEY'),
         ),
         destinationHash,
-        destinationMasked:
-          '••••' +
-          (destination.length > 4 ? destination.slice(-4) : '') +
-          (zoneId ? ' (••••)' : ''),
+        destinationMasked: voucher
+          ? 'Kode di invoice'
+          : '••••' +
+            (destination.length > 4 ? destination.slice(-4) : '') +
+            (zoneId ? ' (••••)' : ''),
       }
       let extra
       if (addon && b.extra && extraHash) {
@@ -939,7 +965,15 @@ export class Orders {
       throw new BadRequestException()
     if (
       category &&
-      !['Game', 'Pulsa', 'Paket data', 'Token PLN', 'Bundel'].includes(category)
+      ![
+        'Game',
+        'Pulsa',
+        'Paket data',
+        'Token PLN',
+        'E-wallet',
+        ...voucherCategories,
+        'Bundel',
+      ].includes(category)
     )
       throw new BadRequestException()
     if (
@@ -1002,6 +1036,7 @@ export class Orders {
         ...row,
         canRepeat:
           row.category !== 'Bundel' &&
+          !isVoucher(row.category) &&
           !cases.length &&
           !row.refundStartedAt &&
           row.paymentStatus === 'PAID' &&

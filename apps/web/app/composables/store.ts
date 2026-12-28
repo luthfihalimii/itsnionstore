@@ -1,4 +1,12 @@
 import type { Choice, Detail, Ticket } from '@topup/shared'
+export const voucherCategories = [
+  'Voucher game',
+  'Voucher aplikasi',
+  'Voucher hiburan',
+]
+export function isVoucher(category?: string) {
+  return !!category && voucherCategories.includes(category)
+}
 export function useStore() {
   const baseURL = useRuntimeConfig().public.api.replace(/admin\/?$/, '')
   function get<T>(path: string, attempt?: string) {
@@ -134,7 +142,8 @@ export function paymentLabel(o: Ticket) {
     return o.fulfillmentStatus === 'SUCCESS' && !o.resultAvailable
       ? 'Pengisian tercatat. Bukti masih diperiksa.'
       : 'Pesanan sedang diperiksa. Jangan bayar ulang.'
-  if (o.fulfillmentStatus === 'SUCCESS') return 'Top-up berhasil.'
+  if (o.fulfillmentStatus === 'SUCCESS')
+    return isVoucher(o.category) ? 'Voucher siap dibuka.' : 'Top-up berhasil.'
   if (o.paymentStatus === 'PAID')
     return o.fulfillmentStatus === 'FAILED'
       ? 'Pembayaran diterima. Produk gagal dikirim.'

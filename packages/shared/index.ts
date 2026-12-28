@@ -24,6 +24,8 @@ export interface Price {
 }
 export interface Specification {
   verified: boolean
+  terms?: string
+  verifiedAt?: string
   prefixes?: string
   quota?: string
   days?: number
@@ -33,6 +35,7 @@ export interface Specification {
   digits?: number
 }
 export interface Sku {
+  voucher?: { nominal: string; terms: string }
   spec: Specification | null
   id: string
   version: number
@@ -101,6 +104,7 @@ export interface Listing {
   hasMore: boolean
 }
 export interface Choice {
+  walletFee?: string
   operator?: string
   terms?: string
   prefixes?: string[]
@@ -156,6 +160,7 @@ export interface Purchase {
   }
 }
 export interface Ticket {
+  category: string
   lines?: {
     position: number
     product: string

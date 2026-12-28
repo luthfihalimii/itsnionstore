@@ -10,6 +10,7 @@ import type {
 const { get, checkout, quote } = useStore()
 const { customer, post, refreshCustomer } = useCustomer()
 const draft = useDraft()
+const voucher = computed(() => isVoucher(draft.value?.product.category))
 const visit = useVisit()
 const extras = ref<(Choice & { name: string })[]>([])
 const extraId = ref(''),
@@ -334,16 +335,18 @@ async function submit() {
     priceVersion: d.choice.priceVersion,
     destination: d.repeatInvoice
       ? undefined
-      : {
-          ...(d.choice.operator
-            ? { phone: d.playerId }
-            : d.choice.destination === 'Nomor meter'
-              ? { meter: d.playerId }
-              : d.choice.destination === 'ID pelanggan'
-                ? { customerId: d.playerId }
-                : { playerId: d.playerId }),
-          ...(d.zoneId ? { zoneId: d.zoneId } : {}),
-        },
+      : voucher.value
+        ? {}
+        : {
+            ...(d.choice.operator
+              ? { phone: d.playerId }
+              : d.choice.destination === 'Nomor meter'
+                ? { meter: d.playerId }
+                : d.choice.destination === 'ID pelanggan'
+                  ? { customerId: d.playerId }
+                  : { playerId: d.playerId }),
+            ...(d.zoneId ? { zoneId: d.zoneId } : {}),
+          },
   }
   try {
     if (retry) {
@@ -495,18 +498,30 @@ function accept() {
           <dd>{{ draft.product.name }}</dd>
         </div>
         <div>
-          <dt>{{ draft.choice.terms ? 'Paket' : 'Nominal' }}</dt>
+          <dt>
+            {{ voucher ? 'Voucher' : draft.choice.terms ? 'Paket' : 'Nominal' }}
+          </dt>
           <dd>{{ draft.choice.label }}</dd>
         </div>
         <div v-if="draft.choice.operator">
-          <dt>Operator</dt>
+          <dt>
+            {{
+              draft.product.category === 'E-wallet'
+                ? 'Penyedia e-wallet'
+                : 'Operator'
+            }}
+          </dt>
           <dd>{{ draft.choice.operator }}</dd>
         </div>
+        <div v-if="draft.choice.walletFee">
+          <dt>Biaya layanan sebelum diskon</dt>
+          <dd>{{ rp(draft.choice.walletFee) }}</dd>
+        </div>
         <div v-if="draft.choice.terms">
-          <dt>Ketentuan paket</dt>
+          <dt>{{ voucher ? 'Ketentuan penukaran' : 'Ketentuan paket' }}</dt>
           <dd>{{ draft.choice.terms }}</dd>
         </div>
-        <div>
+        <div v-if="!voucher">
           <dt>
             {{
               draft.choice.operator
@@ -565,7 +580,7 @@ function accept() {
           !changed &&
           !unavailable &&
           !draft.repeatInvoice &&
-          draft.product.category !== 'Token PLN'
+          ['Game', 'Pulsa', 'Paket data'].includes(draft.product.category)
         "
         class="stack"
       >
@@ -698,7 +713,11 @@ function accept() {
           >{{ selected ? 'Ganti potongan' : 'Terapkan' }}</UButton
         >
       </form>
-      <p>
+      <p v-if="voucher">
+        Kode hanya dapat dibuka dari invoice. Simpan akses invoice dan jangan
+        bagikan kode.
+      </p>
+      <p v-else>
         Pastikan tujuan {{ draft.zoneId ? 'dan zona ' : '' }}sudah benar. Produk
         yang sudah dikirim mungkin tidak dapat dialihkan.
       </p>
@@ -710,7 +729,11 @@ function accept() {
         v-if="!busy && !attempt"
         :to="'/produk/' + draft.product.slug"
         >{{
-          unavailable ? 'Pilih nominal lain' : 'Ubah tujuan atau nominal'
+          unavailable
+            ? 'Pilih nominal lain'
+            : voucher
+              ? 'Ubah nominal'
+              : 'Ubah tujuan atau nominal'
         }}</NuxtLink
       >
     </template>

@@ -196,7 +196,12 @@ onUnmounted(() => {
         <p role="status">{{ copy }}</p>
       </div>
       <TokenReveal
-        v-if="data.actions.includes('REVEAL_TOKEN')"
+        v-if="
+          data.actions.includes('REVEAL_TOKEN') ||
+          data.actions.includes('REVEAL_VOUCHER')
+        "
+        :key="data.invoice"
+        :voucher="data.actions.includes('REVEAL_VOUCHER')"
         :invoice="data.invoice"
       />
       <ol class="steps">
@@ -313,6 +318,7 @@ onUnmounted(() => {
       <RepeatPurchase
         v-if="
           !data.lines?.length &&
+          !isVoucher(data.category) &&
           data.fulfillmentStatus === 'SUCCESS' &&
           data.paymentStatus === 'PAID' &&
           !data.refunds.some((r) => r.primary) &&

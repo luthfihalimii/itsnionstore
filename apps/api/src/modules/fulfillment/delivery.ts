@@ -11,7 +11,7 @@ import {
   type Locked,
 } from '../../jobs/state'
 import { lock } from '../catalog/rules'
-import { integer } from '../catalog/provider'
+import { fixture, integer, isVoucher } from '../catalog/provider'
 import { queueEmail } from '../customers/mailketing'
 import * as digi from './digiflazz'
 
@@ -63,7 +63,8 @@ export async function result(
       ? /^\d{20}$/.test(value.replace(/[ -]/g, ''))
         ? protect(value.replace(/[ -]/g, ''))
         : null
-      : value
+      : value &&
+          (!isVoucher(o.category) || digi.voucherPattern.test(value))
         ? protect(value)
         : null
   if (line?.finished) {
@@ -262,6 +263,8 @@ export async function deliver(id: string, manual = false) {
       where: { orderId: id, primary: true, amount: o.total, currency: 'IDR' },
     })
     if (!receipt) return review(tx, 'PAYMENT_NOT_MATCHED', o)
+    const simulation = digi.simulationCase(o)
+    if (simulation && !fixture()) return review(tx, simulation, o)
     const now = new Date()
     if (d) {
       if (+now - +d.started >= 24 * 60 * minute)

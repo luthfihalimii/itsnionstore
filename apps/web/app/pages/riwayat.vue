@@ -76,6 +76,8 @@ function label(o: Row) {
                 'Pulsa',
                 'Paket data',
                 'Token PLN',
+                'E-wallet',
+                ...voucherCategories,
                 'Bundel',
               ]"
               :key="c"

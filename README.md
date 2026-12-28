@@ -1,4 +1,42 @@
-# ItsNionStore • Phase 3
+# ItsNionStore • Phase 4
+
+## Batch 3 · Simulasi Steam Wallet, Google Play dan hiburan (F63–F65)
+
+Semua SKU di bawah memakai data fiktif. Wilayah, nominal, masa berlaku, harga dan aturan akun hanya contoh untuk menguji checkout. Kode tidak bisa ditukarkan di layanan nyata.
+
+Gunakan `SUPPLIER=fixture` pada API dan worker, lalu sinkronkan katalog. Buat satu produk per merek. Pilih SKU di panel admin agar nominal terisi otomatis. Isi petunjuk penukaran, simpan produk, periksa ketentuan setiap SKU, verifikasi, atur markup (misalnya Rp2.500) dan aktifkan SKU.
+
+| Produk simulasi | Kategori | SKU | Syarat yang perlu diperiksa |
+|---|---|---|---|
+| Steam Wallet Demo | Voucher game | `STEAM-ID`, `STEAM-US` | Dompet IDR untuk Indonesia atau USD untuk Amerika Serikat. Harga checkout tetap rupiah. |
+| Google Play Demo | Voucher aplikasi | `PLAY-ID` | Akun Indonesia dengan saldo IDR. Verifikasi distribusi simulasi berlaku 24 jam. |
+| Sinema Demo | Voucher hiburan | `FILM-TRIAL`, `FILM-RENEW` | Uji coba 7 hari untuk akun baru atau perpanjangan 30 hari untuk akun aktif. |
+
+Perubahan syarat membatalkan kelayakan penjualan sampai verifikasi ulang. Untuk memperbarui verifikasi Google Play, nonaktifkan SKU, sinkronkan katalog, periksa kembali ketersediaan dan izin simulasi, lalu verifikasi dan aktifkan kembali. Penghentian penjualan tidak mencabut akses pemilik ke kode dan bantuan pada invoice lama.
+
+## Batch 2 · Simulasi voucher game (F62)
+
+Gunakan `SUPPLIER=fixture` di API dan worker dengan database simulasi. Sinkronkan katalog, lalu petakan `VOUCHER-10` ke kategori **Voucher game**. Isi label `10000` dan petunjuk penukaran, verifikasi spesifikasi, atur markup Rp2.500 dan aktifkan SKU. Harga normalnya Rp12.500.
+
+Pilih voucher Arena Demo di halaman produk tanpa memasukkan ID pemain. Periksa syarat sebelum membayar. Simulasi ini menggambarkan penukaran sekali di PC untuk wilayah Indonesia dalam 30 hari sejak pengiriman. Kode demo tidak bisa ditukarkan di layanan nyata.
+
+Setelah pengiriman berhasil, pemilik invoice bisa memilih **Lihat kode voucher**, **Salin kode** dan **Sembunyikan**. Kode disimpan terenkripsi dan tidak disertakan dalam riwayat, analitik, email atau PDF. Jika supplier melaporkan sukses tanpa kode yang valid, kasus tetap terbuka sampai kode diterima dengan referensi yang sama. Jangan kirim pesanan kedua.
+
+Jika kode tidak kunjung diterima, teruskan referensi dan waktu kejadian ke pengelola simulasi. Jangan menyalin kode ke catatan kasus. Alur refund utama tidak menerima status pengiriman sukses. Sepakati prosedur penyelesaian dengan mitra sebelum penjualan sungguhan.
+
+## Batch 1 · Simulasi e-wallet (F61)
+
+Gunakan `SUPPLIER=fixture` dengan database simulasi. Sinkronkan katalog, lalu petakan `WALLET-10` ke kategori **E-wallet** dengan tujuan tunggal dan label `10000`. Verifikasi awalan nomor uji `0812`, atur markup Rp2.500 dan aktifkan SKU. Pilih **Dompet Demo** di halaman produk dan masukkan nomor uji. Saldo yang diterima Rp10.000, biaya layanan sebelum diskon Rp2.500 dan total normal Rp12.500.
+
+Hanya satu penyedia dan satu nominal yang didukung. Bundel dan penyimpanan tujuan e-wallet tidak tersedia. Jika hasil tertunda, periksa dengan referensi yang sama. Jangan buat pesanan pengganti.
+
+Jika mode supplier tidak cocok saat pengiriman e-wallet atau voucher, sistem membuka kasus dan mempertahankan cadangan saldo. Pulihkan API dan worker ke mode simulasi dengan database simulasi asal. Setelah memeriksa konfigurasi, tutup kasus dengan bukti lewat panel admin untuk melanjutkan antrean yang sama. Jika mode worker masih salah, sistem membuka kasus baru dan menyimpan riwayat kasus lama. Pembayaran simulasi tidak melibatkan uang pelanggan. Jangan mentransfer refund nyata untuk invoice demo.
+
+Jika muncul pesan “Antrean belum siap”, tunggu worker menyelesaikan tugasnya, muat ulang kasus lalu coba tutup kembali.
+
+Pada simulasi, biaya layanan adalah selisih harga normal dan saldo yang diterima. Hasil sukses tanpa nomor seri memerlukan pemeriksaan bukti. Sebelum penjualan nyata, konfirmasikan aturan biaya, bukti pengiriman dan batas kanal bersama mitra, lalu uji di sandbox.
+
+## Phase 3
 
 ## Batch 3 · Bundel dan panduan
 

@@ -375,9 +375,9 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     ])
     assert.equal(a.id, b.id)
     await worker.work('catalog')
-    assert.equal((await api('catalog/sync/' + a.id)).result.added, 7)
+    assert.equal((await api('catalog/sync/' + a.id)).result.added, 14)
     await worker.tick()
-    assert.equal((await api('catalog/sync/' + a.id)).result.added, 7)
+    assert.equal((await api('catalog/sync/' + a.id)).result.added, 14)
     assert.equal(await db.audit.count({ where: { action: 'balance_OK' } }), 1)
     const original = provider.read
     provider.read = async () => [{}]
@@ -386,7 +386,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     provider.read = original
     const result = await api('skus')
     assert.equal(result.sync.state, 'FAILED')
-    assert.equal(result.skus.length, 7)
+    assert.equal(result.skus.length, 14)
     assert.ok(result.skus.every((s) => !s.active))
   })
   const skus = (await api('skus')).skus,
@@ -480,7 +480,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('catalog/sync', {}, 202)
     await worker.work('catalog')
     const result = await api('skus')
-    assert.equal(result.skus.length, 7)
+    assert.equal(result.skus.length, 14)
     assert.equal(result.skus.find((item) => item.id === s.id).active, false)
     await assert.rejects(buy(), /SKU_UNAVAILABLE/)
   })

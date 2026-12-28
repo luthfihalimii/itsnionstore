@@ -644,6 +644,28 @@ module.exports = async function browserTest(t, root, mail) {
     await beforeMount.close()
     const product = (slug) =>
       page.goto(process.env.WEB_ORIGIN + '/produk/' + slug)
+    await product('dompet')
+    await page.getByLabel('Penyedia e-wallet').selectOption('Dompet Demo')
+    await fill('Nomor HP', '081200001234')
+    await page.getByRole('radio').check()
+    await text('Biaya layanan Rp2.500')
+    await page.getByLabel('Penyedia e-wallet').selectOption('')
+    assert.equal(await page.getByRole('radio').count(), 0)
+    await page.getByLabel('Penyedia e-wallet').selectOption('Dompet Demo')
+    assert.equal(await page.getByRole('radio').isChecked(), false)
+    await page.getByRole('radio').check()
+    await click('Periksa pesanan')
+    await text('Biaya layanan sebelum diskon')
+    await text('Dompet Demo')
+    await text('Saldo Rp10.000')
+    await page
+      .getByRole('button', { name: 'Buat invoice · Rp12.500' })
+      .waitFor()
+    assert.equal(
+      await page.getByText('Tambah pulsa atau paket data').count(),
+      0,
+    )
+    await widths()
     await product('pulsa')
     await fill('Nomor HP', '+62 812-0000-0000')
     await text('Saran operator · Seluler A')
@@ -731,6 +753,58 @@ module.exports = async function browserTest(t, root, mail) {
     } finally {
       process.env.CHECKOUT_PAUSED = 'false'
     }
+    for (const [slug, label, terms] of [
+      ['steam-demo', /USD 1/, /Amerika Serikat.*dompet USD/],
+      ['play-demo', /IDR 10.000/, /Indonesia.*saldo IDR/],
+      ['film-demo', /Perpanjangan/, /akun aktif.*Tambah 30 hari/],
+    ]) {
+      await product(slug)
+      await page.getByRole('radio', { name: label }).check()
+      assert.equal(await page.locator('input[type="password"]').count(), 0)
+      if (slug === 'film-demo') {
+        await page.getByRole('radio', { name: /Uji coba.*akun baru/ }).waitFor()
+        await widths()
+      }
+      await click('Periksa pesanan')
+      await text('Ketentuan penukaran')
+      await page.getByText(terms).waitFor()
+    }
+    await product('voucher-demo')
+    await page.getByRole('radio').check()
+    assert.equal(await page.getByLabel('ID pemain').count(), 0)
+    await page.getByText(/Indonesia · PC .*30 hari/).waitFor()
+    await click('Periksa pesanan')
+    await text('Ketentuan penukaran')
+    assert.equal(
+      await page
+        .getByRole('button', { name: 'Tambah pulsa atau paket data' })
+        .count(),
+      0,
+    )
+    await click('Buat invoice · Rp12.500')
+    await click('Lanjut ke DOKU · Rp12.500')
+    await click('Simulasikan bayar Rp12.500')
+    await text('Kami sedang memeriksa pembayaran. Jangan bayar ulang.')
+    for (let i = 0; i < 15; i++) if (!(await worker.run())) break
+    await click('Perbarui status')
+    await text('Voucher siap dibuka.')
+    const codePattern = /^DEMO-[0-9A-F]{12}$/
+    assert.equal(await page.getByText(codePattern).count(), 0)
+    await click('Lihat kode voucher')
+    await page.getByText(codePattern).waitFor()
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async (value) => {
+        window.copiedCorrectly =
+          value === document.querySelector('.digits').textContent
+      }
+    })
+    await widths()
+    await click('Salin kode')
+    await text('Kode voucher disalin.')
+    assert(await page.evaluate(() => window.copiedCorrectly))
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    await text('Lihat kode voucher')
+    assert.equal(await page.getByText(codePattern).count(), 0)
     await product('pln')
     await page.getByRole('radio').check()
     await fill('Nomor meter', '00123456789')
@@ -858,7 +932,9 @@ module.exports = async function browserTest(t, root, mail) {
     await click('Periksa pesanan')
     await text('Sesi akun berakhir. Periksa harga tamu sebelum melanjutkan.')
     await click('Gunakan harga normal · Rp12.500')
-    await page.getByRole('button', { name: 'Buat invoice · Rp12.500' }).waitFor()
+    await page
+      .getByRole('button', { name: 'Buat invoice · Rp12.500' })
+      .waitFor()
     await link('Akun')
     await fill('Email pelanggan', 'browser-buyer@example.test')
     await fill('Kata sandi pelanggan', password + '2')

@@ -62,8 +62,7 @@ const player = ref(old?.playerId || ''),
   zone = ref(old?.zoneId || ''),
   selected = ref(old?.choice.skuId || '')
 watch([selected, visit], ([skuId, v]) => {
-  if (skuId && v && v.until > Date.now())
-    trackSelection(v, skuId, post)
+  if (skuId && v && v.until > Date.now()) trackSelection(v, skuId, post)
 })
 const nickname = ref<Nickname | undefined>(old?.nickname)
 const flashes = useFlashes()
@@ -88,8 +87,10 @@ function sale(id: string) {
 }
 const paused = useState('paused', () => false)
 const operator = ref(old?.choice.operator || '')
+const wallet = computed(() => product.value?.category === 'E-wallet')
+const voucher = computed(() => isVoucher(product.value?.category))
 const phone = computed(() =>
-  ['Pulsa', 'Paket data'].includes(product.value?.category || ''),
+  ['Pulsa', 'Paket data', 'E-wallet'].includes(product.value?.category || ''),
 )
 const pln = computed(() => product.value?.category === 'Token PLN')
 const operators = computed(() => [
@@ -114,7 +115,7 @@ const number = computed(() =>
     : player.value,
 )
 const suggested = computed(() => {
-  if (!phone.value) return ''
+  if (!phone.value || wallet.value) return ''
   const names = new Set(
     product.value?.choices
       .filter(
@@ -128,6 +129,7 @@ const suggested = computed(() => {
 })
 const phonePattern = /^08\d{8,11}$/
 watch([suggested, number], ([name], [oldName, oldNumber]) => {
+  if (wallet.value) return
   const changedUnknown = !name && phonePattern.test(oldNumber)
   if (name !== operator.value && (name !== oldName || changedUnknown)) {
     operator.value = name
@@ -135,6 +137,7 @@ watch([suggested, number], ([name], [oldName, oldNumber]) => {
   }
 })
 const validPlayer = computed(() => {
+  if (voucher.value) return true
   if (phone.value)
     return (
       phonePattern.test(number.value) &&
@@ -245,23 +248,34 @@ onUnmounted(() => {
       >Lihat semua produk {{ product.category }}</NuxtLink
     >
     <form class="purchase" @submit.prevent="review">
-      <fieldset class="stack" :disabled="!ready" aria-label="Tujuan dan nominal">
+      <fieldset
+        class="stack"
+        :disabled="!ready"
+        aria-label="Tujuan dan nominal"
+      >
         <div class="panel stack">
-          <h2>1. Masukkan tujuan</h2>
+          <h2>
+            {{
+              voucher ? '1. Periksa ketentuan voucher' : '1. Masukkan tujuan'
+            }}
+          </h2>
+          <p v-if="voucher">
+            Kode simulasi tersedia di invoice setelah pembayaran dan pengiriman
+            berhasil. Jangan masukkan kata sandi akun layanan.
+          </p>
           <p>{{ product.guide }}</p>
           <label v-if="phone"
-            >Operator<select
-              v-model="operator"
-              required
-              @change="changeOperator"
-            >
-              <option value="">Pilih operator</option>
+            >{{ wallet ? 'Penyedia e-wallet' : 'Operator'
+            }}<select v-model="operator" required @change="changeOperator">
+              <option value="">
+                {{ wallet ? 'Pilih penyedia' : 'Pilih operator' }}
+              </option>
               <option v-for="name in operators" :key="name" :value="name">
                 {{ name }}
               </option>
             </select></label
           >
-          <div class="pair">
+          <div v-if="!voucher" class="pair">
             <label
               >{{ targetLabel
               }}<UInput
@@ -278,7 +292,9 @@ onUnmounted(() => {
               <span id="player-help" class="hold">{{
                 player && !validPlayer
                   ? phone
-                    ? 'Periksa nomor 08 dan pilihan operator.'
+                    ? wallet
+                      ? 'Periksa nomor e-wallet uji.'
+                      : 'Periksa nomor 08 dan pilihan operator.'
                     : pln && choice
                       ? 'Gunakan ' + choice.digits + ' digit.'
                       : 'Gunakan angka saja.'
@@ -312,7 +328,7 @@ onUnmounted(() => {
             @change="nickname = $event"
           />
           <SavedTargets
-            v-if="customer?.id && !pln"
+            v-if="customer?.id && !pln && !wallet && !voucher"
             :slug="slug"
             :operator="operator"
             :player-id="number"
@@ -327,14 +343,17 @@ onUnmounted(() => {
             2. Pilih
             {{ product.category === 'Paket data' ? 'paket' : 'nominal' }}
           </h2>
-          <p v-if="phone && player" role="status">
+          <p v-if="wallet" role="status">Simulasi saja. Gunakan nomor uji.</p>
+          <p v-else-if="phone && player" role="status">
             {{
               suggested
                 ? 'Saran operator · ' + suggested
                 : 'Pilih operator secara manual.'
             }}
           </p>
-          <p v-if="phone && !operator">Pilih operator untuk melihat pilihan.</p>
+          <p v-if="phone && !operator">
+            Pilih {{ wallet ? 'penyedia' : 'operator' }} untuk melihat pilihan.
+          </p>
           <p v-if="notice" role="alert">{{ notice }}</p>
           <p class="empty" v-if="!product.minimum" role="status">
             ⊘ Sedang gangguan. Belum ada nominal yang bisa dibeli.
@@ -362,6 +381,8 @@ onUnmounted(() => {
                 "
                 class="hold"
                 >Kuota flash sale habis</span
+              ><span v-if="c.walletFee"
+                >Biaya layanan {{ rp(c.walletFee) }}</span
               ><span v-if="c.terms">{{ c.terms }}</span
               ><span v-if="c.destination"
                 >{{ c.destination }} · {{ c.digits }} digit</span

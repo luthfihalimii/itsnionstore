@@ -18,6 +18,8 @@ export const labels: Record<string, string> = {
   LATE_PAYMENT: 'Dana terlambat',
   FEE_DIFFERENCE: 'Selisih biaya',
   DELIVERY_PENDING: 'Hasil belum pasti',
+  WALLET_SIMULATION_ONLY: 'Pengiriman diblokir. E-wallet hanya untuk simulasi.',
+  VOUCHER_SIMULATION_ONLY: 'Pengiriman diblokir. Voucher hanya untuk simulasi.',
   CHECK_BLOCKED: 'Hubungi supplier',
   SUPPLIER_COST: 'Periksa modal',
   MISSING_RESULT: 'Bukti pengiriman belum ada',

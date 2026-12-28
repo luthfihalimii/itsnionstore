@@ -102,6 +102,29 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
     await request(second, 'orders/history?status=bogus', undefined, 400)
   })
   await t.test(
+    'F62 klaim voucher memindahkan akses kode ke akun pemilik',
+    async () => {
+      const [voucher] = (
+        await request(guest, 'orders/history?category=Voucher%20game')
+      ).items
+      assert.equal(voucher.canRepeat, false)
+      const path = 'orders/' + voucher.invoice
+      const { token } = await request(guest, path + '/reveal', {}, 200)
+      await request(jar, path + '/claim', {
+        accountId: (await request(jar, 'customer')).id,
+        consent: true,
+      })
+      assert.equal(
+        (await request(second, path + '/reveal', {}, 200)).token,
+        token,
+      )
+      await request(guest, path + '/reveal', {}, 404)
+      await request(other, path + '/reveal', {}, 404)
+      assert(!(await request(second, path + '/pdf')).includes(token))
+      assert(!JSON.stringify(await api('reports/campaigns')).includes(token))
+    },
+  )
+  await t.test(
     'F39 tujuan tersamar, zona, edit dan hapus. F45 favorit idempoten',
     async () => {
       const data = {
@@ -292,6 +315,14 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       assert(
         !/01234567890123456789|00123456789|https?:/.test(mail.at(-1).content),
       )
+      const voucher = await db.order.findFirstOrThrow({
+        where: { customerId: accountId, category: 'Voucher game' },
+      })
+      await queueEmail(db, voucher, 'SUCCESS')
+      assert(await worker.run(true))
+      assert(mail.at(-1).content.includes(voucher.invoice))
+      assert(mail.at(-1).content.includes('Periksa status voucher di invoice'))
+      assert(!/DEMO-[0-9A-F]{12}/.test(JSON.stringify(mail.at(-1))))
       const refund = await db.refund.findFirstOrThrow({
         where: { status: 'REFUNDED', receipt: { primary: true } },
         include: { receipt: { select: { orderId: true } } },

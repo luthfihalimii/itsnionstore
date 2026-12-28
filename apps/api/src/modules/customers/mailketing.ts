@@ -1,6 +1,7 @@
 import { ServiceUnavailableException } from '@nestjs/common'
 import { db, setting, type Tx } from '../../db'
 import type { Order } from '@prisma/client'
+import { isVoucher } from '../catalog/provider'
 import { queue } from '../../jobs/state'
 
 export async function sendCode(
@@ -89,7 +90,9 @@ export async function sendUpdate(
       event === 'PARTIAL'
         ? 'Sebagian produk terkirim'
         : event === 'SUCCESS'
-          ? 'Top-up berhasil'
+          ? isVoucher(order.category)
+            ? 'Periksa status voucher di invoice'
+            : 'Top-up berhasil'
           : 'Pengiriman gagal'
   } else {
     const refund = await db.refund.findFirst({

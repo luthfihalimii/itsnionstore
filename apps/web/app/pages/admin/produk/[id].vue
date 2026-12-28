@@ -29,6 +29,7 @@ const available = computed(() =>
 )
 const active = computed(() => prices.value.some((s) => s.active))
 const prices = computed(() => items.value.filter((s) => s.productId === id))
+const voucher = computed(() => isVoucher(form.category))
 const destination = computed(
   () =>
     form.example +
@@ -41,17 +42,20 @@ function add() {
   if (sku) {
     if (!choices.value.length && !existing) {
       const kind = sku.category.toLowerCase()
-      form.category =
-        kind === 'pulsa'
-          ? 'Pulsa'
-          : ['pln', 'token pln'].includes(kind)
-            ? 'Token PLN'
-            : ['data', 'paket data'].includes(kind)
-              ? 'Paket data'
-              : form.category
+      form.category = isVoucher(sku.category)
+        ? sku.category
+        : kind === 'e-wallet'
+          ? 'E-wallet'
+          : kind === 'pulsa'
+            ? 'Pulsa'
+            : ['pln', 'token pln'].includes(kind)
+              ? 'Token PLN'
+              : ['data', 'paket data'].includes(kind)
+                ? 'Paket data'
+                : form.category
       if (form.category !== 'Game') form.mapping = 'ID'
     }
-    choices.value.push({ ...sku })
+    choices.value.push({ ...sku, label: sku.voucher?.nominal ?? sku.label })
   }
   selected.value = ''
 }
@@ -93,6 +97,7 @@ async function save() {
       existing ? 'products/' + id : 'products',
       {
         ...form,
+        example: voucher.value ? '' : form.example,
         version,
         aliases: aliases.value
           .split(',')
@@ -153,6 +158,17 @@ async function save() {
                 <option>Pulsa</option>
                 <option>Paket data</option>
                 <option>Token PLN</option>
+                <option
+                  v-for="kind in voucherCategories.filter((c) =>
+                    items.some((s) => s.category === c),
+                  )"
+                  :key="kind"
+                >
+                  {{ kind }}
+                </option>
+                <option v-if="items.some((s) => s.category === 'E-wallet')">
+                  E-wallet
+                </option>
               </select></label
             >
             <label
@@ -176,6 +192,13 @@ async function save() {
             @busy="uploading = $event"
           />
           <h2>Nominal sesuai urutan tampil</h2>
+          <p v-if="voucher">
+            Pilih satu merek simulasi per produk. Nominal mengikuti SKU. Kode
+            hanya tersedia di invoice.
+          </p>
+          <p v-if="form.category === 'E-wallet'">
+            Simulasi Dompet Demo. Isi nominal 10000 dan gunakan nomor uji.
+          </p>
           <p v-if="['Token PLN', 'Pulsa'].includes(form.category)">
             Isi nilai nominal dalam rupiah tanpa titik. Atur harga jual secara
             terpisah setelah menyimpan.
@@ -187,7 +210,11 @@ async function save() {
           <div v-for="(s, i) in choices" :key="s.id">
             <label
               >{{ s.code }} · {{ s.name
-              }}<UInput v-model="s.label" placeholder="Label nominal" required
+              }}<UInput
+                v-model="s.label"
+                :readonly="voucher"
+                placeholder="Label nominal"
+                required
             /></label>
             <UButton variant="link" @click="choices.splice(i, 1)"
               >Lepas SKU</UButton
@@ -211,7 +238,14 @@ async function save() {
             Belum ada SKU bebas. Sinkronkan katalog dahulu.
           </p>
         </div>
-        <div class="stack">
+        <div v-if="voucher" class="stack">
+          <h2>Pengiriman voucher</h2>
+          <label
+            >Petunjuk penukaran<UInput v-model="form.guide" required
+          /></label>
+          <p>Tanpa ID pemain. Kode hanya bisa dibuka oleh pemilik invoice.</p>
+        </div>
+        <div v-else class="stack">
           <h2>Tujuan pengiriman</h2>
           <label
             >Format seller<select

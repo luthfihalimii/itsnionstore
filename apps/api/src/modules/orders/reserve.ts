@@ -75,7 +75,7 @@ export async function reserve(
     if (
       !second?.product ||
       second.id === skuId ||
-      sku.product.category === 'Token PLN' ||
+      !['Game', 'Pulsa', 'Paket data'].includes(sku.product.category) ||
       !['Pulsa', 'Paket data'].includes(second.product.category) ||
       category(second.category) !== second.product.category ||
       !validTarget(second, extra.phone)

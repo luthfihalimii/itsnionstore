@@ -1,8 +1,22 @@
-import { createHash } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import type { Order } from '@prisma/client'
 import { setting } from '../../db'
 import { open, key } from '../auth/security'
-import { fixture } from '../catalog/provider'
+import {
+  demoVoucher,
+  demoWallet,
+  fixture,
+  isVoucher,
+} from '../catalog/provider'
+
+export const voucherPattern = /^DEMO-[A-F0-9]{12}$/
+
+export function simulationCase(o: Pick<Order, 'category' | 'supplierCode'>) {
+  if (isVoucher(o.category) || demoVoucher(o.supplierCode))
+    return 'VOUCHER_SIMULATION_ONLY'
+  if (o.category === 'E-wallet' || o.supplierCode === demoWallet.code)
+    return 'WALLET_SIMULATION_ONLY'
+}
 
 export interface Result {
   ref_id?: string
@@ -28,11 +42,19 @@ export async function send(o: Order, ref: string): Promise<Result> {
       status: 'Sukses',
       rc: '00',
       price: String(o.cost),
-      sn:
-        o.category === 'Token PLN'
+      sn: isVoucher(o.category)
+        ? 'DEMO-' +
+          createHmac('sha256', key('PROVIDER_DATA_KEY'))
+            .update('voucher:' + ref)
+            .digest('hex')
+            .slice(0, 12)
+            .toUpperCase()
+        : o.category === 'Token PLN'
           ? '01234567890123456789'
           : 'TEST-' + ref.slice(-8),
     }
+  if (simulationCase(o))
+    throw Error('Produk demo hanya tersedia dalam simulasi.')
   const username = setting('DIGIFLAZZ_USERNAME')
   const sign = createHash('md5')
     .update(username + setting('DIGIFLAZZ_KEY') + ref)

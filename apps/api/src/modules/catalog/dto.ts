@@ -49,7 +49,7 @@ export class ProductInput {
   @Field() @IsInt() @Min(0) @Max(99999) sort!: number
   @Field() @Length(1, 500) @Matches(/\S/) guide!: string
   @Field() @IsIn(['ID', 'ID_ZONE', 'ID_PIPE_ZONE']) mapping!: Mapping
-  @Field() @Matches(/^\d{1,32}$/) example!: string
+  @Field() @Matches(/^\d{0,32}$/) example!: string
   @Field() @IsString() @Matches(/^\d{0,16}$/) zone!: string
   @Field({ type: [Choice] })
   @IsArray()
