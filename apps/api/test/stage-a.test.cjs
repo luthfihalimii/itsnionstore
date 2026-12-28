@@ -267,6 +267,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await save({ slides: [{ ...slide, campaign: 'belum-ada' }] }, 400)
     await save({ slides: [{ ...slide, alt: 'a'.repeat(141) }] }, 400)
     await save({ slides: [{ ...slide, published: true }] }, 400)
+    await save({ articles: [{ ...article, productSlug: '../admin' }] }, 400)
     await save({ articles: [article, article] }, 400)
     await save({}, 200)
     await save({}, 409)
@@ -280,7 +281,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
         version: 1,
         data: {
           ...data,
-          articles: [{ ...article, published: true }],
+          articles: [{ ...article, published: true, productSlug: 'tutup' }],
           slides: [
             { ...slide, published: true, alt: 'Panduan toko' },
             { ...slide, published: true, to: '/produk/tutup' },
@@ -298,6 +299,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     )
     const published = (await api('../content')).data
     assert.equal(published.articles[0].slug, article.slug)
+    assert.equal(published.articles[0].productSlug, undefined)
     assert.equal(published.slides[0].to, slide.to)
     assert.equal(published.slides.length, 1)
     assert.equal(published.slides[0].alt, 'Panduan toko')
@@ -319,6 +321,23 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     const scheduled = (await api('../content')).data
     assert.deepEqual(scheduled.articles, [])
     assert.deepEqual(scheduled.slides, [])
+    await api(
+      'content',
+      {
+        version: 3,
+        data: {
+          ...data,
+          articles: [{ ...article, archived: true, published: true }],
+          slides: [{ ...slide, published: true }],
+        },
+      },
+      200,
+      'PATCH',
+    )
+    const archived = (await api('../content')).data
+    assert.deepEqual(archived.articles, [])
+    assert.deepEqual(archived.slides, [])
+    assert.equal((await api('content')).data.articles[0].body, 'Rahasia')
     const upload = (bytes, status) => {
       const body = new FormData()
       body.append(
@@ -471,6 +490,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     cookies['__Host-admin'] = old
     await api('skus', undefined, 401)
   })
+  await require('./bundles.cjs')(t, db, api, guest.call, password)
   if (process.env.BROWSER_TEST) {
     await db.sku.updateMany({
       where: { category: 'Games' },

@@ -5,11 +5,49 @@ import type {
   Purchase,
   Benefit,
   MemberQuote,
+  Choice,
 } from '@topup/shared'
 const { get, checkout, quote } = useStore()
 const { customer, post, refreshCustomer } = useCustomer()
 const draft = useDraft()
 const visit = useVisit()
+const extras = ref<(Choice & { name: string })[]>([])
+const extraId = ref(''),
+  phone = ref(''),
+  extraError = ref(''),
+  adding = ref(false)
+const extra = computed(() =>
+  extras.value.find((c) => c.skuId === extraId.value),
+)
+const validExtra = computed(
+  () =>
+    !adding.value ||
+    !!(
+      extra.value &&
+      /^08\d{8,11}$/.test(phone.value) &&
+      extra.value.prefixes?.some((p) => phone.value.startsWith(p))
+    ),
+)
+async function addExtra() {
+  adding.value = true
+  extraError.value = ''
+  phone.value = draft.value?.choice.operator ? draft.value.playerId : ''
+  try {
+    const rows = await get<(Choice & { name: string })[]>(
+      'products/bundle/options',
+    )
+    extras.value = rows.filter((c) => c.skuId !== draft.value?.choice.skuId)
+    if (!extras.value.length)
+      extraError.value = 'Belum ada produk tambahan yang tersedia.'
+  } catch {
+    extraError.value =
+      'Produk tambahan belum dapat dimuat. Tutup lalu coba lagi.'
+  }
+}
+function removeExtra() {
+  extraId.value = phone.value = extraError.value = ''
+  adding.value = false
+}
 const blocked = computed(
   () =>
     !!draft.value && needsNickname(draft.value.product, draft.value.nickname),
@@ -80,6 +118,7 @@ watch(
         navigateTo('/akun')
         return
       }
+      removeExtra()
       removePromo()
       reviewNormal.value = true
       error.value =
@@ -105,7 +144,10 @@ function tick() {
   }
 }
 onUnmounted(() => clearInterval(timer))
-const total = computed(
+const total = computed(() =>
+  String(BigInt(primary.value) + BigInt(extra.value?.total ?? 0)),
+)
+const primary = computed(
   () =>
     promo.value?.total ??
     String(
@@ -232,7 +274,11 @@ async function submit() {
   if (offline.value || busy.value || !draft.value || unavailable.value) return
   if (
     !attempt.value &&
-    (blocked.value || reviewNormal.value || checking.value || quoteFailed.value)
+    (blocked.value ||
+      !validExtra.value ||
+      reviewNormal.value ||
+      checking.value ||
+      quoteFailed.value)
   )
     return
   if (promo.value && !attempt.value) {
@@ -265,6 +311,14 @@ async function submit() {
     benefit: selected.value,
     skuId: d.choice.skuId,
     expectedTotal: total.value,
+    extra: extra.value
+      ? {
+          skuId: extra.value.skuId,
+          priceVersion: extra.value.priceVersion,
+          expectedTotal: extra.value.total,
+          phone: phone.value,
+        }
+      : undefined,
     promoCode: promo.value?.code,
     repeatInvoice: d.repeatInvoice,
     priceVersion: d.choice.priceVersion,
@@ -327,6 +381,18 @@ async function submit() {
       error.value =
         'Manfaat berubah. Pilih kembali potongan atau periksa harga normal.'
       if (reason.data?.code === 'LOYALTY_CHANGED') return
+    }
+    if (
+      extra.value &&
+      ['PRICE_CHANGED', 'SKU_UNAVAILABLE'].includes(reason.data?.code ?? '')
+    ) {
+      removeExtra()
+      removePromo()
+      selected.value = undefined
+      reviewNormal.value = true
+      error.value =
+        'Isi atau harga bundel berubah. Periksa harga produk utama dan pilih ulang produk tambahan.'
+      return
     }
     if (reason.data?.code === 'NICKNAME_REQUIRED') d.nickname = undefined
     if (
@@ -458,11 +524,76 @@ function accept() {
             <dd>− {{ rp(saving) }}</dd>
           </div>
         </template>
+        <template v-if="extra">
+          <div>
+            <dt>Subtotal utama</dt>
+            <dd>{{ rp(primary) }}</dd>
+          </div>
+          <div>
+            <dt>{{ extra.operator }} · {{ extra.label }}</dt>
+            <dd>{{ rp(extra.total) }}</dd>
+          </div>
+          <div>
+            <dt>Tujuan tambahan</dt>
+            <dd>{{ phone || 'Belum diisi' }}</dd>
+          </div>
+        </template>
         <div class="total">
           <dt>Total pembayaran</dt>
           <dd>{{ rp(total) }}</dd>
         </div>
       </dl>
+      <section
+        v-if="
+          !attempt &&
+          !changed &&
+          !unavailable &&
+          !draft.repeatInvoice &&
+          draft.product.category !== 'Token PLN'
+        "
+        class="stack"
+      >
+        <UButton
+          v-if="!adding"
+          :disabled="busy || offline"
+          variant="outline"
+          @click="addExtra"
+          >Tambah pulsa atau paket data</UButton
+        >
+        <template v-else>
+          <h2>Bundel dua produk</h2>
+          <p v-if="extraError" role="alert">{{ extraError }}</p>
+          <label v-else
+            >Produk tambahan<select v-model="extraId" :disabled="busy">
+              <option value="">Pilih produk tambahan</option>
+              <option v-for="c in extras" :key="c.skuId" :value="c.skuId">
+                {{ c.operator }} · {{ c.label }} · {{ rp(c.total) }}
+              </option>
+            </select></label
+          >
+          <p v-if="extra?.terms">{{ extra.terms }}</p>
+          <label v-if="extra"
+            >Nomor HP tambahan<UInput
+              v-model.trim="phone"
+              inputmode="numeric"
+              placeholder="08…"
+              maxlength="13"
+              :disabled="busy"
+          /></label>
+          <p v-if="extra && !validExtra" role="status">
+            Periksa nomor 08 dan operator {{ extra.operator }}.
+          </p>
+          <p>
+            Potongan berlaku pada produk utama. Keduanya dikirim terpisah
+            setelah satu pembayaran. Jika hanya satu gagal, refund mengikuti
+            subtotal produk yang gagal. Manfaat baru dari produk utama berlaku
+            jika keduanya sukses.
+          </p>
+          <UButton variant="outline" :disabled="busy" @click="removeExtra"
+            >Batalkan tambahan</UButton
+          >
+        </template>
+      </section>
       <p v-if="promo && !attempt" class="hold">
         {{ promo.flash ? 'Flash sale' : 'Promo' }} berakhir dalam
         {{ saleTime(seconds) }}. Kuota dikunci saat invoice dibuat.
@@ -594,7 +725,9 @@ function accept() {
     <UButton
       v-else-if="draft && !unavailable"
       :disabled="
-        offline || ((paused || blocked || checking || quoteFailed) && !attempt)
+        offline ||
+        ((paused || blocked || !validExtra || checking || quoteFailed) &&
+          !attempt)
       "
       block
       :loading="busy"

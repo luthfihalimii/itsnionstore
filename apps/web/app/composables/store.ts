@@ -117,6 +117,12 @@ export const useDraft = () =>
   } | null>('draft', () => null)
 export function paymentLabel(o: Ticket) {
   const refund = o.refunds.find((r) => r.primary)
+  if (o.fulfillmentStatus === 'PARTIAL')
+    return refund?.status === 'REFUNDED'
+      ? 'Terkirim sebagian. Dana produk gagal sudah dikembalikan.'
+      : refund
+        ? 'Terkirim sebagian. Refund sedang diproses.'
+        : 'Sebagian produk berhasil dikirim.'
   if (refund)
     return refund.status === 'REFUNDED'
       ? 'Dana sudah dikembalikan.'

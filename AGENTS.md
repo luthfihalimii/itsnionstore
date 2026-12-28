@@ -48,7 +48,8 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 6. **Snapshot:** order menyimpan produk, nominal, harga, dan tujuan (tersamar di tampilan publik) saat transaksi; perubahan katalog tidak mengubah order lama.
 7. **Refund** dicatat sebagai peristiwa tersendiri dengan bukti; jangan menghapus atau menimpa catatan transaksi asli.
 8. **Reservasi saldo** dilepaskan lewat scheduler setelah tenggat/status final, bukan oleh klien.
-9. **Zona waktu:** jadwal dan laporan bisnis memakai `Asia/Jakarta`.
+9. **Bundel:** satu invoice dan satu pembayaran utama. Kunci harga dan alokasi per komponen. Gunakan referensi supplier yang sama saat memeriksa baris tanpa hasil final. Jangan kirim ulang baris sukses. Refund utama setelah seluruh hasil final hanya sebesar jumlah subtotal gagal. Pertahankan penerimaan asli dan bukti refund.
+10. **Zona waktu:** jadwal dan laporan bisnis memakai `Asia/Jakarta`.
 
 ## Aturan keamanan
 

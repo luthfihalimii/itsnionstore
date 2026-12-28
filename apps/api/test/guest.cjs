@@ -11,11 +11,12 @@ module.exports = async function guestTests(t, db, root, sku, api) {
     attempt,
     other = false,
     session = jar,
+    clientIp = '192.0.2.1',
   ) {
     const headers = {
       'content-type': 'application/json',
       origin: process.env.WEB_ORIGIN,
-      'x-forwarded-for': '192.0.2.1',
+      'x-forwarded-for': clientIp,
       cookie: other
         ? ''
         : Object.entries(session)
@@ -48,7 +49,7 @@ module.exports = async function guestTests(t, db, root, sku, api) {
       path + ' ' + res.status + ' ' + JSON.stringify(data),
     )
     assert.equal(res.headers.get('cache-control'), 'private, no-store')
-    return { status: res.status, ...data }
+    return Array.isArray(data) ? data : { status: res.status, ...data }
   }
   const input = {
     skuId: sku.id,

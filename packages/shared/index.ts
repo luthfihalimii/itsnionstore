@@ -131,6 +131,12 @@ export interface MemberQuote {
   redeemCap: number
 }
 export interface Purchase {
+  extra?: {
+    skuId: string
+    phone: string
+    priceVersion: number
+    expectedTotal: string
+  }
   benefit?: Benefit
   loyaltyVersion?: number
   visitId?: string
@@ -150,6 +156,15 @@ export interface Purchase {
   }
 }
 export interface Ticket {
+  lines?: {
+    position: number
+    product: string
+    destinationMasked: string
+    total: string
+    discount: string
+    status: string
+    reference: string | null
+  }[]
   benefit?: Benefit
   points?: string
   cashback?: string
@@ -172,6 +187,7 @@ export interface Ticket {
     | 'QUEUED'
     | 'PROCESSING'
     | 'SUCCESS'
+    | 'PARTIAL'
     | 'FAILED'
     | 'CANCELLED'
   caseStatus: 'NONE' | 'OPEN' | 'RESOLVED'

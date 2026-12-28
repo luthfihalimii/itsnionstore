@@ -15,15 +15,6 @@ useHead(() => ({
 }))
 </script>
 <template>
-  <article v-if="article" class="narrow stack reading">
-    <NuxtLink to="/#blog">← Kembali ke blog</NuxtLink>
-    <StoreImage :file="article.file" fallback="blog-0.webp" />
-    <h1>{{ article.title }}</h1>
-    <p v-for="(text, i) in article.body.split(/\n+/)" :key="i">{{ text }}</p>
-    <div class="pair">
-      <NuxtLink to="/#produk">Lihat produk</NuxtLink
-      ><NuxtLink to="/bantuan">Bantuan toko</NuxtLink>
-    </div>
-  </article>
+  <ArticleBody v-if="article" :article="article" />
   <p v-else class="empty">Artikel ini sudah tidak tersedia.</p>
 </template>

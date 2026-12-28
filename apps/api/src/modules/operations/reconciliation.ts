@@ -26,7 +26,9 @@ export class Reconciliation {
               NOT: { payment: { receipts: { some: { primary: true } } } },
             },
             {
-              fulfillmentStatus: { in: ['SUCCESS', 'FAILED', 'PROCESSING'] },
+              fulfillmentStatus: {
+                in: ['SUCCESS', 'FAILED', 'PARTIAL', 'PROCESSING'],
+              },
               delivery: null,
             },
             {
@@ -34,12 +36,15 @@ export class Reconciliation {
               delivery: { started: { lte: cutoff } },
             },
             { fulfillmentStatus: 'QUEUED', updatedAt: { lte: cutoff } },
-            { fulfillmentStatus: 'SUCCESS', delivery: { actualCost: null } },
+            {
+              fulfillmentStatus: { in: ['SUCCESS', 'PARTIAL'] },
+              delivery: { actualCost: null },
+            },
             {
               payment: {
                 receipts: { some: { primary: true, refund: { isNot: null } } },
               },
-              fulfillmentStatus: { not: 'FAILED' },
+              fulfillmentStatus: { notIn: ['FAILED', 'PARTIAL'] },
             },
           ],
         },
@@ -60,19 +65,24 @@ export class Reconciliation {
         const primary = o.payment?.receipts[0]
         if (!primary && o.paymentStatus === 'PAID')
           await review(tx, 'PAYMENT_NOT_MATCHED', o)
-        if (primary?.refund && o.fulfillmentStatus !== 'FAILED')
+        if (
+          primary?.refund &&
+          !['FAILED', 'PARTIAL'].includes(o.fulfillmentStatus)
+        )
           await review(tx, 'REFUND_CONFLICT', o)
         if (o.fulfillmentStatus === 'QUEUED')
           await review(tx, 'QUEUE_DELAY', o, undefined, undefined, false)
         else if (o.fulfillmentStatus === 'PROCESSING' && o.delivery)
           await review(tx, 'DELIVERY_PENDING', o)
         else if (
-          ['SUCCESS', 'FAILED', 'PROCESSING'].includes(o.fulfillmentStatus) &&
+          ['SUCCESS', 'FAILED', 'PARTIAL', 'PROCESSING'].includes(
+            o.fulfillmentStatus,
+          ) &&
           !o.delivery
         )
           await review(tx, 'MISSING_REFERENCE', o)
         else if (
-          o.fulfillmentStatus === 'SUCCESS' &&
+          ['SUCCESS', 'PARTIAL'].includes(o.fulfillmentStatus) &&
           !o.delivery?.actualCost &&
           !o.cases.length
         )

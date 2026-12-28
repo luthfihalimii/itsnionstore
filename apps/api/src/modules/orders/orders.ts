@@ -94,7 +94,18 @@ class NicknameRequest {
   @Matches(/^INV-[A-F0-9]{20}$/)
   repeatInvoice?: string
 }
+class Extra {
+  @IsUUID() skuId!: string
+  @IsInt() @Min(1) @Max(2147483647) priceVersion!: number
+  @Matches(/^[1-9]\d{0,18}$/) expectedTotal!: string
+  @Matches(/^08\d{8,11}$/) phone!: string
+}
 class Purchase {
+  @ValidateIf((_, v) => v !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => Extra)
+  extra?: Extra
   @ValidateIf((_, v) => v !== undefined)
   @IsIn(['member', 'points', 'cashback', 'referral'])
   benefit?: Currency | 'member'
@@ -210,6 +221,19 @@ class Recovery {
   @ApiProperty() @Matches(/^.{0,128}$/) code!: string
 }
 const relations = {
+  lines: {
+    orderBy: { position: 'asc' },
+    select: {
+      position: true,
+      product: true,
+      destinationMasked: true,
+      total: true,
+      discount: true,
+      status: true,
+      ref: true,
+      finished: true,
+    },
+  },
   payment: {
     select: {
       url: true,
@@ -222,6 +246,7 @@ const relations = {
             select: {
               id: true,
               status: true,
+              amount: true,
               requested: true,
               started: true,
               confirmed: true,
@@ -239,7 +264,8 @@ function invoice(
   maintenance: boolean,
 ) {
   const now = new Date()
-  const blocked = o.cases?.some((c) => c.blocks) || false
+  const missingProof = o.cases?.some((c) => c.reason === 'MISSING_RESULT')
+  const blocked = o.cases?.some((c) => c.blocks) || !!missingProof
   const pending = o.paymentStatus === 'PENDING'
   const verifying =
     pending &&
@@ -282,6 +308,11 @@ function invoice(
   return {
     invoice,
     claimed: !!o.customerId,
+    lines: o.lines?.map(({ ref, ...line }) => ({
+      ...line,
+      status: line.finished ? line.status : fulfillmentStatus,
+      reference: line.finished ? 'REF-' + ref.slice(-12).toUpperCase() : null,
+    })),
     product,
     slug,
     destinationMasked,
@@ -325,14 +356,15 @@ function invoice(
                 started: r.refund.started,
                 confirmed: r.refund.confirmed,
                 reference: 'RF-••••' + r.refund.id.slice(-6),
-                amount: r.amount,
+                amount: r.refund.amount ?? r.amount,
                 primary: r.primary,
               },
             ]
           : [],
       ) || [],
     verifying,
-    resultAvailable: delivered && !!o.delivery?.serial,
+    resultAvailable:
+      delivered && !missingProof && (!!o.lines?.length || !!o.delivery?.serial),
     completedAt: delivered ? o.delivery?.finished : null,
     reference:
       delivered &&
@@ -354,6 +386,7 @@ function repeatable(req: Request, invoice: string) {
   return {
     invoice,
     ...owned(req),
+    lines: { none: {} },
     fulfillmentStatus: 'SUCCESS',
     paymentStatus: 'PAID',
     refundStartedAt: null,
@@ -574,7 +607,7 @@ export class Orders {
     if (!isUUID(attempt, '4'))
       throw new BadRequestException('Kunci upaya tidak valid.')
     limit('orders:' + req.ip, 60)
-    if (b.repeatInvoice && b.destination) throw invalid()
+    if (b.repeatInvoice && (b.destination || b.extra)) throw invalid()
     const { playerId, zoneId, phone, meter, customerId } = b.destination ?? {}
     const fingerprint = digest(
       JSON.stringify([
@@ -584,6 +617,18 @@ export class Orders {
         playerId,
         zoneId,
         ...(playerId ? [] : [phone, meter, customerId]),
+        ...(b.extra
+          ? [
+              {
+                extra: [
+                  b.extra.skuId,
+                  b.extra.priceVersion,
+                  b.extra.expectedTotal,
+                  b.extra.phone,
+                ],
+              },
+            ]
+          : []),
         ...(b.benefit || b.loyaltyVersion
           ? [{ benefit: b.benefit, loyaltyVersion: b.loyaltyVersion }]
           : []),
@@ -639,18 +684,27 @@ export class Orders {
         return { order: previous, status: 200 }
       }
       const id = randomUUID()
-      const { sku, product, price, discount, promoEnds, snapshot } =
-        await reserve(
-          tx,
-          id,
-          b.skuId,
-          b.priceVersion,
-          BigInt(b.expectedTotal),
-          b.promoCode,
-          guestId,
-          accountId,
-          b,
-        )
+      const {
+        sku,
+        product,
+        price,
+        addon,
+        total,
+        maxCost,
+        discount,
+        promoEnds,
+        snapshot,
+      } = await reserve(
+        tx,
+        id,
+        b.skuId,
+        b.priceVersion,
+        BigInt(b.expectedTotal),
+        b.promoCode,
+        guestId,
+        accountId,
+        b,
+      )
       let destinationInput = b.destination
       if (b.repeatInvoice) {
         const prior = await tx.order.findFirstOrThrow({
@@ -717,11 +771,31 @@ export class Orders {
       const destinationHash = digest(product.id + ':' + target)
       const open = { paymentStatus: 'PENDING' }
       const count = await tx.order.count({ where: { ...open, ...owned(req) } })
-      const same = await tx.order.count({ where: { ...open, destinationHash } })
-      if (
-        count >= amount('OPEN_PER_GUEST') ||
-        same >= amount('OPEN_PER_DESTINATION')
-      )
+      const extraHash =
+        addon && b.extra
+          ? digest(addon.productId + ':' + b.extra.phone)
+          : undefined
+      const destinations = new Set([
+        destinationHash,
+        ...(extraHash ? [extraHash] : []),
+      ])
+      for (const hash of destinations) {
+        const same = await tx.order.count({
+          where: {
+            ...open,
+            OR: [
+              { destinationHash: hash },
+              { lines: { some: { destinationHash: hash } } },
+            ],
+          },
+        })
+        if (same >= amount('OPEN_PER_DESTINATION'))
+          throw new HttpException(
+            'Terlalu banyak pesanan terbuka. Periksa pesanan terakhir.',
+            429,
+          )
+      }
+      if (count >= amount('OPEN_PER_GUEST'))
         throw new HttpException(
           'Terlalu banyak pesanan terbuka. Periksa pesanan terakhir.',
           429,
@@ -732,7 +806,41 @@ export class Orders {
           code: 'PROMO_INVALID',
           message: 'Masa promo telah berakhir.',
         })
+      const main = {
+        product: [product.name, item.operator, item.label, item.terms]
+          .filter(Boolean)
+          .join(' · '),
+        slug: product.slug,
+        category: product.category,
+        supplierCode: sku.code,
+        mapping: product.mapping,
+        mappingVersion: product.version,
+        destination: seal(
+          JSON.stringify({ ...destinationInput, target }),
+          key('DESTINATION_KEY'),
+        ),
+        destinationHash,
+        destinationMasked:
+          '••••' +
+          (destination.length > 4 ? destination.slice(-4) : '') +
+          (zoneId ? ' (••••)' : ''),
+      }
+      let extra
+      if (addon && b.extra && extraHash) {
+        const { productId: _, ...line } = addon
+        extra = {
+          ...line,
+          position: 2,
+          destinationHash: extraHash,
+          destination: seal(
+            JSON.stringify({ phone: b.extra.phone, target: b.extra.phone }),
+            key('DESTINATION_KEY'),
+          ),
+          destinationMasked: '••••' + b.extra.phone.slice(-4),
+        }
+      }
       const order = await tx.order.create({
+        include: relations,
         data: {
           id,
           invoice: 'INV-' + randomBytes(10).toString('hex').toUpperCase(),
@@ -740,33 +848,42 @@ export class Orders {
           customerId: accountId,
           attempt,
           fingerprint,
-          product: [product.name, item.operator, item.label, item.terms]
-            .filter(Boolean)
-            .join(' · '),
-          slug: product.slug,
-          category: product.category,
-          supplierCode: sku.code,
-          mapping: product.mapping,
-          mappingVersion: product.version,
-          destination: seal(
-            JSON.stringify({ ...destinationInput, target }),
-            key('DESTINATION_KEY'),
-          ),
-          destinationHash,
-          destinationMasked:
-            '••••' +
-            (destination.length > 4 ? destination.slice(-4) : '') +
-            (zoneId ? ' (••••)' : ''),
-          total: price.total,
+          ...main,
+          product: extra
+            ? 'Bundel · ' + main.product + ' + ' + extra.product
+            : main.product,
+          category: extra ? 'Bundel' : main.category,
+          destinationMasked: extra
+            ? main.destinationMasked + ' / ' + extra.destinationMasked
+            : main.destinationMasked,
+          lines: extra
+            ? {
+                create: [
+                  {
+                    ...main,
+                    skuId: sku.id,
+                    position: 1,
+                    total: price.total,
+                    fee: price.fee - extra.fee,
+                    discount,
+                    maxCost: maxCost - extra.maxCost,
+                    cost: sku.cost,
+                    priceVersion: sku.version,
+                  },
+                  extra,
+                ],
+              }
+            : undefined,
+          total,
           promoCode: b.promoCode,
           ...snapshot,
           discount,
-          cost: sku.cost,
+          cost: sku.cost + (extra?.cost ?? 0n),
           fee: price.fee,
           markup: sku.markup,
           mode: sku.mode,
           priceVersion: sku.version,
-          maxCost: price.maxCost,
+          maxCost,
           createdAt: now,
           updatedAt: now,
           expiresAt: new Date(
@@ -812,7 +929,7 @@ export class Orders {
       throw new BadRequestException()
     if (
       category &&
-      !['Game', 'Pulsa', 'Paket data', 'Token PLN'].includes(category)
+      !['Game', 'Pulsa', 'Paket data', 'Token PLN', 'Bundel'].includes(category)
     )
       throw new BadRequestException()
     if (
@@ -823,6 +940,7 @@ export class Orders {
         'PENDING',
         'SUCCESS',
         'FAILED',
+        'PARTIAL',
         'PROCESSING',
         'QUEUED',
         'REFUND',
@@ -855,6 +973,7 @@ export class Orders {
         invoice: true,
         product: true,
         slug: true,
+        category: true,
         cases: {
           where: { resolved: null, blocks: true },
           select: { blocks: true },
@@ -872,6 +991,7 @@ export class Orders {
       items: rows.slice(0, 20).map(({ cases, ...row }) => ({
         ...row,
         canRepeat:
+          row.category !== 'Bundel' &&
           !cases.length &&
           !row.refundStartedAt &&
           row.paymentStatus === 'PAID' &&

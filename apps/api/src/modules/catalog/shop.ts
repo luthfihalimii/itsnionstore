@@ -119,6 +119,19 @@ export class Shop {
       { isolationLevel: 'RepeatableRead' },
     )
   }
+  @Get('bundle/options') async extras() {
+    const products = await db.product.findMany({
+      where: { ...available, category: { in: ['Pulsa', 'Paket data'] } },
+      include,
+      orderBy: { name: 'asc' },
+    })
+    const funds = await balance(db)
+    return products.flatMap((p) =>
+      product(p, funds)
+        .choices.filter((c) => c.available)
+        .map((c) => ({ ...c, name: p.name })),
+    )
+  }
   @Get(':slug') detail(@Param('slug') slug: string) {
     return db.$transaction(
       async (tx) => {

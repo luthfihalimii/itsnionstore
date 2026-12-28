@@ -202,12 +202,13 @@ Ukur seberapa banyak penjualan tambahan yang masih memberi kontribusi positif se
   - **Lingkup** — Pilot menggunakan kredit diskon untuk pembelian berikutnya. Nyatakan bentuk manfaat, waktu terbit, batas penggunaan dan kedaluwarsa sebelum bayar. Jangan menjanjikan dana tunai pada pilot ini.
   - **Uji penerimaan** — Pesanan sukses mendapat satu manfaat. Refund membalik manfaat sesuai aturan yang ditampilkan. Kredit yang kedaluwarsa tidak dapat dipakai dan tidak bisa dicairkan.
 
-- [ ] **F57 · Bundel produk** · Rendah
+- [x] **F57 · Bundel produk** · Rendah · Lulus uji lokal, menunggu uji refund parsial di sandbox sebelum rilis
   - **Prasyarat** — F12, F17, F24, F27.
   - **Lingkup** — Tampilkan isi, tujuan dan alokasi harga tiap komponen. Tambahkan order induk dan baris pengiriman tersendiri dengan referensi unik. Siapkan status parsial dan penanganan pengembalian per komponen.
-  - **Uji penerimaan** — Dari dua komponen, satu sukses dan satu gagal final. Komponen sukses tidak dikirim ulang. Total alokasi sesuai invoice dan penyelesaian komponen gagal dapat diaudit. Tunda rilis jika refund parsial belum didukung.
+  - **Uji penerimaan** — Dari dua komponen, satu sukses dan satu gagal final. Komponen sukses tidak dikirim ulang. Total alokasi sesuai invoice dan penyelesaian komponen gagal dapat diaudit.
+  - [ ] **Syarat rilis F57** — Uji refund parsial bersama petugas refund di sandbox. Sebelum membuka penjualan bundel, cocokkan nominal refund dengan subtotal bersih komponen gagal dan periksa bukti serta laporan.
 
-- [ ] **F58 · Blog dan panduan game** · Sedang
+- [x] **F58 · Blog dan panduan game** · Sedang · Lulus uji lokal
   - **Prasyarat** — F07, F25.
   - **Lingkup** — Sediakan draf, pratinjau, publikasi, jadwal dan arsip. Prioritaskan panduan menemukan ID, zona atau syarat produk. Beri tautan ke katalog yang sesuai.
   - **Uji penerimaan** — Draf tidak dapat diakses publik. Mengarsipkan tulisan menghapusnya dari indeks internal. Tautan produk yang sudah ditutup tidak mengarahkan pembaca ke checkout buntu.
@@ -223,6 +224,12 @@ Ukur seberapa banyak penjualan tambahan yang masih memberi kontribusi positif se
   - **Uji penerimaan** — Refresh serta webhook berulang tidak menggandakan konversi. Cocokkan potongan dan hasil akhir dengan laporan order. Parameter URL sensitif tidak masuk analitik.
 
 ### Keputusan rilis Phase 3
+
+**28 Desember 2026 · Batch 3** — Lihat [alur bundel dan panduan](../README.md#batch-3--bundel-dan-panduan).
+
+- **F57** — Dalam simulasi invoice Rp24.899, komponen Rp12.399 sukses satu kali. Pemeriksaan ulang memakai referensi yang sama untuk komponen kedua. Setelah kegagalan final, admin mengonfirmasi refund Rp12.500. Laporan mencatat kontribusi Rp1.899 setelah modal dan biaya kanal.
+- **F58** — Uji draf, jadwal WIB, pratinjau, arsip dan tautan produk. Artikel dan banner terkait hilang dari tampilan publik saat artikel diarsipkan. Produk tanpa SKU aktif memakai tautan katalog umum.
+- **Batas pilot** — Satu produk utama game, pulsa atau paket data ditambah satu SKU pulsa atau paket data yang berbeda. Refund tetap manual dengan bukti. Sebelum membuka penjualan, uji alur parsial bersama petugas refund di sandbox.
 
 **28 Desember 2026 · Batch 2A dan 2B** — Uji lokal memakai PostgreSQL sementara dan Chromium dengan layanan simulasi. Lihat [pengaturan program dan batas operasional](../README.md#batch-2a-dan-2b--loyalitas-dan-afiliasi).
 

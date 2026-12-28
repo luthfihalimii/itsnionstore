@@ -35,6 +35,7 @@ const { data, status, refresh } = await useLazyAsyncData(
 )
 onUnmounted(() => clearNuxtData('history'))
 function label(o: Row) {
+  if (o.fulfillmentStatus === 'PARTIAL') return 'Terkirim sebagian'
   if (o.refundStartedAt) return 'Cek pengembalian dana'
   if (o.paymentStatus === 'EXPIRED') return 'Kedaluwarsa'
   if (o.paymentStatus === 'PENDING') return 'Menunggu pembayaran'
@@ -70,7 +71,13 @@ function label(o: Row) {
           >Kategori<select v-model="filters.category">
             <option value="">Semua kategori</option>
             <option
-              v-for="c in ['Game', 'Pulsa', 'Paket data', 'Token PLN']"
+              v-for="c in [
+                'Game',
+                'Pulsa',
+                'Paket data',
+                'Token PLN',
+                'Bundel',
+              ]"
               :key="c"
             >
               {{ c }}
@@ -89,6 +96,7 @@ function label(o: Row) {
                 PROCESSING: 'Diproses',
                 SUCCESS: 'Berhasil',
                 FAILED: 'Gagal',
+                PARTIAL: 'Terkirim sebagian',
                 REFUND: 'Pengembalian dana',
               }"
               :key="key"

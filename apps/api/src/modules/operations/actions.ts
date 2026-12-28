@@ -223,14 +223,32 @@ export class Actions {
             code: 'IDEMPOTENCY_CONFLICT',
             message: 'Isi upaya berbeda.',
           })
-        return { id: prior.refundId, status: prior.status, amount: r.amount }
+        return {
+          id: prior.refundId,
+          status: prior.status,
+          amount: r.refund?.amount ?? r.amount,
+        }
       }
       if (r.currency !== 'IDR' || ('receiptId' in b && target !== o.invoice))
         throw ineligible()
+      const failed = r.primary
+        ? o.lines.filter((l) => l.status === 'FAILED' && l.finished)
+        : []
+      const amount =
+        r.primary && o.lines.length
+          ? failed.reduce((total, l) => total + l.total, 0n)
+          : r.amount
       if (
         r.primary &&
         (o.paymentStatus !== 'PAID' ||
-          o.fulfillmentStatus !== 'FAILED' ||
+          !['FAILED', 'PARTIAL'].includes(o.fulfillmentStatus) ||
+          !amount ||
+          amount > r.amount ||
+          (o.fulfillmentStatus === 'PARTIAL' &&
+            (amount === r.amount || failed.length !== 1)) ||
+          (o.fulfillmentStatus === 'FAILED' && amount !== r.amount) ||
+          o.lines.some((l) => !l.finished) ||
+          (r.refund?.amount != null && r.refund.amount !== amount) ||
           !o.delivery?.finished ||
           o.cases.length ||
           r.amount !== o.total)
@@ -255,12 +273,18 @@ export class Actions {
         refund = await tx.refund.create({
           data: {
             receiptId,
+            amount,
             status,
             requested: now,
             reason: b.reason,
             channel: b.channel,
           },
         })
+        if (failed.length)
+          await tx.orderLine.updateMany({
+            where: { orderId: o.id, status: 'FAILED' },
+            data: { refundId: refund.id },
+          })
       } else {
         if (
           r.refund?.status !==
@@ -280,7 +304,12 @@ export class Actions {
               : { status, started: now },
         })
       }
-      if (status === 'REFUNDED' && r.primary) await cancelBenefits(tx, o.id)
+      if (
+        status === 'REFUNDED' &&
+        r.primary &&
+        o.lines[0]?.status !== 'SUCCESS'
+      )
+        await cancelBenefits(tx, o.id)
       if (status === 'REFUNDED') await queueEmail(tx, o, refund.id)
       await tx.refundAttempt.create({
         data: { key, fingerprint, refundId: refund.id, status },
@@ -297,11 +326,12 @@ export class Actions {
       await audit(tx, actor, 'REFUND_' + status, o.id, {
         receiptId,
         refundId: refund.id,
-        amount: String(r.amount),
+        amount: String(amount),
+        lines: failed.map((l) => l.position),
         channel: refund.channel,
         reason: refund.reason,
       })
-      return { id: refund.id, status, amount: r.amount }
+      return { id: refund.id, status, amount }
     })
   }
 }

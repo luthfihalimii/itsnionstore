@@ -79,23 +79,31 @@ export async function sendUpdate(
   if (event === 'PAID') {
     if (
       order.paymentStatus !== 'PAID' ||
-      ['SUCCESS', 'FAILED'].includes(order.fulfillmentStatus)
+      ['SUCCESS', 'FAILED', 'PARTIAL'].includes(order.fulfillmentStatus)
     )
       return
     subject = 'Pembayaran diterima'
-  } else if (event === 'SUCCESS' || event === 'FAILED') {
+  } else if (event === 'SUCCESS' || event === 'FAILED' || event === 'PARTIAL') {
     if (order.fulfillmentStatus !== event || order.refundStartedAt) return
-    subject = event === 'SUCCESS' ? 'Top-up berhasil' : 'Pengiriman gagal'
+    subject =
+      event === 'PARTIAL'
+        ? 'Sebagian produk terkirim'
+        : event === 'SUCCESS'
+          ? 'Top-up berhasil'
+          : 'Pengiriman gagal'
   } else {
     const refund = await db.refund.findFirst({
       where: { id: event, status: 'REFUNDED', receipt: { orderId: id } },
-      select: { receipt: { select: { amount: true, primary: true } } },
+      select: {
+        amount: true,
+        receipt: { select: { amount: true, primary: true } },
+      },
     })
     if (!refund) return
     subject = refund.receipt.primary
       ? 'Dana dikembalikan'
       : 'Pembayaran tambahan dikembalikan'
-    amount = refund.receipt.amount
+    amount = refund.amount ?? refund.receipt.amount
   }
   await send(
     order.customer.email,

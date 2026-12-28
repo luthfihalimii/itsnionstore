@@ -126,7 +126,12 @@ export class Scheduler {
             data: { debitPending: false },
             select: { actualCost: true },
           })
-          const debit = settled.reduce(
+          const components = await tx.orderLine.updateManyAndReturn({
+            where: { debitPending: true, finished: { lt: at } },
+            data: { debitPending: false },
+            select: { actualCost: true },
+          })
+          const debit = [...settled, ...components].reduce(
             (sum, r) => sum + (r.actualCost ?? 0n),
             0n,
           )

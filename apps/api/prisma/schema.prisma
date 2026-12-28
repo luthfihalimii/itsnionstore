@@ -123,7 +123,41 @@ model Guest {
   recovered Order[]   @relation("Recovered")
 }
 
+model OrderLine {
+  orderId String
+  order Order @relation(fields: [orderId],references:[id],onDelete:Restrict)
+  position Int
+  ref String @unique @default(uuid())
+  skuId String
+  supplierCode String
+  product String
+  slug String
+  category String
+  mapping String
+  mappingVersion Int
+  destination String
+  destinationMasked String
+  destinationHash String
+  priceVersion Int
+  cost BigInt
+  fee BigInt
+  maxCost BigInt
+  total BigInt
+  discount BigInt
+  status String @default("WAITING_PAYMENT")
+  finished DateTime?
+  actualCost BigInt?
+  debitPending Boolean @default(false)
+  serial String?
+  refundId String?
+  refund Refund? @relation(fields:[refundId],references:[id],onDelete:Restrict)
+  @@id([orderId,position])
+  @@index([destinationHash])
+  @@index([finished,status])
+}
+
 model Order {
+  lines OrderLine[]
   benefit String?
   memberTier String?
   points BigInt @default(0)
@@ -278,6 +312,8 @@ model Settlement {
 }
 
 model Refund {
+  lines OrderLine[]
+  amount BigInt?
   id        String          @id @default(uuid())
   receiptId String          @unique
   receipt   Receipt         @relation(fields: [receiptId], references: [id])

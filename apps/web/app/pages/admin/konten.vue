@@ -3,6 +3,8 @@ const { api } = useAdmin()
 const { get } = useStore()
 const content = useContent()
 const form = ref<StoreContent>()
+const products = ref<string[]>()
+const productsFailed = ref(false)
 const version = ref(0),
   busy = ref(false),
   uploads = ref(0),
@@ -16,6 +18,14 @@ const contacts = {
   facebook: 'Facebook',
 } as const
 const lists = { slides: 'Banner', articles: 'Artikel' } as const
+async function loadProducts() {
+  productsFailed.value = false
+  try {
+    products.value = await get<string[]>('sitemap-products')
+  } catch {
+    productsFailed.value = true
+  }
+}
 async function load() {
   error.value = ''
   try {
@@ -24,12 +34,14 @@ async function load() {
     )
     version.value = result.version
     form.value = result.data ?? defaultContent()
+    await loadProducts()
   } catch (e) {
     error.value = (e as Error).message
   }
 }
 onMounted(load)
 const editing = shallowRef<object>()
+const preview = shallowRef<object>()
 function add(key: keyof typeof lists) {
   notice.value = ''
   const entry = { starts: '', ends: '', title: '', file: '', published: false }
@@ -48,6 +60,8 @@ function add(key: keyof typeof lists) {
       ...entry,
       slug: '',
       tag: 'Panduan',
+      archived: false,
+      productSlug: '',
       body: '',
     })
   editing.value = form.value![key][0]
@@ -156,6 +170,15 @@ async function save() {
             >Tambah {{ label.toLowerCase() }}</UButton
           >
         </div>
+        <template v-if="key === 'articles' && !products">
+          <p v-if="productsFailed" role="alert">
+            Daftar produk gagal dimuat.
+            <UButton type="button" @click="loadProducts"
+              >Muat ulang produk</UButton
+            >
+          </p>
+          <p v-else role="status">Memuat daftar produk…</p>
+        </template>
         <p v-if="!form[key].length" class="empty">
           Belum ada {{ label.toLowerCase() }}.
         </p>
@@ -166,7 +189,13 @@ async function save() {
         >
           <summary>
             {{ i + 1 }}. {{ item.title || label + ' baru' }} ·
-            {{ item.published ? 'Terbit' : 'Draf' }}
+            {{
+              'slug' in item && item.archived
+                ? 'Arsip'
+                : item.published
+                  ? 'Terbit'
+                  : 'Draf'
+            }}
           </summary>
           <div class="stack">
             <label
@@ -199,6 +228,44 @@ async function save() {
                   maxlength="12000"
                 />
               </label>
+              <label
+                >Produk terkait<select
+                  v-model="item.productSlug"
+                  :disabled="!products"
+                >
+                  <option value="">Katalog umum</option>
+                  <option
+                    v-if="
+                      item.productSlug && !products?.includes(item.productSlug)
+                    "
+                    :value="item.productSlug"
+                  >
+                    {{ item.productSlug }} ·
+                    {{ products ? 'nonaktif' : 'status belum diketahui' }}
+                  </option>
+                  <option v-for="p in products" :key="p" :value="p">
+                    {{ p }}
+                  </option>
+                </select></label
+              >
+              <small
+                >Jelaskan lokasi ID, zona, dan syarat produk. Jika produk tutup,
+                pembaca diarahkan ke katalog.</small
+              >
+              <UButton
+                type="button"
+                variant="outline"
+                :aria-expanded="preview === item"
+                @click="preview = preview === item ? undefined : item"
+                >Pratinjau artikel</UButton
+              ><ArticleBody v-if="preview === item" :article="item" preview />
+              <label class="publish"
+                ><input
+                  type="checkbox"
+                  v-model="item.archived"
+                  @change="item.published = false"
+                />Arsipkan artikel</label
+              >
             </template>
             <template v-else>
               <label
@@ -270,7 +337,7 @@ async function save() {
                 <StoreBanner :slide="item" :active="i" preview />
               </div>
             </template>
-            <label class="publish"
+            <label v-if="!('slug' in item && item.archived)" class="publish"
               ><input type="checkbox" v-model="item.published" />
               Terbitkan</label
             >

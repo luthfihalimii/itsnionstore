@@ -71,6 +71,7 @@ const delivery = {
   PROCESSING: 'Sedang dikirim',
   SUCCESS: 'Berhasil',
   FAILED: 'Gagal',
+  PARTIAL: 'Terkirim sebagian',
   CANCELLED: 'Dibatalkan',
 }
 function tick() {
@@ -281,9 +282,10 @@ onUnmounted(() => {
           </dd>
         </div>
       </dl>
+      <BundleLines v-if="data.lines?.length" :lines="data.lines" />
       <p
         v-if="
-          data.fulfillmentStatus === 'FAILED' &&
+          ['FAILED', 'PARTIAL'].includes(data.fulfillmentStatus) &&
           !data.refunds.some((r) => r.primary)
         "
       >
@@ -310,6 +312,7 @@ onUnmounted(() => {
       </p>
       <RepeatPurchase
         v-if="
+          !data.lines?.length &&
           data.fulfillmentStatus === 'SUCCESS' &&
           data.paymentStatus === 'PAID' &&
           !data.refunds.some((r) => r.primary) &&

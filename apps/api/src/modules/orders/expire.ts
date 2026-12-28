@@ -32,8 +32,13 @@ export class Expiry {
         tx,
         expired.filter((o) => o.rewardDays).map((o) => o.id),
       )
+      const orderId = { in: expired.map((o) => o.id) }
+      await tx.orderLine.updateMany({
+        where: { orderId, finished: null },
+        data: { status: 'CANCELLED' },
+      })
       await tx.reservation.updateMany({
-        where: { orderId: { in: expired.map((o) => o.id) }, releasedAt: null },
+        where: { orderId, releasedAt: null },
         data: { releasedAt: now },
       })
       await tx.audit.createMany({

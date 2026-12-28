@@ -68,6 +68,10 @@ class Slide extends Entry {
   to!: string
 }
 class Article extends Entry {
+  @ValidateIf((_, v) => v !== undefined) @IsBoolean() archived?: boolean
+  @ValidateIf((_, v) => v !== undefined && v !== '')
+  @Matches(/^[a-z0-9-]{1,100}$/)
+  productSlug?: string
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) @MaxLength(80) slug!: string
   @Matches(/\S/) @MaxLength(32) tag!: string
   @Matches(/\S/) @MaxLength(12000) body!: string
@@ -118,10 +122,11 @@ export class PublicContent {
       e.published &&
       (!e.starts || wibDate(e.starts) <= now) &&
       (!e.ends || wibDate(e.ends) > now)
-    const articles = content.articles.filter(visible)
+    const articles = content.articles.filter((a) => !a.archived && visible(a))
     const targets = content.slides
       .filter((s) => s.to.startsWith('/produk/'))
       .map((s) => s.to.slice(8))
+      .concat(articles.flatMap((a) => (a.productSlug ? [a.productSlug] : [])))
     const products = targets.length
       ? await db.product.findMany({
           where: { slug: { in: targets }, skus: { some: { active: true } } },
@@ -139,7 +144,12 @@ export class PublicContent {
             (!s.to.startsWith('/blog/') ||
               articles.some((a) => s.to === '/blog/' + a.slug)),
         ),
-        articles,
+        articles: articles.map((a) => ({
+          ...a,
+          productSlug: products.some((p) => p.slug === a.productSlug)
+            ? a.productSlug
+            : undefined,
+        })),
       },
     }
   }
@@ -177,7 +187,7 @@ export class ContentAdmin {
         s.published &&
         s.to.startsWith('/blog/') &&
         !input.data.articles.some(
-          (a) => a.published && '/blog/' + a.slug === s.to,
+          (a) => (a.published || a.archived) && '/blog/' + a.slug === s.to,
         )
       )
         throw new BadRequestException(

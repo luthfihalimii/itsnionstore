@@ -1,5 +1,21 @@
 # ItsNionStore • Phase 3
 
+## Batch 3 · Bundel dan panduan
+
+Jalankan migrasi `202612280002_bundle` setelah migrasi loyalitas. Terapkan API, worker dan web yang sama sebelum membuka checkout. Invoice lama tetap memakai alur satu produk.
+
+**Bundel dua produk (F57)**
+
+1. Pada checkout game, pulsa atau paket data, pilih **Tambah pulsa atau paket data**. Pilih SKU lain dan isi nomor 08 sesuai operator. Token PLN dan beli ulang tetap memakai satu produk. Periksa kedua tujuan, syarat, subtotal, dan total sebelum membuat satu invoice.
+2. Harga, batas transaksi, saldo dan margin diperiksa server. Potongan hanya untuk produk utama. Biaya kanal satu invoice dibagi proporsional terhadap subtotal bersih. Sisa pembulatan masuk ke baris kedua. Batas biaya supplier per produk tetap memperhitungkan seluruh biaya kanal untuk menjaga margin saat produk lainnya gagal. Poin, cashback dan komisi dihitung dari produk utama dan baru terbit bila semua komponen sukses. Referral menilai total invoice yang sukses penuh.
+3. Tiap komponen mempunyai referensi DigiFlazz tetap. Pemeriksaan ulang hanya mengirim permintaan untuk baris tanpa hasil final. Status ambigu menahan saldo terkait. Jangan membuat pesanan pengganti sebelum hasil supplier dipastikan.
+4. Buka **Admin → Pesanan** dan periksa rincian bundel. Untuk status **Terkirim sebagian**, tinjau jumlah refund berdasarkan subtotal bersih komponen gagal. Jika semua gagal, kembalikan seluruh penerimaan utama. Setelah kedua hasil final, ikuti alur pengajuan, transfer manual satu kali dan konfirmasi bukti. Pembayaran tambahan tetap ditangani terpisah. Potongan saldo yang terpakai dikembalikan hanya bila produk utama gagal dan refund utama terkonfirmasi.
+5. Laporan memakai kategori **Bundel**. Penjualan dan modal komponen sukses dicatat saat hasil terakhir final, dengan biaya kanal satu kali. Refund dicatat pada tanggal konfirmasi WIB. Penerimaan asli tetap utuh. Uji alur parsial bersama petugas refund di sandbox sebelum aktivasi produksi.
+
+**Blog dan panduan game (F58)**
+
+Buka **Admin → Konten toko → Artikel**. Isi lokasi ID pemain, zona dan persyaratan produk. Pilih produk terkait dan buka **Pratinjau artikel**. Gunakan **Terbitkan** dan periode WIB untuk penjadwalan. Menyimpan **Arsipkan artikel** menyembunyikan artikel, URL publik dan banner terkait. Hapus centang untuk mengembalikannya sebagai draf. Jika produk tidak lagi memiliki SKU aktif, artikel mengarahkan pembaca ke katalog umum. Pratinjau tetap di panel admin.
+
 ## Batch 2A dan 2B · Loyalitas dan afiliasi
 
 Jalankan migrasi `202612280001_loyalty` sesudah migrasi kampanye. Program awalnya **nonaktif** dengan perolehan dan batas penukaran nol. Buka **Admin → Loyalitas** untuk menyimpan aturan, potongan per SKU dan persetujuan mitra. Pelanggan dapat membuka **Akun → Manfaat member dan undangan**. Uji dalam simulasi sebelum mengaktifkan program.

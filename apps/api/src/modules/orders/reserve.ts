@@ -1,9 +1,16 @@
 import { benefits, type Selection } from '../loyalty/pricing'
 import { discountFor, paused } from '../catalog/campaigns'
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common'
-import type { Tx } from '../../db'
+import { category, describe, validTarget } from '../catalog/categories'
+import { amount, type Tx } from '../../db'
 import { balance, lock, view } from '../catalog/rules'
 
+export type AddOn = {
+  skuId: string
+  priceVersion: number
+  expectedTotal: string
+  phone: string
+}
 export async function reserve(
   tx: Tx,
   orderId: string,
@@ -13,7 +20,7 @@ export async function reserve(
   promoCode?: string,
   guestId?: string,
   customerId?: string | null,
-  input: Selection = {},
+  input: Selection & { extra?: AddOn } = {},
 ) {
   await lock(tx)
   if (await paused(tx))
@@ -30,7 +37,8 @@ export async function reserve(
     message: 'SKU_UNAVAILABLE',
   })
   if (!sku?.product) throw unavailable
-  const item = view(sku, await balance(tx))
+  const funds = await balance(tx)
+  const item = view(sku, funds)
   if (!item.available) throw unavailable
   const changed = () =>
     new ConflictException({
@@ -55,11 +63,68 @@ export async function reserve(
     discount + snapshot.commission + snapshot.points + snapshot.cashback
   item.price.contribution -=
     discount + snapshot.commission + snapshot.points + snapshot.cashback
-  if (item.price.total !== expectedTotal) throw changed()
+  const extra = input.extra
+  let addon
+  let total = item.price.total
+  let maxCost = item.price.maxCost
+  if (extra) {
+    const second = await tx.sku.findUnique({
+      where: { id: extra.skuId },
+      include: { product: true },
+    })
+    if (
+      !second?.product ||
+      second.id === skuId ||
+      sku.product.category === 'Token PLN' ||
+      !['Pulsa', 'Paket data'].includes(second.product.category) ||
+      category(second.category) !== second.product.category ||
+      !validTarget(second, extra.phone)
+    )
+      throw unavailable
+    const other = view(second, funds)
+    if (!other.available) throw unavailable
+    if (
+      second.version !== extra.priceVersion ||
+      other.price.total !== BigInt(extra.expectedTotal)
+    )
+      throw changed()
+    total += other.price.total
+    if (total > amount('MAX_TOTAL'))
+      throw new ConflictException('Total bundel melebihi batas transaksi.')
+    // One channel fee per invoice. The last line takes the rounding remainder.
+    const fee = (item.price.fee * item.price.total) / total
+    const rest = item.price.fee - fee
+    const { operator, label, terms } = describe(second)
+    addon = {
+      skuId: second.id,
+      product: [second.product.name, operator, label, terms]
+        .filter(Boolean)
+        .join(' · '),
+      slug: second.product.slug,
+      category: second.product.category,
+      supplierCode: second.code,
+      mapping: second.product.mapping,
+      mappingVersion: second.product.version,
+      priceVersion: second.version,
+      cost: second.cost,
+      total: other.price.total,
+      discount: 0n,
+      fee: rest,
+      maxCost: other.price.maxCost,
+      productId: second.product.id,
+    }
+    // Either line may have to cover the full channel fee after a partial refund.
+    maxCost += other.price.maxCost
+    if (funds.effective === null || maxCost > funds.effective) throw unavailable
+  }
+  if (total !== expectedTotal) throw changed()
   await tx.reservation.create({
-    data: { orderId, skuId, amount: item.price.maxCost, createdAt: new Date() },
+    data: { orderId, skuId, amount: maxCost, createdAt: new Date() },
   })
   return {
+    addon,
+    total,
+    maxCost,
     discount,
     snapshot,
     promoEnds: promo?.ends,

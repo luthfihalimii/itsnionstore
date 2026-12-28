@@ -1,7 +1,15 @@
 import { delivered } from '../loyalty/rewards'
+import type { OrderLine } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
-import { db, type Tx } from '../../db'
-import { change, locked, minute, protect, review } from '../../jobs/state'
+import { db, audit, type Tx } from '../../db'
+import {
+  change,
+  locked,
+  minute,
+  protect,
+  review,
+  type Locked,
+} from '../../jobs/state'
 import { lock } from '../catalog/rules'
 import { integer } from '../catalog/provider'
 import { queueEmail } from '../customers/mailketing'
@@ -14,15 +22,18 @@ export async function result(
   expected?: string,
 ) {
   const ref = typeof r?.ref_id === 'string' ? r.ref_id : ''
-  const delivery = await tx.delivery.findUnique({
+  const line = await tx.orderLine.findUnique({
     where: { ref: expected || ref },
+  })
+  const delivery = await tx.delivery.findUnique({
+    where: line ? { orderId: line.orderId } : { ref: expected || ref },
   })
   if (!delivery) return review(tx, 'UNKNOWN_REFERENCE', undefined, eventId)
   const o = await locked(tx, delivery.orderId)
   if (
-    ref !== delivery.ref ||
-    r.buyer_sku_code !== o.supplierCode ||
-    r.customer_no !== digi.target(o)
+    ref !== (line?.ref ?? delivery.ref) ||
+    r.buyer_sku_code !== (line ?? o).supplierCode ||
+    r.customer_no !== digi.target(line ?? o)
   )
     return review(tx, 'SUPPLIER_MISMATCH', o, eventId)
   const success = r.status === 'Sukses' && r.rc === '00'
@@ -38,6 +49,20 @@ export async function result(
       : value
         ? protect(value)
         : null
+  if (line?.finished) {
+    if (line.status !== final)
+      return review(tx, 'CONFLICTING_RESULT', o, eventId)
+    if (success && serial && !line.serial) {
+      await tx.orderLine.update({ where: { ref }, data: { serial } })
+      if (line.category === 'Game')
+        await tx.review.updateMany({
+          where: { orderId: o.id, reason: 'MISSING_RESULT', resolved: null },
+          data: { resolved: new Date() },
+        })
+      await change(tx, o, 'RESULT_RECEIVED')
+    }
+    return
+  }
   if (delivery.finished) {
     if (o.fulfillmentStatus !== final)
       return review(tx, 'CONFLICTING_RESULT', o, eventId)
@@ -52,14 +77,6 @@ export async function result(
     return
   }
   const now = new Date()
-  await tx.review.updateMany({
-    where: {
-      orderId: o.id,
-      reason: { in: ['DELIVERY_PENDING', 'CHECK_BLOCKED'] },
-      resolved: null,
-    },
-    data: { resolved: now },
-  })
   let actual: bigint | null = null
   if (success) {
     try {
@@ -69,6 +86,11 @@ export async function result(
       actual = null
     }
   }
+  if (line) {
+    await finishLine(tx, o, line, final, actual, serial, now)
+    return
+  }
+  await clearPending(tx, o.id, now)
   await tx.delivery.update({
     where: { ref },
     data: {
@@ -101,6 +123,88 @@ export async function result(
     await review(tx, 'SUPPLIER_COST', o, eventId, undefined, false)
   if (success && !serial && !['Pulsa', 'Paket data'].includes(o.category))
     await review(tx, 'MISSING_RESULT', o)
+}
+
+async function clearPending(tx: Tx, orderId: string, now: Date) {
+  await tx.review.updateMany({
+    where: {
+      orderId,
+      reason: { in: ['DELIVERY_PENDING', 'CHECK_BLOCKED'] },
+      resolved: null,
+    },
+    data: { resolved: now },
+  })
+}
+
+async function finishLine(
+  tx: Tx,
+  o: Locked,
+  line: OrderLine,
+  status: 'SUCCESS' | 'FAILED',
+  actualCost: bigint | null,
+  serial: string | null,
+  now: Date,
+) {
+  const success = status === 'SUCCESS'
+  const entry = await tx.orderLine.update({
+    where: { ref: line.ref },
+    data: {
+      status,
+      finished: now,
+      actualCost,
+      debitPending: !!actualCost,
+      serial: success ? serial : null,
+    },
+  })
+  await audit(tx, 'system', 'BUNDLE_' + status, o.id, {
+    position: line.position,
+    amount: String(line.total),
+  })
+  const lines = o.lines.map((l) => (l.ref === entry.ref ? entry : l))
+  const complete = lines.every((l) => l.finished)
+  const sent = lines.filter((l) => l.status === 'SUCCESS')
+  const known = sent.every((l) => l.actualCost)
+  if (actualCost)
+    await tx.account.update({
+      where: { id: 1 },
+      data: { debit: { increment: actualCost } },
+    })
+  if (actualCost || !success)
+    await tx.reservation.update({
+      where: { orderId: o.id },
+      data: {
+        amount: complete && known ? undefined : { decrement: line.maxCost },
+        releasedAt: complete && known ? now : null,
+      },
+    })
+  if (success && (!actualCost || actualCost > line.maxCost))
+    await review(tx, 'SUPPLIER_COST', o, undefined, undefined, false)
+  if (success && !serial && line.category === 'Game')
+    await review(tx, 'MISSING_RESULT', o, undefined, undefined, false)
+  if (!complete) return change(tx, o, 'BUNDLE_PROGRESS')
+  await clearPending(tx, o.id, now)
+  const final = !sent.length
+    ? 'FAILED'
+    : sent.length === lines.length
+      ? 'SUCCESS'
+      : 'PARTIAL'
+  await tx.delivery.update({
+    where: { orderId: o.id },
+    data: {
+      finished: now,
+      actualCost: known
+        ? sent.reduce((sum, l) => sum + l.actualCost!, 0n)
+        : null,
+    },
+  })
+  await change(tx, o, 'DELIVERY_' + final, { fulfillmentStatus: final })
+  if (final === 'SUCCESS') await delivered(tx, o, now)
+  else
+    await tx.invitation.updateMany({
+      where: { orderId: o.id },
+      data: { state: 'CANCELLED' },
+    })
+  await queueEmail(tx, o, final)
 }
 
 export const deliveryDue = (d: { lastSent: Date; checks: number }) =>
@@ -137,7 +241,12 @@ export async function deliver(id: string, manual = false) {
       })
     } else {
       await tx.delivery.create({
-        data: { orderId: id, ref: randomUUID(), started: now, lastSent: now },
+        data: {
+          orderId: id,
+          ref: o.lines[0]?.ref ?? randomUUID(),
+          started: now,
+          lastSent: now,
+        },
       })
       await change(tx, o, 'DELIVERY_STARTED', {
         fulfillmentStatus: 'PROCESSING',
@@ -150,10 +259,19 @@ export async function deliver(id: string, manual = false) {
   })
   if (!plan || plan instanceof Date) return plan
   const { o, delivery } = plan
-  const response = await digi.send(o, delivery.ref).catch(() => null)
+  const pending = o.lines.length
+    ? o.lines.filter((l) => !l.finished)
+    : [{ ...o, ref: delivery.ref }]
+  const responses = await Promise.all(
+    pending.map(async (item) => ({
+      ref: item.ref,
+      response: await digi.send({ ...o, ...item }, item.ref).catch(() => null),
+    })),
+  )
   return db.$transaction(async (tx) => {
     await lock(tx)
-    if (response) await result(tx, response, undefined, delivery.ref)
+    for (const { response, ref } of responses)
+      if (response) await result(tx, response, undefined, ref)
     const current = await locked(tx, id)
     if (
       current.delivery?.finished ||
