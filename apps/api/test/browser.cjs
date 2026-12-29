@@ -805,6 +805,41 @@ module.exports = async function browserTest(t, root, mail) {
     await text('Tagihan lunas.')
     await text('Bukti pelunasan')
     await widths()
+    const revisedBill = async () => {
+      await product('air-demo')
+      await area.selectOption('Kota Selatan')
+      await provider.selectOption({ label: 'Air Selatan Demo' })
+      await fill('Nomor pelanggan', '1234569005')
+      await click('Cek tagihan')
+      await click('Periksa pesanan')
+    }
+    await revisedBill()
+    await click('Buat invoice · Rp12.500')
+    await click('Lanjut ke DOKU · Rp12.500')
+    await text(
+      'Tagihan berubah. Jangan bayar. Cek ulang setelah invoice kedaluwarsa.',
+    )
+    const { Expiry } = require('../dist/modules/orders/expire')
+    await new Expiry().release()
+    await revisedBill()
+    await text('Buat invoice · Rp13.500')
+    await context.setOffline(true)
+    await page.getByText('Anda sedang offline.', { exact: false }).waitFor()
+    const recheck = page.waitForResponse('**/bills/inquiry')
+    await context.setOffline(false)
+    const result = await recheck
+    assert(result.ok())
+    assert.equal(
+      (await result.json()).proof,
+      result.request().postDataJSON().billProof,
+    )
+    await click('Buat invoice · Rp13.500')
+    await click('Lanjut ke DOKU · Rp13.500')
+    await click('Simulasikan bayar Rp13.500')
+    await text('Kami sedang memeriksa pembayaran. Jangan bayar ulang.')
+    await runUntil('SUCCESS')
+    await click('Perbarui status')
+    await text('Tagihan lunas.')
     await product('voucher-demo')
     await page.getByRole('radio').check()
     assert.equal(await page.getByLabel('ID pemain').count(), 0)

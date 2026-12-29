@@ -104,6 +104,11 @@ module.exports = async (t, db, api, call, password, mail) => {
         { ...input, billProof: '1000000000000' + input.billProof.slice(13) },
         409,
       )
+      await visit('bills/inquiry', 409, {
+        skuId: pln.skuId,
+        customerId: number,
+        billProof: '1000000000000' + input.billProof.slice(13),
+      })
       const key = randomUUID()
       const first = await create(input, 201, key)
       assert.equal((await create(input, 200, key)).invoice, first.invoice)

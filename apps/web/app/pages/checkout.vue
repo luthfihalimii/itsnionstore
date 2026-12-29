@@ -5,6 +5,7 @@ import type {
   Purchase,
   Benefit,
   MemberQuote,
+  BillQuote,
   DiscountInput,
   Choice,
 } from '@topup/shared'
@@ -248,10 +249,19 @@ async function reconnect() {
     const item = current.choices.find(
       (c) => c.skuId === d.choice.skuId && c.available,
     )
+    const currentTotal = d.bill
+      ? (
+          await post<BillQuote>('bills/inquiry', {
+            skuId: d.choice.skuId,
+            customerId: d.playerId,
+            billProof: d.bill.proof,
+          })
+        ).total
+      : item?.total
     if (
       !item ||
       item.priceVersion !== d.choice.priceVersion ||
-      item.total !== d.choice.total ||
+      currentTotal !== d.choice.total ||
       current.zone !== d.product.zone ||
       current.nickname !== d.product.nickname
     ) {
@@ -260,13 +270,16 @@ async function reconnect() {
         'Pilihan atau harga berubah saat offline. Pilih kembali nominal.'
     } else if (promo.value || member.value) {
       await checkMember()
+      if (unavailable.value) return
       promo.value = undefined
       reviewNormal.value = true
       error.value = 'Terapkan kembali promo untuk memeriksa potongan terbaru.'
     }
   } catch {
     unavailable.value = true
-    error.value = 'Harga belum bisa diperbarui. Periksa kembali produk.'
+    error.value = d.bill
+      ? 'Tagihan belum bisa dikonfirmasi. Cek ulang tagihan sebelum melanjutkan.'
+      : 'Harga belum bisa diperbarui. Periksa kembali produk.'
   } finally {
     busy.value = false
   }

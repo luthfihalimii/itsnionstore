@@ -73,6 +73,9 @@ import { range, type Filters } from '../operations/reports'
 class BillInquiry {
   @IsUUID() skuId!: string
   @Matches(/^\d{10}$/) customerId!: string
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(billProofPattern)
+  billProof?: string
 }
 class Quote extends DiscountQuote {
   @Matches(promoPattern) code!: string
@@ -444,7 +447,14 @@ export class Orders {
     const funds = await balance(db)
     if (sku.product?.category !== sku.category || !view(sku, funds).available)
       throw new ConflictException('Layanan tagihan sedang tidak tersedia.')
-    return (await checkBill(db, sku, input.customerId, funds.effective)).quote
+    const bill = await checkBill(
+      db,
+      sku,
+      input.customerId,
+      funds.effective,
+      input.billProof,
+    )
+    return bill.quote
   }
   @Post('nickname') async nickname(
     @Req() req: Request,
