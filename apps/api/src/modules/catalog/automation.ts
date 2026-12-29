@@ -30,7 +30,7 @@ class Rules extends Version {
   @IsInt() @Min(1) @Max(1440) waitMinutes!: number
 }
 class Apply extends Rules {
-  @Matches(/^[a-f0-9]{64}$/) proof!: string
+  @Matches(/^\d{13}\.[a-f0-9]{64}$/) proof!: string
 }
 class Failure extends Version {
   @IsUUID() ref!: string
@@ -301,11 +301,14 @@ export class Automation {
         failures,
         history,
       }
-      const token = createHmac('sha256', key())
-        .update(JSON.stringify(['sku', actor, id, r, preview]))
+      const issued = proof ? Number(proof.split('.')[0]) : +now
+      const signature = createHmac('sha256', key())
+        .update(JSON.stringify(['sku', actor, id, issued, r, preview]))
         .digest('hex')
+      const token = issued + '.' + signature
       if (!proof) return { ...preview, proof: token, at: now }
-      if (token !== proof) conflict()
+      if (token !== proof || issued > +now || +now - issued >= 5 * minute)
+        conflict()
       if ((r.autoMargin || r.failRate) && (!funds.valid || !funds.catalogValid))
         throw new ConflictException(
           'Perbarui saldo dan katalog sebelum mengaktifkan aturan.',

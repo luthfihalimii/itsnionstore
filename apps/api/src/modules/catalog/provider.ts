@@ -174,6 +174,8 @@ export async function read(kind: string) {
       price: category === 'PLN' ? 20000 : 10000,
     }))
     if (!localPayments()) return [...games, ...extras]
+    if (process.env.FIXTURE_GAME85_COST)
+      games[0].price = integer(process.env.FIXTURE_GAME85_COST)
     const codes = [
       { ...demoWallet, category: 'E-wallet', name: 'Saldo 10.000', cost: 10000 },
       ...vouchers,

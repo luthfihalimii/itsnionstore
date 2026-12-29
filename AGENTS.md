@@ -54,7 +54,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 ## Aturan keamanan
 
-- F71–F72 hanya untuk admin terverifikasi dan simulasi lokal penuh. Jalankan pratinjau per versi SKU sebelum aktivasi. Pertahankan markup manual, margin setelah potongan, status aktif manual dan snapshot invoice. Satu referensi final dihitung sekali. Hanya gangguan terkonfirmasi yang boleh memicu penahanan. Data usang tidak boleh memicu perubahan harga atau pemulihan.
+- F71–F72 hanya untuk admin terverifikasi dan simulasi lokal penuh. Pratinjau berlaku lima menit dan terikat ke admin, versi SKU, parameter serta hasil. Batasi skenario uji GAME85 pada simulasi lokal penuh. Pertahankan markup manual, margin setelah potongan, status aktif manual dan snapshot invoice. Satu referensi final dihitung sekali. Hanya gangguan terkonfirmasi yang boleh memicu penahanan. Data usang tidak boleh memicu perubahan harga atau pemulihan.
 - F73 dan F74 hanya untuk admin terverifikasi. Hitung pengiriman per referensi awal dan alokasikan biaya invoice sekali ke komponen sukses. F79 memakai satu kanal admin dari lingkungan API. Jangan kirim identitas, invoice, tujuan, kode atau tautan pembayaran ke Telegram. Matikan pengiriman saat simulasi dan pisahkan kegagalan notifikasi dari pemrosesan order.
 - Otorisasi panel admin ditegakkan server-side, termasuk TOTP; menyembunyikan UI bukan kontrol akses.
 - Rahasia hanya dari variabel lingkungan. Jangan commit `.env`, jangan mencatat kunci API, kata sandi, URL pembayaran, isi webhook, atau tujuan pelanggan lengkap ke log/catatan kasus.

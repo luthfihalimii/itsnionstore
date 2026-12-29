@@ -4,7 +4,7 @@
 
 Terapkan migrasi `202612290004_sku_automation` di database simulasi sebelum memulai API dan worker. Aturan awalnya mati dan terbatas pada `SUPPLIER=fixture` dengan `DOKU_SANDBOX=false`. Gunakan game, pulsa, paket data atau token PLN yang sudah dipetakan. Biarkan aturan mati pada SKU yang dikecualikan.
 
-Di **Admin → Produk → Edit produk dan harga**, buka **Aturan otomatis** untuk satu SKU. Pilih **Simulasikan aturan** untuk memeriksa pengiriman final 60 menit terakhir beserta harga usulan. Periksa jumlah sampel, waktu WIB dan alasan penahanan. Simulasi tidak mengubah transaksi. Pilih **Terapkan aturan** setelah meninjau hasilnya. Jika versi atau hasil berubah, muat ulang dan simulasikan lagi.
+Di **Admin → Produk → Edit produk dan harga**, buka **Aturan otomatis** untuk satu SKU. Pilih **Simulasikan aturan** untuk memeriksa pengiriman final 60 menit terakhir beserta harga usulan. Periksa jumlah sampel, waktu WIB dan alasan penahanan. Simulasi tidak mengubah transaksi. Pilih **Terapkan aturan** setelah meninjau hasilnya. Pratinjau berlaku lima menit. Jika waktu habis, versi berubah atau hasil berbeda, muat ulang dan simulasikan lagi.
 
 ### F71 · Harga dinamis
 
@@ -17,6 +17,14 @@ Pratinjau membandingkan usulan dengan harga sebelum diskon pada setiap snapshot,
 Isi persentase gagal, sampel minimum dan waktu tunggu. Periksa bukti di invoice sebelum menandai penyebab gagal. Penandaan langsung disimpan dan bisa dikoreksi. Hanya keberhasilan dan kegagalan supplier terkonfirmasi yang masuk pembagi. Hasil pending, kesalahan input dan kegagalan yang belum ditinjau tidak dihitung. Setiap referensi dihitung satu kali.
 
 Jika sedikitnya dua kegagalan supplier memenuhi ambang dan sampel minimum, checkout SKU ditahan. Pemulihan memerlukan waktu tunggu selesai, tidak ada kegagalan supplier terkonfirmasi dalam satu jam terakhir, serta sinkronisasi katalog setelah masa tunggu dengan SKU tersedia. Pemeriksaan berjalan setiap menit dan setelah sinkronisasi berhasil. Saldo atau katalog usang menghentikan penyesuaian dan pemulihan. SKU yang dimatikan admin tetap mati. Isi ambang nol untuk mematikan aturan. Lihat perubahan dan alasannya di **Jejak tindakan**.
+
+### Mencoba kedua penahanan pada GAME85
+
+Gunakan database simulasi terpisah dengan GAME85 aktif dan markup Rp2.500. Ubah variabel di `apps/api/.env` hanya saat antrean uji kosong. Setiap kali mengubahnya, mulai ulang API dan worker lalu sinkronkan katalog. Kedua opsi ini diabaikan saat memakai DOKU Sandbox.
+
+1. Aktifkan harga dinamis sesuai contoh F71 dengan batas perubahan Rp1.000. Atur `FIXTURE_GAME85_COST=22500` untuk melihat harga Rp25.500. Naikkan modal ke `25000` dan pastikan checkout tertahan. Kosongkan variabel, sinkronkan ulang dan terapkan kontribusi nol untuk kembali ke harga manual.
+2. Aktifkan F72 dengan ambang 50%, minimal dua sampel dan jeda satu menit di toko uji tanpa riwayat sukses satu jam terakhir. Atur `FIXTURE_GAME85_FAILURE=true`. Seluruh pengiriman GAME85 saat opsi aktif, termasuk komponen bundel, akan gagal. Buat dan bayar dua invoice simulasi satu per satu. Tunggu hasil final masing-masing. Di pratinjau, tandai kegagalan pertama sebagai gangguan supplier, simulasikan lagi, lalu tandai yang kedua. Pastikan pembelian baru tertahan.
+3. Kembalikan `FIXTURE_GAME85_FAILURE=false`. Untuk menguji pemulihan otomatis, tunggu kedua kegagalan keluar dari jendela satu jam dan sinkronkan kembali. Untuk mengakhiri uji lebih awal, terapkan ambang nol.
 
 ## Batch 1 · Analitik operasional dan peringatan admin
 
@@ -38,7 +46,7 @@ Biaya mengikuti settlement terakhir per penerimaan. Selama menunggu settlement, 
 
 Peringatan nonaktif secara bawaan dan selalu nonaktif saat `SUPPLIER=fixture`. Untuk uji staging yang disetujui pemilik, gunakan bot khusus dan satu kanal privat yang hanya diikuti admin. Beri bot izin mengirim pesan. Atur `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_ADMIN_CHAT_ID` (ID numerik kanal) hanya di lingkungan API. Pastikan `WEB_ORIGIN` mengarah ke panel yang benar. Jangan mencatat URL permintaan Telegram karena memuat token. Kosongkan kedua variabel dan mulai ulang API untuk mematikan bot.
 
-Scheduler memeriksa setiap menit. Satu rangkuman memuat peringatan saldo efektif yang mencapai atau melewati batas bawah `BALANCE_WARNING`, saldo atau katalog usang, dan jumlah order terbayar yang tertahan minimal 15 menit. Pesan memuat tautan ke `/admin` yang memerlukan login. Perubahan kondisi memicu pembaruan, insiden yang sama diingatkan setelah 15 menit, dan pemulihan dilaporkan saat kondisi kembali normal.
+Scheduler memeriksa setiap menit. Satu rangkuman memuat peringatan saldo efektif yang mencapai atau melewati batas bawah `BALANCE_WARNING`, saldo atau katalog usang, dan jumlah order terbayar yang tertahan minimal 15 menit. Waktu sejak pembayaran utama tetap dihitung saat pengiriman dimulai. Pesan memuat tautan ke `/admin` yang memerlukan login. Perubahan kondisi memicu pembaruan, insiden yang sama diingatkan setelah 15 menit, dan pemulihan dilaporkan saat kondisi kembali normal.
 
 Jika saldo usang dan nilai terakhir rendah, rangkuman menampilkan kedua kondisi. Log kegagalan mencatat tahap tanpa URL atau token. Kegagalan kirim dicoba ulang dengan jeda 1 hingga 15 menit terpisah dari transaksi. Jika respons hilang setelah pesan diterima, pesan dapat terduplikasi. Gunakan panel admin sebagai acuan. Tes lokal mengganti panggilan Telegram dengan respons simulasi.
 

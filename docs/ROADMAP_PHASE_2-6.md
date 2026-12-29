@@ -385,7 +385,7 @@ Bantu pemilik mengenali produk merugi, saldo hampir habis dan gangguan supplier 
 
 ### Keputusan rilis Phase 5
 
-**[Batch 2 · F71 dan F72](../README.md#batch-2--harga-dinamis-dan-gangguan-sku) · 29 Desember 2026** — Hanya simulasi lokal penuh. Seluruh 80 tes lulus dengan PostgreSQL dan Chromium. Harga Rp24.500 berubah menjadi Rp25.000 setelah pratinjau, lalu kembali ke markup manual. Lonjakan modal menahan checkout tanpa mengubah invoice lama. Dua kegagalan terkonfirmasi memicu penahanan pada ambang uji, sementara kesalahan input dikecualikan. Pemulihan tidak menyalakan SKU yang dimatikan admin. Kalibrasi ambang dan validasi penyebab gangguan diperlukan sebelum perluasan ke penyedia eksternal.
+**[Batch 2 · F71 dan F72](../README.md#batch-2--harga-dinamis-dan-gangguan-sku) · 29 Desember 2026** — Hanya simulasi lokal penuh. Seluruh 81 tes lulus dengan PostgreSQL dan Chromium. Harga Rp24.500 berubah menjadi Rp25.000 setelah pratinjau, lalu kembali ke markup manual. Lonjakan modal menahan checkout tanpa mengubah invoice lama. Dua kegagalan terkonfirmasi memicu penahanan pada ambang uji, sementara kesalahan input dikecualikan. Pemulihan tidak menyalakan SKU yang dimatikan admin. Kalibrasi ambang dan validasi penyebab gangguan diperlukan sebelum perluasan ke penyedia eksternal.
 
 **[Batch 1 · F73, F74 dan F79](../README.md#batch-1--analitik-operasional-dan-peringatan-admin) · 29 Desember 2026** — Seluruh 77 tes lokal lulus dengan PostgreSQL dan Chromium. Dari 100 sampel pengiriman, laporan memisahkan 92 sukses, 3 gagal dan 5 pending. Contoh kontribusi menghasilkan Rp900. Total per SKU, kategori, kanal dan kampanye cocok dengan laporan keuangan pada data uji. Sepuluh pemeriksaan serentak untuk insiden yang sama menghasilkan satu pesan simulasi.
 

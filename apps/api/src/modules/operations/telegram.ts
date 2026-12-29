@@ -55,7 +55,6 @@ export class Telegram {
                 OR: [
                   { delivery: { started: { lte: cutoff } } },
                   {
-                    delivery: null,
                     payment: {
                       receipts: {
                         some: { primary: true, paidAt: { lte: cutoff } },

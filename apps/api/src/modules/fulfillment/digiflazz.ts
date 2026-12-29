@@ -9,6 +9,7 @@ import {
   demoWallet,
   fixture,
   isVoucher,
+  localPayments,
 } from '../catalog/provider'
 
 export const voucherPattern = /^DEMO-[A-F0-9]{12}$/
@@ -42,6 +43,12 @@ export async function send(o: Order, ref: string): Promise<Result> {
     buyer_sku_code: o.supplierCode,
     customer_no: target(o),
   }
+  if (
+    o.supplierCode === 'GAME85' &&
+    process.env.FIXTURE_GAME85_FAILURE === 'true' &&
+    localPayments()
+  )
+    return { ...details, status: 'Gagal', rc: '02' }
   if (fixture())
     return {
       ...details,
