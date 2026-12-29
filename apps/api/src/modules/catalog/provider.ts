@@ -139,6 +139,9 @@ export function fixture() {
     throw Error('SUPPLIER')
   return true
 }
+export function localPayments() {
+  return fixture() && process.env.DOKU_SANDBOX !== 'true'
+}
 export async function read(kind: string) {
   const catalog = kind === 'catalog'
   if (fixture()) {
@@ -162,7 +165,6 @@ export async function read(kind: string) {
       ['DATA-7', 'Data', 'Seluler A', '5 GB 7 hari'],
       ['DATA-30', 'Data', 'Seluler A', '5 GB 30 hari'],
       ['PLN-20', 'PLN', 'PLN', 'Token 20.000'],
-      [demoWallet.code, 'E-wallet', demoWallet.brand, 'Saldo 10.000'],
     ].map(([buyer_sku_code, category, brand, product_name]) => ({
       ...games[0],
       buyer_sku_code,
@@ -171,7 +173,12 @@ export async function read(kind: string) {
       product_name,
       price: category === 'PLN' ? 20000 : 10000,
     }))
-    const codes = [...vouchers, ...bills].map((v) => ({
+    if (!localPayments()) return [...games, ...extras]
+    const codes = [
+      { ...demoWallet, category: 'E-wallet', name: 'Saldo 10.000', cost: 10000 },
+      ...vouchers,
+      ...bills,
+    ].map((v) => ({
       ...games[0],
       buyer_sku_code: v.code,
       category: v.category,

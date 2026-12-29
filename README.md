@@ -222,6 +222,17 @@ Mode simulasi menyediakan 21 SKU dan saldo Rp40.000 tanpa akses jaringan supplie
 3. Untuk menguji kedaluwarsa, biarkan sesi tanpa pembayaran. Jam perangkat hanya mengendalikan tampilan. Server melepaskan cadangan setelah status final terkonfirmasi. Pemeriksaan pembayaran dijadwalkan per menit.
 4. `POST /api/v1/payments` memerlukan sesi pemilik invoice (tamu atau pelanggan), CSRF, Origin, Idempotency-Key UUID dan body `{"invoice":"..."}`. Jika menerima 202 PAYMENT_VERIFYING, baca invoice yang sama. Hindari mencatat URL pembayaran atau isi webhook. Kasus pengecualian tersimpan di tabel Review.
 
+### DOKU Sandbox dengan supplier simulasi
+
+Untuk menguji QRIS tanpa akun DigiFlazz, gunakan `SUPPLIER=fixture` dan `DOKU_SANDBOX=true`. Jika opsi ini kosong atau `false`, supplier simulasi tetap memakai halaman pembayaran lokal. Dengan `SUPPLIER=digiflazz`, pembayaran selalu memakai DOKU Sandbox. Tidak ada mode pembayaran produksi.
+
+1. Masuk ke [DOKU Sandbox](https://sandbox.doku.com/bo/login). Di **Settings → API Keys**, salin **Client ID** ke `DOKU_CLIENT_ID` dan **Active Secret Key** ke `DOKU_SECRET` di `apps/api/.env`. Kolom **API Key**, kunci publik dan **SNAP Settings** tidak dipakai untuk Checkout Non-SNAP. Jangan gunakan kredensial produksi.
+2. Pakai database atau skema PostgreSQL kosong tersendiri di `DATABASE_URL`, misalnya dengan parameter `schema=doku_sandbox`. Skema ini terikat pada Client ID sandbox dan supplier simulasi. Simpan konfigurasi lokal sebelumnya untuk kembali ke simulasi. Jalankan `bun run db` dan `bun run build:api`, lalu siapkan admin dan SKU seperti pada panduan lokal.
+3. Pastikan QRIS tersedia di akun uji. Atur [Notification URL](https://developers.doku.com/get-started-with-doku-api/notification/setup-notification-url) ke `https://<host-api-uji>/api/v1/webhooks/doku` yang dapat dijangkau DOKU. Pertahankan path, header tanda tangan dan body asli. Atur `WEB_ORIGIN` ke origin web uji. Halaman kembali ke invoice tidak mengonfirmasi pembayaran.
+4. Jalankan `bun run dev`. Buat invoice GAME85 dan pilih **Lanjut ke DOKU**. Pastikan browser membuka `sandbox.doku.com`. Gunakan [simulator DOKU](https://developers.doku.com/accept-payments/doku-checkout/integration-guide/simulate-payment-and-notification) dan periksa satu penerimaan serta satu pengiriman simulasi. Jika notifikasi belum masuk, periksa invoice dan pengaturan webhook. Jangan membayar ulang.
+
+Dalam mode ini, API menolak `payments/simulate`. Katalog simulasi hanya menyediakan game, pulsa, paket data dan token PLN. E-wallet, voucher dan tagihan demo tetap khusus simulasi lokal.
+
 ### Staging dengan akun uji
 
 - Gunakan database terpisah, `SUPPLIER=digiflazz`, `DIGIFLAZZ_USERNAME`, `DIGIFLAZZ_KEY`, `DIGIFLAZZ_WEBHOOK_SECRET`, `DOKU_CLIENT_ID` dan `DOKU_SECRET` khusus pengujian. Jangan gunakan NODE_ENV=production. Setel WEB_ORIGIN ke origin HTTPS toko dan SUPPORT_URL ke tautan HTTPS resmi bila tersedia.

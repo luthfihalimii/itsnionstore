@@ -16,7 +16,7 @@ import { Reconciliation } from './modules/operations/reconciliation'
 import { Worker } from './jobs/worker'
 import { Payments } from './modules/payments/payments'
 import { Webhooks } from './modules/payments/webhooks'
-import { configure } from './modules/payments/doku'
+import { client, configure } from './modules/payments/doku'
 import { Expiry } from './modules/orders/expire'
 import { Shop } from './modules/catalog/shop'
 import { Orders, checkOrderSettings } from './modules/orders/orders'
@@ -33,9 +33,9 @@ import type { Request, Response, NextFunction } from 'express'
 import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { Auth, Guard } from './modules/auth/auth'
-import { key } from './modules/auth/security'
+import { hash, key } from './modules/auth/security'
 import { CatalogController } from './modules/catalog/catalog'
-import { fixture } from './modules/catalog/provider'
+import { fixture, localPayments } from './modules/catalog/provider'
 import { Scheduler } from './modules/catalog/sync'
 import { db, amount, setting } from './db'
 
@@ -93,10 +93,11 @@ export async function createApp(jobs = true) {
   key()
   checkOrderSettings()
   configure()
-  const source = fixture()
-    ? 'fixture'
-    : 'digiflazz:' + setting('DIGIFLAZZ_USERNAME')
-  if (source !== 'fixture') setting('DIGIFLAZZ_KEY')
+  let source = 'fixture'
+  if (!fixture()) {
+    source = 'digiflazz:' + setting('DIGIFLAZZ_USERNAME')
+    setting('DIGIFLAZZ_KEY')
+  } else if (!localPayments()) source = 'fixture:doku:' + hash(client())
   for (const k of [
     'CHANNEL_FEE',
     'MIN_MARGIN',
@@ -112,7 +113,7 @@ export async function createApp(jobs = true) {
   })
   if (!bound.count)
     throw Error(
-      'Gunakan database terpisah untuk setiap akun supplier dan simulasi.',
+      'Gunakan database terpisah untuk setiap akun supplier, simulasi lokal dan DOKU Sandbox.',
     )
   const app = await NestFactory.create(jobs ? App : AdminModule, {
     rawBody: true,
