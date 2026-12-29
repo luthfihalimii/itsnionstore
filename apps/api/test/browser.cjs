@@ -897,7 +897,17 @@ module.exports = async function browserTest(t, root, mail) {
     await fill('Nomor HP tambahan', '081200001234')
     await text('Subtotal utama')
     await widths()
+    await db.sku.update({
+      where: { code: 'PULSA-A' },
+      data: { markup: 3000, version: { increment: 1 } },
+    })
     await click('Buat invoice · Rp25.000')
+    await click('Gunakan harga normal · Rp13.000')
+    assert.equal(await extra.count(), 0)
+    await click('Tambah pulsa atau paket data')
+    await extra.selectOption({ index: 1 })
+    await fill('Nomor HP tambahan', '081200001234')
+    await click('Buat invoice · Rp25.500')
     await text('Rincian bundel')
     await widths()
     assert(!(await page.locator('body').innerText()).includes('081200001234'))

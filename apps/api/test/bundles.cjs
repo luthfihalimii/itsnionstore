@@ -138,6 +138,7 @@ module.exports = async (t, db, api, call, password) => {
           data: { due: new Date(0) },
         })
         await worker.run()
+        assert.deepEqual(refs, [a.ref, b.ref, b.ref])
         await deliver(order.id)
         assert.deepEqual(refs, [a.ref, b.ref, b.ref])
       } finally {
@@ -152,6 +153,25 @@ module.exports = async (t, db, api, call, password) => {
       assert.equal(summary.fulfillmentStatus, 'PARTIAL')
       assert.equal(summary.receipts[0].refundable, '12500')
       assert.equal(summary.actualCost, '10000')
+      const { paymentLabel } =
+        await import('../../web/app/composables/store.ts')
+      assert.equal(
+        paymentLabel(await visit(path)),
+        'Sebagian produk berhasil dikirim.',
+      )
+      const proof = await db.review.create({
+        data: {
+          identity: 'MISSING_RESULT:' + order.id + ':',
+          reason: 'MISSING_RESULT',
+          orderId: order.id,
+          blocks: false,
+          opened: new Date(),
+        },
+      })
+      assert.match(
+        paymentLabel(await visit(path)),
+        /Sebagian.*Bukti masih diperiksa/,
+      )
       assert(!JSON.stringify(summary).includes(extra.phone))
       assert.deepEqual(
         summary.lines.map((l) => l.status),
@@ -169,6 +189,10 @@ module.exports = async (t, db, api, call, password) => {
         '12500',
       )
       await post('refunds/' + refund.id + '/start', { password })
+      assert.match(
+        paymentLabel(await visit(path)),
+        /Refund sedang diproses.*Bukti masih diperiksa/,
+      )
       const confirm = {
         password,
         returned: new Date().toISOString(),
@@ -185,6 +209,18 @@ module.exports = async (t, db, api, call, password) => {
       assert(!JSON.stringify(ticket).includes(extra.phone))
       assert.equal(ticket.refunds[0].amount, '12500')
       assert.equal(ticket.fulfillmentStatus, 'PARTIAL')
+      assert.match(
+        paymentLabel(ticket),
+        /sudah dikembalikan.*Bukti masih diperiksa/,
+      )
+      await db.review.update({
+        where: { id: proof.id },
+        data: { resolved: new Date() },
+      })
+      assert.doesNotMatch(
+        paymentLabel(await visit(path)),
+        /Bukti masih diperiksa/,
+      )
       assert.equal(
         await db.orderLine.count({ where: { refundId: refund.id } }),
         1,
@@ -215,6 +251,71 @@ module.exports = async (t, db, api, call, password) => {
     assert.equal((await api(path)).actualCost, '20000')
     assert.equal(await db.reservation.count({ where: { releasedAt: null } }), 0)
   })
+  await t.test(
+    'F57 biaya susulan hanya didebit sekali dan menghormati waktu sinkronisasi saldo',
+    async () => {
+      const { invoice } = await create(base)
+      const {
+        id,
+        lines: [a, b],
+      } = await db.order.findUniqueOrThrow({
+        where: { invoice },
+        include: { lines: { orderBy: { position: 'asc' } } },
+      })
+      const send = digi.send
+      const first = await send(a, a.ref)
+      const second = await send(b, b.ref)
+      const account = () => db.account.findUniqueOrThrow({ where: { id: 1 } })
+      const reservation = () =>
+        db.reservation.findUniqueOrThrow({ where: { orderId: id } })
+      const callback = (response) =>
+        db.$transaction((tx) => result(tx, response))
+      const before = await account()
+      try {
+        digi.send = async (...args) => ({
+          ...(await send(...args)),
+          price: undefined,
+        })
+        await pay(invoice)
+      } finally {
+        digi.send = send
+      }
+      const path = 'orders/' + invoice
+      assert.equal((await api(path)).fulfillmentStatus, 'SUCCESS')
+      assert.equal((await reservation()).amount, a.maxCost + b.maxCost)
+      await callback({ ...first, price: 'invalid' })
+      assert.equal((await account()).debit, before.debit)
+      await Promise.all([callback(first), callback(first)])
+      assert.equal((await account()).debit, before.debit + a.cost)
+      assert.equal((await reservation()).amount, b.maxCost)
+      assert.equal((await reservation()).releasedAt, null)
+      assert.equal((await api(path)).actualCost, null)
+      await db.account.update({
+        where: { id: 1 },
+        data: { observed: new Date() },
+      })
+      await callback(second)
+      await callback(second)
+      assert.equal((await account()).debit, before.debit + a.cost)
+      assert.ok((await reservation()).releasedAt)
+      const summary = await api(path)
+      assert.equal(summary.actualCost, String(a.cost + b.cost))
+      assert.equal(
+        summary.history.filter((h) => h.action === 'BUNDLE_SUCCESS').length,
+        2,
+      )
+      assert.equal(
+        summary.history.filter((h) => h.action === 'DELIVERY_SUCCESS').length,
+        1,
+      )
+      assert.equal(
+        await db.orderLine.count({
+          where: { orderId: id, debitPending: true },
+        }),
+        1,
+      )
+    },
+  )
   await t.test(
     'F57 kedaluwarsa membatalkan kedua baris tanpa pengiriman',
     async () => {

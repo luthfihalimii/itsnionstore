@@ -340,6 +340,7 @@ function invoice(
       : {}),
     currency: 'IDR',
     caseStatus: blocked ? 'OPEN' : 'NONE',
+    proofUnderReview: !!missingProof,
     additionalPayments:
       o.paymentStatus !== 'PAID'
         ? []

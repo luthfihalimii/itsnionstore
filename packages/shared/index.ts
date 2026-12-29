@@ -191,6 +191,7 @@ export interface Ticket {
     | 'FAILED'
     | 'CANCELLED'
   caseStatus: 'NONE' | 'OPEN' | 'RESOLVED'
+  proofUnderReview: boolean
   additionalPayments: string[]
   refunds: {
     primary: boolean

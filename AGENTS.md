@@ -50,6 +50,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 8. **Reservasi saldo** dilepaskan lewat scheduler setelah tenggat/status final, bukan oleh klien.
 9. **Bundel:** satu invoice dan satu pembayaran utama. Kunci harga dan alokasi per komponen. Gunakan referensi supplier yang sama saat memeriksa baris tanpa hasil final. Jangan kirim ulang baris sukses. Refund utama setelah seluruh hasil final hanya sebesar jumlah subtotal gagal. Pertahankan penerimaan asli dan bukti refund.
 10. **Zona waktu:** jadwal dan laporan bisnis memakai `Asia/Jakarta`.
+11. **Biaya bundel susulan:** lengkapi biaya kosong sekali per referensi tanpa mengulang pengiriman atau manfaat. Lepaskan reservasi komponen dan hindari debit ganda jika saldo supplier sudah diperbarui setelah komponen selesai.
 
 ## Aturan keamanan
 

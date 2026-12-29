@@ -22,14 +22,21 @@ export async function result(
   expected?: string,
 ) {
   const ref = typeof r?.ref_id === 'string' ? r.ref_id : ''
-  const line = await tx.orderLine.findUnique({
+  const match = await tx.orderLine.findUnique({
     where: { ref: expected || ref },
+    select: { orderId: true },
   })
-  const delivery = await tx.delivery.findUnique({
-    where: line ? { orderId: line.orderId } : { ref: expected || ref },
-  })
+  const target =
+    match ??
+    (await tx.delivery.findUnique({
+      where: { ref: expected || ref },
+      select: { orderId: true },
+    }))
+  if (!target) return review(tx, 'UNKNOWN_REFERENCE', undefined, eventId)
+  const o = await locked(tx, target.orderId)
+  const delivery = o.delivery
   if (!delivery) return review(tx, 'UNKNOWN_REFERENCE', undefined, eventId)
-  const o = await locked(tx, delivery.orderId)
+  const line = o.lines.find((l) => l.ref === (expected || ref))
   if (
     ref !== (line?.ref ?? delivery.ref) ||
     r.buyer_sku_code !== (line ?? o).supplierCode ||
@@ -40,6 +47,16 @@ export async function result(
   const failed = r.status === 'Gagal' && r.rc === '02'
   if (!success && !failed) return
   const final = success ? 'SUCCESS' : 'FAILED'
+  const now = new Date()
+  let actual: bigint | null = null
+  if (success) {
+    try {
+      const value = integer(r.price)
+      if (value > 0) actual = BigInt(value)
+    } catch {
+      actual = null
+    }
+  }
   const value = typeof r.sn === 'string' ? r.sn.trim() : ''
   const serial =
     o.category === 'Token PLN'
@@ -52,6 +69,21 @@ export async function result(
   if (line?.finished) {
     if (line.status !== final)
       return review(tx, 'CONFLICTING_RESULT', o, eventId)
+    if (actual && line.actualCost === null) {
+      // A newer supplier balance already includes this completed line.
+      const { observed } = await tx.account.findUniqueOrThrow({
+        where: { id: 1 },
+      })
+      const entry = await tx.orderLine.update({
+        where: { ref },
+        data: {
+          actualCost: actual,
+          debitPending: !observed || observed <= line.finished,
+        },
+      })
+      await settleLineCost(tx, o, entry, now)
+      await change(tx, o, 'BUNDLE_COST_RECEIVED')
+    }
     if (success && serial && !line.serial) {
       await tx.orderLine.update({ where: { ref }, data: { serial } })
       if (line.category === 'Game')
@@ -75,16 +107,6 @@ export async function result(
       await change(tx, o, 'RESULT_RECEIVED')
     }
     return
-  }
-  const now = new Date()
-  let actual: bigint | null = null
-  if (success) {
-    try {
-      const value = integer(r.price)
-      if (value > 0) actual = BigInt(value)
-    } catch {
-      actual = null
-    }
   }
   if (line) {
     await finishLine(tx, o, line, final, actual, serial, now)
@@ -160,43 +182,11 @@ async function finishLine(
     position: line.position,
     amount: String(line.total),
   })
-  const lines = o.lines.map((l) => (l.ref === entry.ref ? entry : l))
-  const complete = lines.every((l) => l.finished)
-  const sent = lines.filter((l) => l.status === 'SUCCESS')
-  const known = sent.every((l) => l.actualCost)
-  if (actualCost)
-    await tx.account.update({
-      where: { id: 1 },
-      data: { debit: { increment: actualCost } },
-    })
-  if (actualCost || !success)
-    await tx.reservation.update({
-      where: { orderId: o.id },
-      data: {
-        amount: complete && known ? undefined : { decrement: line.maxCost },
-        releasedAt: complete && known ? now : null,
-      },
-    })
-  if (success && (!actualCost || actualCost > line.maxCost))
-    await review(tx, 'SUPPLIER_COST', o, undefined, undefined, false)
   if (success && !serial && line.category === 'Game')
     await review(tx, 'MISSING_RESULT', o, undefined, undefined, false)
-  if (!complete) return change(tx, o, 'BUNDLE_PROGRESS')
+  const final = await settleLineCost(tx, o, entry, now)
+  if (!final) return change(tx, o, 'BUNDLE_PROGRESS')
   await clearPending(tx, o.id, now)
-  const final = !sent.length
-    ? 'FAILED'
-    : sent.length === lines.length
-      ? 'SUCCESS'
-      : 'PARTIAL'
-  await tx.delivery.update({
-    where: { orderId: o.id },
-    data: {
-      finished: now,
-      actualCost: known
-        ? sent.reduce((sum, l) => sum + l.actualCost!, 0n)
-        : null,
-    },
-  })
   await change(tx, o, 'DELIVERY_' + final, { fulfillmentStatus: final })
   if (final === 'SUCCESS') await delivered(tx, o, now)
   else
@@ -205,6 +195,51 @@ async function finishLine(
       data: { state: 'CANCELLED' },
     })
   await queueEmail(tx, o, final)
+}
+
+async function settleLineCost(tx: Tx, o: Locked, entry: OrderLine, now: Date) {
+  const lines = o.lines.map((l) => (l.ref === entry.ref ? entry : l))
+  const complete = lines.every((l) => l.finished)
+  const sent = lines.filter((l) => l.status === 'SUCCESS')
+  const known = sent.every((l) => l.actualCost !== null)
+  if (entry.debitPending && entry.actualCost)
+    await tx.account.update({
+      where: { id: 1 },
+      data: { debit: { increment: entry.actualCost } },
+    })
+  if (entry.actualCost || entry.status === 'FAILED')
+    await tx.reservation.update({
+      where: { orderId: o.id },
+      data:
+        complete && known
+          ? { releasedAt: now }
+          : { amount: { decrement: entry.maxCost } },
+    })
+  if (
+    entry.status === 'SUCCESS' &&
+    (!entry.actualCost || entry.actualCost > entry.maxCost)
+  )
+    await review(tx, 'SUPPLIER_COST', o, undefined, undefined, false)
+  if (!complete) return
+  if (known && sent.every((l) => l.actualCost! <= l.maxCost))
+    await tx.review.updateMany({
+      where: { orderId: o.id, reason: 'SUPPLIER_COST', resolved: null },
+      data: { resolved: now },
+    })
+  await tx.delivery.update({
+    where: { orderId: o.id },
+    data: {
+      finished: o.delivery?.finished ?? now,
+      actualCost: known
+        ? sent.reduce((sum, l) => sum + l.actualCost!, 0n)
+        : null,
+    },
+  })
+  return !sent.length
+    ? 'FAILED'
+    : sent.length === lines.length
+      ? 'SUCCESS'
+      : 'PARTIAL'
 }
 
 export const deliveryDue = (d: { lastSent: Date; checks: number }) =>

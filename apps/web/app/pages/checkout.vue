@@ -381,9 +381,10 @@ async function submit() {
       }
       return
     }
+    const bundle = !!extra.value
     if (
       reason.data?.code === 'LOYALTY_CHANGED' ||
-      (member.value && reason.data?.code === 'PRICE_CHANGED')
+      (!bundle && member.value && reason.data?.code === 'PRICE_CHANGED')
     ) {
       removePromo()
       reviewNormal.value = true
@@ -393,7 +394,7 @@ async function submit() {
       if (reason.data?.code === 'LOYALTY_CHANGED') return
     }
     if (
-      extra.value &&
+      bundle &&
       ['PRICE_CHANGED', 'SKU_UNAVAILABLE'].includes(reason.data?.code ?? '')
     ) {
       removeExtra()
@@ -402,7 +403,7 @@ async function submit() {
       reviewNormal.value = true
       error.value =
         'Isi atau harga bundel berubah. Periksa harga produk utama dan pilih ulang produk tambahan.'
-      return
+      if (reason.data?.code === 'SKU_UNAVAILABLE') return
     }
     if (reason.data?.code === 'NICKNAME_REQUIRED') d.nickname = undefined
     if (
@@ -433,6 +434,11 @@ async function submit() {
           current.name === d.product.name &&
           current.zone === d.product.zone
         ) {
+          if (bundle) {
+            draft.value = { ...d, product: current, choice: item }
+            if (customer.value?.id) await checkMember()
+            return
+          }
           offer.value = current
           await nextTick()
           document.getElementById('change')?.focus()

@@ -12,6 +12,10 @@ Jalankan migrasi `202612280002_bundle` setelah migrasi loyalitas. Terapkan API, 
 4. Buka **Admin → Pesanan** dan periksa rincian bundel. Untuk status **Terkirim sebagian**, tinjau jumlah refund berdasarkan subtotal bersih komponen gagal. Jika semua gagal, kembalikan seluruh penerimaan utama. Setelah kedua hasil final, ikuti alur pengajuan, transfer manual satu kali dan konfirmasi bukti. Pembayaran tambahan tetap ditangani terpisah. Potongan saldo yang terpakai dikembalikan hanya bila produk utama gagal dan refund utama terkonfirmasi.
 5. Laporan memakai kategori **Bundel**. Penjualan dan modal komponen sukses dicatat saat hasil terakhir final, dengan biaya kanal satu kali. Refund dicatat pada tanggal konfirmasi WIB. Penerimaan asli tetap utuh. Uji alur parsial bersama petugas refund di sandbox sebelum aktivasi produksi.
 
+Jika harga bundel berubah, checkout memuat ulang harga produk utama. Periksa harga baru dan pilih kembali produk tambahan sebelum membuat invoice. Pada pengiriman parsial, pemberitahuan pemeriksaan bukti tetap terlihat selama kasus bukti terbuka, termasuk saat refund diproses.
+
+Jika supplier mengonfirmasi pengiriman tanpa biaya yang valid, sistem tetap mencadangkan saldo untuk komponen itu. Callback sukses berikutnya dengan referensi, SKU dan tujuan yang cocok dapat melengkapi biaya satu kali. Jika saldo supplier sudah disinkronkan setelah pengiriman, biaya itu masuk ke laporan tanpa mengurangi saldo lagi.
+
 **Blog dan panduan game (F58)**
 
 Buka **Admin → Konten toko → Artikel**. Isi lokasi ID pemain, zona dan persyaratan produk. Pilih produk terkait dan buka **Pratinjau artikel**. Gunakan **Terbitkan** dan periode WIB untuk penjadwalan. Menyimpan **Arsipkan artikel** menyembunyikan artikel, URL publik dan banner terkait. Hapus centang untuk mengembalikannya sebagai draf. Jika produk tidak lagi memiliki SKU aktif, artikel mengarahkan pembaca ke katalog umum. Pratinjau tetap di panel admin.
