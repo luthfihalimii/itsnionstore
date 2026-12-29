@@ -157,6 +157,10 @@ model OrderLine {
 }
 
 model Order {
+  billId            String?
+  billPeriod        String?
+  billPenalty       BigInt?
+  billExpiresAt     DateTime?
   lines OrderLine[]
   benefit String?
   memberTier String?

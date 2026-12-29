@@ -1,3 +1,12 @@
+export const voucherCategories = [
+  'Voucher game',
+  'Voucher aplikasi',
+  'Voucher hiburan',
+]
+export function isVoucher(category?: string | null) {
+  return !!category && voucherCategories.includes(category)
+}
+
 export type Mode = 'RP' | 'PERCENT'
 export type Mapping = 'ID' | 'ID_ZONE' | 'ID_PIPE_ZONE'
 export interface Product {
@@ -24,6 +33,8 @@ export interface Price {
 }
 export interface Specification {
   verified: boolean
+  terms?: string
+  verifiedAt?: string
   prefixes?: string
   quota?: string
   days?: number
@@ -33,6 +44,7 @@ export interface Specification {
   digits?: number
 }
 export interface Sku {
+  voucher?: { nominal: string; terms: string }
   spec: Specification | null
   id: string
   version: number
@@ -100,7 +112,23 @@ export interface Listing {
   products: Card[]
   hasMore: boolean
 }
+export interface Bill {
+  period: string
+  principal: string
+  penalty: string
+  serviceFee: string
+  expiresAt: string
+}
+export interface BillQuote extends Bill {
+  proof: string
+  total: string
+  priceVersion: number
+}
 export interface Choice {
+  group?: string
+  provider?: string
+  interruption?: string
+  walletFee?: string
   operator?: string
   terms?: string
   prefixes?: string[]
@@ -120,6 +148,11 @@ export interface Detail extends Card {
   guide: string
 }
 export type Benefit = 'member' | 'points' | 'cashback' | 'referral'
+export interface DiscountInput {
+  skuId: string
+  billNumber?: string
+  billProof?: string
+}
 export interface MemberQuote {
   version: number
   tier: string
@@ -131,6 +164,7 @@ export interface MemberQuote {
   redeemCap: number
 }
 export interface Purchase {
+  billProof?: string
   extra?: {
     skuId: string
     phone: string
@@ -156,6 +190,8 @@ export interface Purchase {
   }
 }
 export interface Ticket {
+  bill?: Bill & { receipt: string | null }
+  category: string
   lines?: {
     position: number
     product: string

@@ -5,7 +5,10 @@ const emit = defineEmits<{ saved: [sku: Sku] }>()
 const { api } = useAdmin()
 const pln = ['pln', 'token pln'].includes(props.sku.category.toLowerCase())
 const plan = ['data', 'paket data'].includes(props.sku.category.toLowerCase())
-const form = reactive<Specification>({ ...props.sku.spec, verified: false })
+const form = reactive<Specification>({
+  ...(isVoucher(props.sku.category) ? {} : props.sku.spec),
+  verified: false,
+})
 const error = ref(''),
   saved = ref(false),
   busy = ref(false)
@@ -32,7 +35,10 @@ async function save() {
 <template>
   <form class="panel" @submit.prevent="save">
     <h2>{{ sku.brand }} · {{ sku.code }} · {{ sku.name }}</h2>
-    <p>
+    <p v-if="sku.spec?.verifiedAt">
+      Verifikasi terakhir {{ wib(sku.spec.verifiedAt) }}.
+    </p>
+    <p v-else>
       {{
         sku.active
           ? 'Nonaktifkan SKU untuk mengubah spesifikasi.'
@@ -63,6 +69,19 @@ async function save() {
             v-model.number="form.digits"
         /></label>
       </div>
+      <p v-else-if="billCategories.includes(sku.category)">
+        Periksa jenis layanan, penyedia dan izin simulasi tagihan. Gunakan nomor
+        uji 10 digit.
+      </p>
+      <template v-else-if="isVoucher(sku.category)">
+        <p>
+          {{ sku.voucher?.terms || 'Ketentuan belum tersedia. Periksa SKU.' }}
+        </p>
+        <p v-if="sku.category === 'Voucher aplikasi'">
+          Verifikasi ketersediaan dan izin distribusi simulasi berlaku 24 jam.
+          Nonaktifkan SKU untuk memperbarui verifikasi.
+        </p>
+      </template>
       <label v-else
         >Awalan nomor operator, pisahkan dengan koma<UInput
           v-model="form.prefixes"
@@ -100,8 +119,11 @@ async function save() {
         </p></template
       >
       <label class="verify"
-        ><input type="checkbox" v-model="form.verified" required />Saya sudah
-        mencocokkan spesifikasi dan nominal dengan informasi seller.</label
+        ><input type="checkbox" v-model="form.verified" required />{{
+          isVoucher(sku.category)
+            ? 'Saya sudah memeriksa ketersediaan, izin distribusi simulasi dan syarat akun untuk wilayah ini.'
+            : 'Saya sudah mencocokkan spesifikasi dan nominal dengan informasi seller.'
+        }}</label
       >
       <UButton
         v-if="!sku.active"

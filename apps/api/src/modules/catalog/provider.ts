@@ -1,5 +1,135 @@
 import { createHash } from 'node:crypto'
 import { setting } from '../../db'
+export const demoWallet = {
+  code: 'WALLET-10',
+  brand: 'Dompet Demo',
+  nominal: '10000',
+}
+export { isVoucher, voucherCategories } from '@topup/shared'
+const bills = [
+  {
+    code: 'BILL-PLN',
+    category: 'PLN Pascabayar',
+    brand: 'Listrik Demo',
+    group: 'Pascabayar',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-PDAM-A',
+    category: 'PDAM',
+    brand: 'Air Utara Demo',
+    group: 'Kota Utara',
+    penalty: 500,
+  },
+  {
+    code: 'BILL-PDAM-B',
+    category: 'PDAM',
+    brand: 'Air Selatan Demo',
+    group: 'Kota Selatan',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-BPJS',
+    category: 'BPJS',
+    brand: 'Kesehatan Demo',
+    group: 'Mandiri',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-NET-A',
+    category: 'Internet',
+    brand: 'Serat Demo',
+    group: 'Fiber rumah',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-NET-B',
+    category: 'Internet',
+    brand: 'Radio Demo',
+    group: 'Nirkabel',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-CREDIT',
+    category: 'Angsuran',
+    brand: 'Kredit Demo',
+    group: 'Multifinance',
+    penalty: 1000,
+  },
+].map((b) => ({
+  ...b,
+  name: b.group + ' · ' + b.brand,
+  cost: 10000 + b.penalty,
+}))
+export const billCategories = [...new Set(bills.map((b) => b.category))]
+export function demoBill(code: string) {
+  return bills.find((b) => b.code === code)
+}
+const vouchers = [
+  {
+    code: 'VOUCHER-10',
+    category: 'Voucher game',
+    brand: 'Arena Demo',
+    nominal: '10000',
+    name: 'Voucher Arena Demo Rp10.000',
+    cost: 10000,
+    terms:
+      'Indonesia · PC · Tukarkan sekali di menu Voucher Arena Demo dalam 30 hari sejak pengiriman.',
+  },
+  {
+    code: 'STEAM-ID',
+    category: 'Voucher game',
+    brand: 'Steam Wallet Demo',
+    nominal: 'IDR 10000',
+    name: 'Steam Wallet Demo · IDR 10.000',
+    cost: 10000,
+    terms:
+      'Indonesia · Akun Steam Indonesia dengan dompet IDR. Masukkan kode di menu dompet simulasi dalam 30 hari.',
+  },
+  {
+    code: 'STEAM-US',
+    category: 'Voucher game',
+    brand: 'Steam Wallet Demo',
+    nominal: 'USD 1',
+    name: 'Steam Wallet Demo · USD 1',
+    cost: 16000,
+    terms:
+      'Amerika Serikat · Akun Steam Amerika Serikat dengan dompet USD. Masukkan kode di menu dompet simulasi dalam 30 hari.',
+  },
+  {
+    code: 'PLAY-ID',
+    category: 'Voucher aplikasi',
+    brand: 'Google Play Demo',
+    nominal: 'IDR 10000',
+    name: 'Google Play Demo · IDR 10.000',
+    cost: 10000,
+    terms:
+      'Indonesia · Akun Android wilayah Indonesia, saldo IDR. Gunakan menu Tukar kode simulasi dalam 30 hari.',
+  },
+  {
+    code: 'FILM-TRIAL',
+    category: 'Voucher hiburan',
+    brand: 'Sinema Demo',
+    nominal: 'Trial 7',
+    name: 'Sinema Demo · Uji coba 7 hari',
+    cost: 5000,
+    terms:
+      'Indonesia · Khusus akun baru. Aktif 7 hari. Pilih Mulai uji coba dan masukkan kode dalam 30 hari.',
+  },
+  {
+    code: 'FILM-RENEW',
+    category: 'Voucher hiburan',
+    brand: 'Sinema Demo',
+    nominal: 'Renew 30',
+    name: 'Sinema Demo · Perpanjangan 30 hari',
+    cost: 20000,
+    terms:
+      'Indonesia · Khusus akun aktif. Tambah 30 hari. Pilih Perpanjang dan masukkan kode dalam 30 hari.',
+  },
+]
+export function demoVoucher(code: string) {
+  return vouchers.find((v) => v.code === code)
+}
 export function fixture() {
   if (setting('SUPPLIER') === 'digiflazz') return false
   if (
@@ -32,6 +162,7 @@ export async function read(kind: string) {
       ['DATA-7', 'Data', 'Seluler A', '5 GB 7 hari'],
       ['DATA-30', 'Data', 'Seluler A', '5 GB 30 hari'],
       ['PLN-20', 'PLN', 'PLN', 'Token 20.000'],
+      [demoWallet.code, 'E-wallet', demoWallet.brand, 'Saldo 10.000'],
     ].map(([buyer_sku_code, category, brand, product_name]) => ({
       ...games[0],
       buyer_sku_code,
@@ -40,7 +171,15 @@ export async function read(kind: string) {
       product_name,
       price: category === 'PLN' ? 20000 : 10000,
     }))
-    return [...games, ...extras]
+    const codes = [...vouchers, ...bills].map((v) => ({
+      ...games[0],
+      buyer_sku_code: v.code,
+      category: v.category,
+      brand: v.brand,
+      product_name: v.name,
+      price: v.cost,
+    }))
+    return [...games, ...extras, ...codes]
   }
   const username = setting('DIGIFLAZZ_USERNAME')
   const sign = createHash('md5')

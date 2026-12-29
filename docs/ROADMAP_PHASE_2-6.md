@@ -311,6 +311,14 @@ Perluas katalog berdasarkan permintaan yang tercatat dan kemampuan menelusuri bu
 
 ### Keputusan rilis Phase 4
 
+**F61 · Simulasi lokal** — Dompet Demo hanya menerima SKU WALLET-10 senilai Rp10.000. Uji penolakan nomor dan nominal yang salah, pergantian penyedia, rincian biaya, serta pemeriksaan pengiriman tertunda dengan referensi yang sama. F61 tetap terbuka sampai mitra menyetujui produk dan batas kanal serta pengujian sandbox lulus.
+
+**F62 · Simulasi lokal** — Arena Demo memakai SKU VOUCHER-10 senilai Rp10.000 tanpa ID pemain. Uji akses kode oleh pemilik invoice, perpindahan akses setelah klaim akun, kerahasiaan kode dan penerimaan kode susulan tanpa pengiriman ulang. F62 tetap terbuka sampai hak distribusi, wilayah, platform dan syarat penukaran dikonfirmasi mitra serta pengujian sandbox lulus.
+
+**F63–F65 · Simulasi lokal** — Steam Wallet Demo membedakan wilayah Indonesia (IDR) dan Amerika Serikat (USD). Google Play Demo memerlukan verifikasi distribusi simulasi setiap 24 jam. Sinema Demo membedakan uji coba akun baru dari perpanjangan akun aktif. Nilai dan persyaratan ini hanya untuk data uji. Ketiga fitur tetap terbuka sampai tersedia bukti distribusi resmi dan hasil uji mitra. Sepakati pula penanganan kasus ketika supplier menyatakan sukses tetapi kode tidak pernah diterima, serta pengujian sandbox lulus.
+
+**F66–F70 · Simulasi lokal** — [Panduan tagihan](../README.md#batch-4--simulasi-tagihan-f66f70) mencakup tujuh SKU fiktif, hasil cek lima menit, pencegahan pembayaran ganda lintas sesi dan pemeriksaan manual dengan referensi awal. Kelima fitur tetap terbuka untuk verifikasi izin, jenis tagihan BPJS, perjanjian mitra multifinance dan pengujian sandbox lulus per penyedia. Jangan menerima dana nyata.
+
 Buka per SKU dan per penyedia setelah uji sukses, gangguan, kesalahan tujuan, perubahan nilai dan pelacakan hasil. Matikan hanya kategori yang bermasalah. Pertahankan akses ke bukti lama dan penanganan order terbayar.
 
 ## Phase 5

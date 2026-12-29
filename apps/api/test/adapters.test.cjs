@@ -98,6 +98,60 @@ test('F14 F16 P04 sandbox DOKU, tanda tangan, waktu WIB dan domain', async (t) =
     ),
   )
 })
+test('F61–F70 produk simulasi ditolak sebelum menghubungi DigiFlazz', async (t) => {
+  const { category } = require('../dist/modules/catalog/categories')
+  const outbound = t.mock.method(global, 'fetch', async () => assert.fail())
+  for (const kind of [
+    'PLN Pascabayar',
+    'PDAM',
+    'BPJS',
+    'Internet',
+    'Angsuran',
+  ]) {
+    assert.equal(category(kind), null)
+    await assert.rejects(
+      digi.send({ ...order, category: kind }, randomUUID()),
+      /prabayar/,
+    )
+  }
+  await assert.rejects(
+    digi.send({ ...order, supplierCode: 'BILL-PLN' }, randomUUID()),
+    /prabayar/,
+  )
+  const bill = { ...order, billId: 'demo' }
+  await assert.rejects(doku.createSession(bill, randomUUID()), /simulasi/)
+  await assert.rejects(doku.check(bill, randomUUID()), /simulasi/)
+  assert.equal(category('E-wallet'), null)
+  assert.equal(category('Voucher game'), null)
+  assert.equal(category('Voucher aplikasi'), null)
+  assert.equal(category('Voucher hiburan'), null)
+  for (const supplierCode of [
+    'STEAM-ID',
+    'STEAM-US',
+    'PLAY-ID',
+    'FILM-TRIAL',
+    'FILM-RENEW',
+  ])
+    await assert.rejects(
+      digi.send({ ...order, category: 'Game', supplierCode }, randomUUID()),
+      /hanya tersedia dalam simulasi/,
+    )
+  await assert.rejects(
+    digi.send(
+      { ...order, category: 'Voucher game', supplierCode: 'VOUCHER-10' },
+      randomUUID(),
+    ),
+    /hanya tersedia dalam simulasi/,
+  )
+  await assert.rejects(
+    digi.send(
+      { ...order, category: 'E-wallet', supplierCode: 'WALLET-10' },
+      randomUUID(),
+    ),
+    /hanya tersedia dalam simulasi/,
+  )
+  assert.equal(outbound.mock.callCount(), 0)
+})
 test('F17 F18 P05 DigiFlazz selalu testing, parameter tetap dan max_price terkunci', async (t) => {
   const ref = randomUUID()
   const calls = []

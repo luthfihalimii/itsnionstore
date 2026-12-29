@@ -139,9 +139,11 @@ async function checkout() {
       return
     }
     message.value = 'Sesi pembayaran sedang diperiksa.'
-  } catch {
+  } catch (e) {
     message.value =
-      'Status pembayaran belum diperbarui. Periksa invoice sebelum melanjutkan.'
+      (e as { data?: { code?: string } }).data?.code === 'BILL_CHANGED'
+        ? 'Tagihan berubah. Jangan bayar. Cek ulang setelah invoice kedaluwarsa.'
+        : 'Status pembayaran belum diperbarui. Periksa invoice sebelum melanjutkan.'
   } finally {
     paying.value = false
     await load()
@@ -196,7 +198,12 @@ onUnmounted(() => {
         <p role="status">{{ copy }}</p>
       </div>
       <TokenReveal
-        v-if="data.actions.includes('REVEAL_TOKEN')"
+        v-if="
+          data.actions.includes('REVEAL_TOKEN') ||
+          data.actions.includes('REVEAL_VOUCHER')
+        "
+        :key="data.invoice"
+        :voucher="data.actions.includes('REVEAL_VOUCHER')"
         :invoice="data.invoice"
       />
       <ol class="steps">
@@ -216,16 +223,17 @@ onUnmounted(() => {
         </li>
         <li :class="{ ok: data.fulfillmentStatus === 'SUCCESS' }">
           <strong
-            >{{
-              data.fulfillmentStatus === 'SUCCESS' ? '✓' : '2.'
-            }}
-            Pengiriman</strong
+            >{{ data.fulfillmentStatus === 'SUCCESS' ? '✓' : '2.' }}
+            {{ data.bill ? 'Pelunasan' : 'Pengiriman' }}</strong
           >
           <span>{{
             data.paymentStatus === 'PAID' &&
             data.fulfillmentStatus === 'WAITING_PAYMENT'
               ? 'Ditahan untuk pemeriksaan'
-              : delivery[data.fulfillmentStatus]
+              : data.bill &&
+                  ['PROCESSING', 'QUEUED'].includes(data.fulfillmentStatus)
+                ? 'Sedang diperiksa'
+                : delivery[data.fulfillmentStatus]
           }}</span>
         </li>
       </ol>
@@ -237,6 +245,15 @@ onUnmounted(() => {
         <div>
           <dt>Tujuan</dt>
           <dd>{{ data.destinationMasked }}</dd>
+        </div>
+        <BillDetails
+          v-if="data.bill"
+          :bill="data.bill"
+          :category="data.category"
+        />
+        <div v-if="data.bill?.receipt">
+          <dt>Bukti pelunasan</dt>
+          <dd class="break-all">{{ data.bill.receipt }}</dd>
         </div>
         <div v-if="data.discount">
           <dt>
@@ -313,6 +330,8 @@ onUnmounted(() => {
       <RepeatPurchase
         v-if="
           !data.lines?.length &&
+          !isVoucher(data.category) &&
+          !data.bill &&
           data.fulfillmentStatus === 'SUCCESS' &&
           data.paymentStatus === 'PAID' &&
           !data.refunds.some((r) => r.primary) &&

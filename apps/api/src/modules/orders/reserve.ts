@@ -1,3 +1,5 @@
+import { billChanged, checkBill } from './bills'
+import { billCategories } from '../catalog/provider'
 import { benefits, type Selection } from '../loyalty/pricing'
 import { discountFor, paused } from '../catalog/campaigns'
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common'
@@ -20,7 +22,11 @@ export async function reserve(
   promoCode?: string,
   guestId?: string,
   customerId?: string | null,
-  input: Selection & { extra?: AddOn } = {},
+  input: Selection & {
+    extra?: AddOn
+    billProof?: string
+    destination?: { customerId?: string }
+  } = {},
 ) {
   await lock(tx)
   if (await paused(tx))
@@ -47,6 +53,21 @@ export async function reserve(
       fields: { total: item.price.total, priceVersion: sku.version },
     })
   if (sku.version !== version) throw changed()
+  const billing = billCategories.includes(sku.product.category)
+  if (billing !== !!input.billProof) throw billChanged()
+  const bill = billing
+    ? await checkBill(
+        tx,
+        sku,
+        input.destination?.customerId ?? '',
+        funds.effective,
+        input.billProof,
+      )
+    : undefined
+  if (bill) {
+    sku.cost = bill.cost
+    item.price = bill.pricing
+  }
   const promo = promoCode
     ? await discountFor(tx, promoCode, skuId, item.price, guestId, customerId)
     : null
@@ -75,7 +96,7 @@ export async function reserve(
     if (
       !second?.product ||
       second.id === skuId ||
-      sku.product.category === 'Token PLN' ||
+      !['Game', 'Pulsa', 'Paket data'].includes(sku.product.category) ||
       !['Pulsa', 'Paket data'].includes(second.product.category) ||
       category(second.category) !== second.product.category ||
       !validTarget(second, extra.phone)
@@ -122,6 +143,7 @@ export async function reserve(
     data: { orderId, skuId, amount: maxCost, createdAt: new Date() },
   })
   return {
+    bill: bill?.snapshot,
     addon,
     total,
     maxCost,

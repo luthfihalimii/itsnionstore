@@ -21,7 +21,7 @@
     <p>
       Saat Anda memilih Cek nickname pada game yang didukung, toko mengirim kode
       game, ID pemain dan zona yang diperlukan ke GGapi untuk memeriksa akun.
-      Halaman offline tidak menyimpan invoice atau token.
+      Halaman offline tidak menyimpan invoice, token listrik atau kode voucher.
     </p>
     <p>
       Untuk kampanye terdaftar, toko mencatat kode kampanye, waktu kunjungan,

@@ -50,6 +50,9 @@ function product(
     return {
       skuId: s.id,
       ...describe(s),
+      ...(p.category === 'E-wallet' && item.available
+        ? { walletFee: item.price.total - BigInt(s.label) }
+        : {}),
       priceVersion: s.version,
       total: item.price.total,
       available: item.available,

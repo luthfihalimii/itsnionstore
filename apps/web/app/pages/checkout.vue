@@ -5,11 +5,14 @@ import type {
   Purchase,
   Benefit,
   MemberQuote,
+  BillQuote,
+  DiscountInput,
   Choice,
 } from '@topup/shared'
 const { get, checkout, quote } = useStore()
 const { customer, post, refreshCustomer } = useCustomer()
 const draft = useDraft()
+const voucher = computed(() => isVoucher(draft.value?.product.category))
 const visit = useVisit()
 const extras = ref<(Choice & { name: string })[]>([])
 const extraId = ref(''),
@@ -75,7 +78,7 @@ const reviewNormal = ref(false)
 const member = ref<MemberQuote>()
 const selected = ref<Benefit>()
 const checking = ref(false)
-const quoteFailed = ref(false)
+const quoteError = ref('')
 const saving = computed(() =>
   selected.value ? member.value?.discounts[selected.value] : undefined,
 )
@@ -84,18 +87,24 @@ const options = computed(() =>
     (k) => member.value?.discounts[k] !== '0',
   ),
 )
+function discountInput(d: NonNullable<typeof draft.value>): DiscountInput {
+  return {
+    skuId: d.choice.skuId,
+    ...(d.bill && { billNumber: d.playerId, billProof: d.bill.proof }),
+  }
+}
 async function checkMember() {
   const d = draft.value,
     accountId = customer.value?.id
   selected.value = undefined
   member.value = undefined
-  quoteFailed.value = false
+  quoteError.value = ''
   if (!d || !accountId || attempt.value) return
   checking.value = true
   try {
     const q = await post<
       ({ enabled: true } & MemberQuote) | { enabled: false }
-    >('customer/loyalty/quote', { accountId, skuId: d.choice.skuId })
+    >('customer/loyalty/quote', { accountId, ...discountInput(d) })
     if (
       q.enabled &&
       q.priceVersion === d.choice.priceVersion &&
@@ -104,9 +113,18 @@ async function checkMember() {
       member.value = q
   } catch (e) {
     if (accountId !== customer.value?.id) return
-    quoteFailed.value = true
-    const status = ((e as Error).cause as { status?: number } | undefined)
-      ?.status
+    const cause = (e as Error).cause as
+      { status?: number; data?: { code?: string } } | undefined
+    if (d.bill && cause?.data?.code === 'BILL_CHANGED') {
+      unavailable.value = true
+      error.value = (e as Error).message
+      return
+    }
+    const status = cause?.status
+    quoteError.value =
+      d.bill && (status === 409 || status === 422)
+        ? (e as Error).message
+        : 'Manfaat akun belum bisa dimuat.'
     if (status === 401 || status === 409) {
       try {
         await refreshCustomer()
@@ -172,7 +190,7 @@ async function apply() {
   try {
     const value = code.value.trim().toUpperCase()
     const sent = performance.now()
-    const result = await quote(d.choice.skuId, value)
+    const result = await quote(discountInput(d), value)
     if (
       result.priceVersion !== d.choice.priceVersion ||
       BigInt(result.total) + BigInt(result.discount) !== BigInt(d.choice.total)
@@ -233,10 +251,19 @@ async function reconnect() {
     const item = current.choices.find(
       (c) => c.skuId === d.choice.skuId && c.available,
     )
+    const currentTotal = d.bill
+      ? (
+          await post<BillQuote>('bills/inquiry', {
+            skuId: d.choice.skuId,
+            customerId: d.playerId,
+            billProof: d.bill.proof,
+          })
+        ).total
+      : item?.total
     if (
       !item ||
       item.priceVersion !== d.choice.priceVersion ||
-      item.total !== d.choice.total ||
+      currentTotal !== d.choice.total ||
       current.zone !== d.product.zone ||
       current.nickname !== d.product.nickname
     ) {
@@ -245,13 +272,16 @@ async function reconnect() {
         'Pilihan atau harga berubah saat offline. Pilih kembali nominal.'
     } else if (promo.value || member.value) {
       await checkMember()
+      if (unavailable.value) return
       promo.value = undefined
       reviewNormal.value = true
       error.value = 'Terapkan kembali promo untuk memeriksa potongan terbaru.'
     }
   } catch {
     unavailable.value = true
-    error.value = 'Harga belum bisa diperbarui. Periksa kembali produk.'
+    error.value = d.bill
+      ? 'Tagihan belum bisa dikonfirmasi. Cek ulang tagihan sebelum melanjutkan.'
+      : 'Harga belum bisa diperbarui. Periksa kembali produk.'
   } finally {
     busy.value = false
   }
@@ -288,7 +318,7 @@ async function submit() {
       !validExtra.value ||
       reviewNormal.value ||
       checking.value ||
-      quoteFailed.value)
+      quoteError.value)
   )
     return
   if (promo.value && !attempt.value) {
@@ -315,6 +345,7 @@ async function submit() {
       visit.value && visit.value.until > Date.now()
         ? visit.value.id
         : undefined,
+    billProof: d.bill?.proof,
     nicknameProof: d.nickname?.proof,
     accountId: customer.value?.id,
     loyaltyVersion: member.value?.version,
@@ -334,16 +365,18 @@ async function submit() {
     priceVersion: d.choice.priceVersion,
     destination: d.repeatInvoice
       ? undefined
-      : {
-          ...(d.choice.operator
-            ? { phone: d.playerId }
-            : d.choice.destination === 'Nomor meter'
-              ? { meter: d.playerId }
-              : d.choice.destination === 'ID pelanggan'
-                ? { customerId: d.playerId }
-                : { playerId: d.playerId }),
-          ...(d.zoneId ? { zoneId: d.zoneId } : {}),
-        },
+      : voucher.value
+        ? {}
+        : {
+            ...(d.choice.operator
+              ? { phone: d.playerId }
+              : d.choice.destination === 'Nomor meter'
+                ? { meter: d.playerId }
+                : d.choice.destination === 'ID pelanggan'
+                  ? { customerId: d.playerId }
+                  : { playerId: d.playerId }),
+            ...(d.zoneId ? { zoneId: d.zoneId } : {}),
+          },
   }
   try {
     if (retry) {
@@ -379,6 +412,17 @@ async function submit() {
         unavailable.value = true
         error.value = 'Akun berubah. Buka kembali halaman produk.'
       }
+      return
+    }
+    if (
+      d.bill &&
+      ['PRICE_CHANGED', 'SKU_UNAVAILABLE', 'BILL_CHANGED'].includes(
+        reason.data?.code ?? '',
+      )
+    ) {
+      unavailable.value = true
+      error.value =
+        'Hasil cek berubah atau kedaluwarsa. Cek dan konfirmasi kembali tagihan.'
       return
     }
     const bundle = !!extra.value
@@ -495,26 +539,57 @@ function accept() {
           <dd>{{ draft.product.name }}</dd>
         </div>
         <div>
-          <dt>{{ draft.choice.terms ? 'Paket' : 'Nominal' }}</dt>
+          <dt>
+            {{
+              draft.bill
+                ? 'Penyedia'
+                : voucher
+                  ? 'Voucher'
+                  : draft.choice.terms
+                    ? 'Paket'
+                    : 'Nominal'
+            }}
+          </dt>
           <dd>{{ draft.choice.label }}</dd>
         </div>
         <div v-if="draft.choice.operator">
-          <dt>Operator</dt>
-          <dd>{{ draft.choice.operator }}</dd>
-        </div>
-        <div v-if="draft.choice.terms">
-          <dt>Ketentuan paket</dt>
-          <dd>{{ draft.choice.terms }}</dd>
-        </div>
-        <div>
           <dt>
             {{
-              draft.choice.operator
-                ? 'Nomor HP'
-                : draft.choice.destination || 'ID pemain'
+              draft.product.category === 'E-wallet'
+                ? 'Penyedia e-wallet'
+                : 'Operator'
             }}
           </dt>
-          <dd>{{ draft.playerId }}</dd>
+          <dd>{{ draft.choice.operator }}</dd>
+        </div>
+        <div v-if="draft.choice.walletFee">
+          <dt>Biaya layanan sebelum diskon</dt>
+          <dd>{{ rp(draft.choice.walletFee) }}</dd>
+        </div>
+        <div v-if="draft.choice.terms">
+          <dt>{{ voucher ? 'Ketentuan penukaran' : 'Ketentuan paket' }}</dt>
+          <dd>{{ draft.choice.terms }}</dd>
+        </div>
+        <BillDetails
+          v-if="draft.bill"
+          :bill="draft.bill"
+          :category="draft.product.category"
+        />
+        <div v-if="!voucher">
+          <dt>
+            {{
+              draft.product.category === 'Angsuran'
+                ? 'Nomor kontrak'
+                : draft.choice.operator
+                  ? 'Nomor HP'
+                  : draft.choice.destination || 'ID pemain'
+            }}
+          </dt>
+          <dd>
+            {{
+              draft.bill ? '••••' + draft.playerId.slice(-4) : draft.playerId
+            }}
+          </dd>
         </div>
         <div v-if="draft.zoneId">
           <dt>Zona</dt>
@@ -565,7 +640,7 @@ function accept() {
           !changed &&
           !unavailable &&
           !draft.repeatInvoice &&
-          draft.product.category !== 'Token PLN'
+          ['Game', 'Pulsa', 'Paket data'].includes(draft.product.category)
         "
         class="stack"
       >
@@ -615,9 +690,12 @@ function accept() {
         {{ saleTime(seconds) }}. Kuota dikunci saat invoice dibuat.
       </p>
       <p v-if="checking" role="status">Memeriksa manfaat akun…</p>
-      <UButton v-else-if="quoteFailed" variant="outline" @click="checkMember"
-        >Coba lagi memuat manfaat akun</UButton
-      >
+      <template v-else-if="quoteError">
+        <p role="alert">{{ quoteError }}</p>
+        <UButton variant="outline" @click="checkMember"
+          >Coba lagi memuat manfaat akun</UButton
+        >
+      </template>
       <section v-if="member && !attempt && !changed" class="stack">
         <h2>Manfaat {{ member.tier }}</h2>
         <p>
@@ -698,7 +776,15 @@ function accept() {
           >{{ selected ? 'Ganti potongan' : 'Terapkan' }}</UButton
         >
       </form>
-      <p>
+      <p v-if="draft.bill">
+        Simulasi. Periksa penyedia, nomor dan periode sebelum membayar. Tunggu
+        bukti pelunasan pada invoice.
+      </p>
+      <p v-else-if="voucher">
+        Kode hanya dapat dibuka dari invoice. Simpan akses invoice dan jangan
+        bagikan kode.
+      </p>
+      <p v-else>
         Pastikan tujuan {{ draft.zoneId ? 'dan zona ' : '' }}sudah benar. Produk
         yang sudah dikirim mungkin tidak dapat dialihkan.
       </p>
@@ -710,7 +796,13 @@ function accept() {
         v-if="!busy && !attempt"
         :to="'/produk/' + draft.product.slug"
         >{{
-          unavailable ? 'Pilih nominal lain' : 'Ubah tujuan atau nominal'
+          draft.bill
+            ? 'Cek ulang tagihan'
+            : unavailable
+              ? 'Pilih nominal lain'
+              : voucher
+                ? 'Ubah nominal'
+                : 'Ubah tujuan atau nominal'
         }}</NuxtLink
       >
     </template>
@@ -742,7 +834,7 @@ function accept() {
       v-else-if="draft && !unavailable"
       :disabled="
         offline ||
-        ((paused || blocked || !validExtra || checking || quoteFailed) &&
+        ((paused || blocked || !validExtra || checking || !!quoteError) &&
           !attempt)
       "
       block

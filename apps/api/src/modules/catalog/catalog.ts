@@ -13,7 +13,13 @@ import {
 import { ApiPropertyOptional, ApiCookieAuth } from '@nestjs/swagger'
 import { Prisma } from '@prisma/client'
 import { Type } from 'class-transformer'
-import { category, SpecInput, checkSpec } from './categories'
+import {
+  category,
+  SpecInput,
+  checkSpec,
+  voucherInfo,
+  validWallet,
+} from './categories'
 import {
   ValidateNested,
   IsObject,
@@ -27,7 +33,7 @@ import type { AdminRequest } from '../auth/auth'
 import { PriceInput, ProductInput, Version } from './dto'
 import { balance, price, view, lock, conflict } from './rules'
 import { enqueue } from './sync'
-import { fixture } from './provider'
+import { billCategories, fixture, isVoucher } from './provider'
 import type { Mode } from '@topup/shared'
 class Edit extends Version {
   @ApiPropertyOptional({ type: SpecInput })
@@ -113,6 +119,8 @@ export class CatalogController {
   private save(actor: string, b: ProductInput, id?: string) {
     const { choices, version, ...data } = b
     if (choices.some((c) => !c?.id)) throw new BadRequestException()
+    if (isVoucher(data.category) !== (data.example === ''))
+      throw new BadRequestException('Periksa contoh tujuan sesuai kategori.')
     if (data.category !== 'Game' && data.mapping !== 'ID')
       throw new BadRequestException(
         'Gunakan tujuan tunggal untuk kategori ini.',
@@ -154,6 +162,23 @@ export class CatalogController {
         const source = sources.find((s) => s.id === choice.id)
         if (!source || category(source.category) !== data.category)
           throw new BadRequestException('Kategori SKU dan produk harus sama.')
+        if (
+          isVoucher(data.category) &&
+          (voucherInfo(source)?.nominal !== choice.label ||
+            source.brand !== sources[0].brand)
+        )
+          throw new BadRequestException(
+            'Periksa nominal dan gunakan satu merek voucher per produk.',
+          )
+        if (
+          billCategories.includes(data.category) &&
+          choice.label !== source.brand
+        )
+          throw new BadRequestException('Gunakan penyedia tagihan sesuai SKU.')
+        if (data.category === 'E-wallet' && !validWallet(source, choice.label))
+          throw new BadRequestException(
+            'Simulasi Dompet Demo hanya menerima nominal 10000.',
+          )
         if (
           ['Pulsa', 'Token PLN'].includes(data.category) &&
           !/^[1-9]\d{0,11}$/.test(choice.label)
@@ -230,6 +255,23 @@ export class CatalogController {
           throw new BadRequestException()
         checkSpec(s, b.spec)
         const spec = JSON.parse(JSON.stringify(b.spec))
+        if (isVoucher(s.category)) {
+          const voucher = voucherInfo(s)
+          if (
+            !voucher ||
+            voucher.nominal !== s.label ||
+            !s.present ||
+            !s.buyer ||
+            !s.seller ||
+            s.stock === 0 ||
+            !(await balance(tx)).catalogValid
+          )
+            throw new ConflictException(
+              'Sinkronkan dan periksa ketersediaan voucher.',
+            )
+          spec.terms = voucher.terms
+          spec.verifiedAt = new Date().toISOString()
+        }
         const saved = await tx.sku.update({
           where: { id },
           data: { spec, version: { increment: 1 } },

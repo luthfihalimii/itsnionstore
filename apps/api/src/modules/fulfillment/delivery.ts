@@ -1,3 +1,4 @@
+import { currentBill } from '../orders/bills'
 import { delivered } from '../loyalty/rewards'
 import type { OrderLine } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
@@ -11,7 +12,7 @@ import {
   type Locked,
 } from '../../jobs/state'
 import { lock } from '../catalog/rules'
-import { integer } from '../catalog/provider'
+import { fixture, integer, isVoucher } from '../catalog/provider'
 import { queueEmail } from '../customers/mailketing'
 import * as digi from './digiflazz'
 
@@ -34,6 +35,7 @@ export async function result(
     }))
   if (!target) return review(tx, 'UNKNOWN_REFERENCE', undefined, eventId)
   const o = await locked(tx, target.orderId)
+  if (o.billId) return review(tx, 'SUPPLIER_MISMATCH', o, eventId)
   const delivery = o.delivery
   if (!delivery) return review(tx, 'UNKNOWN_REFERENCE', undefined, eventId)
   const line = o.lines.find((l) => l.ref === (expected || ref))
@@ -63,7 +65,7 @@ export async function result(
       ? /^\d{20}$/.test(value.replace(/[ -]/g, ''))
         ? protect(value.replace(/[ -]/g, ''))
         : null
-      : value
+      : value && (!isVoucher(o.category) || digi.voucherPattern.test(value))
         ? protect(value)
         : null
   if (line?.finished) {
@@ -112,6 +114,20 @@ export async function result(
     await finishLine(tx, o, line, final, actual, serial, now)
     return
   }
+  await finishSingle(tx, o, ref, final, actual, serial, now, eventId)
+}
+
+async function finishSingle(
+  tx: Tx,
+  o: Locked,
+  ref: string,
+  final: 'SUCCESS' | 'FAILED',
+  actual: bigint | null,
+  serial: string | null,
+  now: Date,
+  eventId?: string,
+) {
+  const success = final === 'SUCCESS'
   await clearPending(tx, o.id, now)
   await tx.delivery.update({
     where: { ref },
@@ -246,6 +262,7 @@ export const deliveryDue = (d: { lastSent: Date; checks: number }) =>
   +d.lastSent + minute * 2 ** Math.min(d.checks, 3)
 export async function deliver(id: string, manual = false) {
   const plan = await db.$transaction(async (tx) => {
+    await lock(tx)
     const o = await locked(tx, id)
     const d = o.delivery
     if (
@@ -262,6 +279,8 @@ export async function deliver(id: string, manual = false) {
       where: { orderId: id, primary: true, amount: o.total, currency: 'IDR' },
     })
     if (!receipt) return review(tx, 'PAYMENT_NOT_MATCHED', o)
+    const simulation = digi.simulationCase(o)
+    if (simulation && !fixture()) return review(tx, simulation, o)
     const now = new Date()
     if (d) {
       if (+now - +d.started >= 24 * 60 * minute)
@@ -290,6 +309,38 @@ export async function deliver(id: string, manual = false) {
     const current = await tx.delivery.findUniqueOrThrow({
       where: { orderId: id },
     })
+    if (simulation === 'BILL_SIMULATION_ONLY') {
+      const number = digi.target(o)
+      // In the fixture the submission and its simulated supplier record commit together.
+      if (d) {
+        if (!manual) return review(tx, 'DELIVERY_PENDING', o)
+        const withheld = await tx.audit.findFirst({
+          where: { target: id, action: 'BILL_CHANGED' },
+        })
+        if (!!d.serial === !!withheld) return review(tx, 'DELIVERY_PENDING', o)
+        await audit(tx, 'system', 'BILL_STATUS_CHECKED', id)
+        return finishSingle(
+          tx,
+          o,
+          d.ref,
+          d.serial ? 'SUCCESS' : 'FAILED',
+          d.serial ? o.cost : null,
+          d.serial,
+          now,
+        )
+      }
+      if (!o.billId || !currentBill(o, number, 'settle')) {
+        await audit(tx, 'system', 'BILL_CHANGED', id)
+        return review(tx, 'DELIVERY_PENDING', o)
+      }
+      const serial = protect('LUNAS-' + current.ref.toUpperCase())
+      await audit(tx, 'system', 'BILL_SUBMITTED', id)
+      if (number.endsWith('007')) {
+        await tx.delivery.update({ where: { orderId: id }, data: { serial } })
+        return review(tx, 'DELIVERY_PENDING', o)
+      }
+      return finishSingle(tx, o, current.ref, 'SUCCESS', o.cost, serial, now)
+    }
     return { o, delivery: current }
   })
   if (!plan || plan instanceof Date) return plan

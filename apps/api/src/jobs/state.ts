@@ -51,7 +51,12 @@ export async function review(
   receiptId?: string,
   blocks = true,
 ) {
-  const identity = [reason, o?.id, receiptId || eventId].join(':')
+  // A requeued demo order can reach a worker that still has the wrong mode.
+  const identity = [
+    reason,
+    o?.id,
+    reason.endsWith('_SIMULATION_ONLY') ? o?.version : receiptId || eventId,
+  ].join(':')
   const created = await tx.review.createMany({
     data: [
       {

@@ -28,6 +28,7 @@ import type { Promotion } from '@prisma/client'
 import { db, audit, type Tx, setting } from '../../db'
 import { Storefront, limit, type AdminRequest } from '../auth/auth'
 import { balance, lock, price, view } from './rules'
+import { voucherCategories } from './provider'
 import { describe } from './categories'
 
 export const promoPattern = /^[A-Z0-9-]{3,32}$/
@@ -293,9 +294,16 @@ export class StoreTools {
   @Post('groups') async group(@Req() req: AdminRequest, @Body() input: Group) {
     const name = input.name.trim()
     if (
-      ['game', 'pulsa', 'paket data', 'token pln', 'semua', 'favorit'].includes(
-        name.toLowerCase(),
-      )
+      [
+        'game',
+        'pulsa',
+        'paket data',
+        'token pln',
+        'e-wallet',
+        ...voucherCategories.map((c) => c.toLowerCase()),
+        'semua',
+        'favorit',
+      ].includes(name.toLowerCase())
     )
       throw new BadRequestException('Gunakan nama kategori khusus.')
     if (

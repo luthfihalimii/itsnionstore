@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const props = defineProps<{ invoice: string }>()
+const props = defineProps<{ invoice: string; voucher?: boolean }>()
 const { reveal } = useStore()
 const token = ref(''),
   message = ref(''),
@@ -22,7 +22,7 @@ async function show() {
     }
   } catch {
     if (request === generation)
-      message.value = 'Token belum bisa dibuka. Periksa kembali akses invoice.'
+      message.value = 'Kode belum bisa dibuka. Periksa kembali akses invoice.'
   } finally {
     if (request === generation) busy.value = false
   }
@@ -31,10 +31,10 @@ async function copy() {
   const request = generation
   try {
     await navigator.clipboard.writeText(token.value)
-    if (request === generation) message.value = 'Token disalin.'
-  } catch {
     if (request === generation)
-      message.value = 'Pilih angka token untuk menyalin.'
+      message.value = props.voucher ? 'Kode voucher disalin.' : 'Token disalin.'
+  } catch {
+    if (request === generation) message.value = 'Pilih kode untuk menyalin.'
   }
 }
 onMounted(() => {
@@ -53,20 +53,28 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section class="notice stack">
-    <h2>Token listrik</h2>
+    <h2>{{ voucher ? 'Kode voucher' : 'Token listrik' }}</h2>
     <template v-if="token"
-      ><strong class="digits">{{ token.match(/.{4}/g)?.join(' ') }}</strong>
+      ><strong class="digits">{{
+        voucher ? token : token.match(/.{4}/g)?.join(' ')
+      }}</strong>
       <div class="pair">
-        <UButton @click="copy">Salin token</UButton
-        ><UButton variant="outline" @click="hide">Sembunyikan</UButton>
+        <UButton @click="copy">{{
+          voucher ? 'Salin kode' : 'Salin token'
+        }}</UButton><UButton variant="outline" @click="hide"
+          >Sembunyikan</UButton
+        >
       </div></template
     >
-    <UButton v-else :loading="busy" @click="show">Lihat token</UButton>
+    <UButton v-else :loading="busy" @click="show">{{
+      voucher ? 'Lihat kode voucher' : 'Lihat token'
+    }}</UButton>
     <p v-if="message" role="status">{{ message }}</p>
   </section>
 </template>
 <style scoped>
 .digits {
+  overflow-wrap: anywhere;
   font: 700 clamp(16px, 4vw, 24px)/1.6 monospace;
   user-select: all;
 }

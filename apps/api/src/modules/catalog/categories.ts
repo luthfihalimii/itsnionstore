@@ -12,6 +12,35 @@ import {
 } from 'class-validator'
 import type { Sku } from '@prisma/client'
 import type { Specification } from '@topup/shared'
+import {
+  billCategories,
+  demoBill,
+  demoVoucher,
+  demoWallet,
+  fixture,
+  isVoucher,
+} from './provider'
+
+export function validWallet(s: Sku, label = s.label) {
+  return (
+    fixture() &&
+    s.code === demoWallet.code &&
+    s.brand === demoWallet.brand &&
+    label === demoWallet.nominal
+  )
+}
+export function voucherInfo(s: Sku) {
+  const v = demoVoucher(s.code)
+  if (
+    !v ||
+    !fixture() ||
+    s.brand !== v.brand ||
+    s.name !== v.name ||
+    s.category !== v.category
+  )
+    return
+  return { nominal: v.nominal, terms: v.terms + ' Hanya simulasi.' }
+}
 
 export function category(source: string) {
   switch (source.trim().toLowerCase()) {
@@ -20,6 +49,8 @@ export function category(source: string) {
       return 'Game'
     case 'pulsa':
       return 'Pulsa'
+    case 'e-wallet':
+      return fixture() ? 'E-wallet' : null
     case 'data':
     case 'paket data':
       return 'Paket data'
@@ -27,7 +58,9 @@ export function category(source: string) {
     case 'token pln':
       return 'Token PLN'
     default:
-      return null
+      return (isVoucher(source) || billCategories.includes(source)) && fixture()
+        ? source
+        : null
   }
 }
 export class SpecInput implements Specification {
@@ -74,7 +107,7 @@ export function checkSpec(s: Sku, spec: SpecInput) {
       ? ['destination', 'digits']
       : kind === 'Paket data'
         ? ['prefixes', 'quota', 'days', 'bonus', 'restrictions']
-        : kind === 'Pulsa'
+        : kind === 'Pulsa' || kind === 'E-wallet'
           ? ['prefixes']
           : []
   const given = Object.entries(spec)
@@ -82,7 +115,9 @@ export function checkSpec(s: Sku, spec: SpecInput) {
     .map(([key]) => key)
     .filter((k) => k !== 'verified')
   if (
-    !allowed.length ||
+    (!allowed.length &&
+      !isVoucher(kind) &&
+      !billCategories.includes(kind ?? '')) ||
     given.length !== allowed.length ||
     given.some((k) => !allowed.includes(k))
   )
@@ -102,6 +137,20 @@ export function describe(s: Sku) {
   const kind = category(s.category)
   const spec = s.spec as Specification | null
   if (!spec?.verified || kind === 'Game' || !kind) return { label: s.label }
+  const bill = demoBill(s.code)
+  if (bill)
+    return {
+      label: bill.name,
+      interruption:
+        s.start === s.end
+          ? 'Tidak ada gangguan terjadwal'
+          : s.start + '–' + s.end + ' WIB',
+      group: bill.group,
+      provider: bill.brand,
+      destination: 'ID pelanggan',
+      digits: 10,
+    }
+  if (isVoucher(kind)) return { label: s.name, terms: voucherInfo(s)?.terms }
   if (kind === 'Token PLN')
     return {
       label: 'Token Rp' + BigInt(s.label).toLocaleString('id-ID'),
@@ -109,9 +158,11 @@ export function describe(s: Sku) {
       digits: spec.digits,
     }
   const label =
-    kind === 'Pulsa'
-      ? 'Pulsa Rp' + BigInt(s.label).toLocaleString('id-ID')
-      : spec.quota + ' · ' + spec.days + ' hari · ' + s.label
+    kind === 'E-wallet'
+      ? 'Saldo Rp' + BigInt(s.label).toLocaleString('id-ID')
+      : kind === 'Pulsa'
+        ? 'Pulsa Rp' + BigInt(s.label).toLocaleString('id-ID')
+        : spec.quota + ' · ' + spec.days + ' hari · ' + s.label
   const terms =
     kind === 'Paket data'
       ? 'Bonus: ' + spec.bonus + ' · Syarat: ' + spec.restrictions
@@ -128,6 +179,7 @@ export function validTarget(s: Sku, value: string) {
   const spec = s.spec as Specification | null
   if (kind === 'Game') return true
   if (!spec?.verified) return false
+  if (billCategories.includes(kind ?? '')) return /^\d{10}$/.test(value)
   if (kind === 'Token PLN') return value.length === spec.digits
   return (
     /^08\d{8,11}$/.test(value) &&
