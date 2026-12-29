@@ -632,6 +632,16 @@ module.exports = async function browserTest(t, root, mail) {
     await widths()
     assert.equal(await db.reservation.count({ where: { releasedAt: null } }), 0)
     await page.setViewportSize({ width: 320, height: 660 })
+    const beforeMount = await browser.newPage({ javaScriptEnabled: false })
+    await beforeMount.route('https://media.example.test/**', (route) =>
+      route.abort(),
+    )
+    await beforeMount.goto(process.env.WEB_ORIGIN + '/produk/pulsa')
+    assert(
+      await beforeMount.getByLabel('Nomor HP', { exact: true }).isDisabled(),
+    )
+    assert(await beforeMount.getByLabel('Operator').isDisabled())
+    await beforeMount.close()
     const product = (slug) =>
       page.goto(process.env.WEB_ORIGIN + '/produk/' + slug)
     await product('pulsa')

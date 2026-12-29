@@ -219,7 +219,9 @@ function review() {
 function focus() {
   if (!document.hidden) refresh()
 }
+const ready = ref(false)
 onMounted(() => {
+  ready.value = true
   if (!old) draft.value = null
   document.addEventListener('visibilitychange', focus)
   window.addEventListener('online', focus)
@@ -243,7 +245,7 @@ onUnmounted(() => {
       >Lihat semua produk {{ product.category }}</NuxtLink
     >
     <form class="purchase" @submit.prevent="review">
-      <section class="stack">
+      <fieldset class="stack" :disabled="!ready" aria-label="Tujuan dan nominal">
         <div class="panel stack">
           <h2>1. Masukkan tujuan</h2>
           <p>{{ product.guide }}</p>
@@ -369,7 +371,7 @@ onUnmounted(() => {
             >
           </div>
         </fieldset>
-      </section>
+      </fieldset>
       <aside class="panel summary">
         <h2>3. Periksa pesanan</h2>
         <p>{{ choice?.label || 'Pilih satu nominal terlebih dahulu.' }}</p>
