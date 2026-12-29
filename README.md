@@ -34,7 +34,7 @@ Buka **Admin → Laporan** dengan akun admin terverifikasi. Pilih tanggal WIB hi
 
 Pilih **Kinerja supplier per SKU** atau **Kinerja per supplier**. Tanggal mengikuti pengiriman pertama. Satu referensi dihitung sekali, termasuk ketika operator memeriksa ulang. Setiap komponen bundel memiliki referensi sendiri. Sumber mengikuti database supplier yang terikat pada API. Dalam simulasi, tagihan dikelompokkan menurut penyedia demo.
 
-Persentase sukses, gagal dan pending memakai seluruh sampel sebagai pembagi. P95 memakai urutan ke-95 dari 100 durasi terurut, dibulatkan ke atas untuk jumlah sampel lain. Hanya durasi valid dari awal pengiriman sampai hasil final yang dihitung. Umur pending terlama dihitung sampai waktu laporan. Riwayat kasus pada invoice bisa berlaku untuk beberapa komponen. Pesanan yang belum mulai dikirim dapat diperiksa di **Operasional toko → Dibayar, belum ada hasil**.
+Persentase sukses, gagal dan pending memakai seluruh sampel sebagai pembagi. P95 memakai urutan ke-95 dari 100 durasi terurut, dibulatkan ke atas untuk jumlah sampel lain. Hanya durasi valid dari awal pengiriman sampai hasil final yang dihitung. Umur pending terlama dihitung sampai waktu laporan. Penyebab gagal mengikuti peninjauan admin per referensi, termasuk tiap komponen bundel. Kesalahan input dan kegagalan yang belum ditinjau tetap masuk jumlah gagal, tetapi dipisahkan dari gangguan supplier terkonfirmasi. Riwayat kasus pada invoice bisa berlaku untuk beberapa komponen. Pesanan yang belum mulai dikirim dapat diperiksa di **Operasional toko → Dibayar, belum ada hasil**.
 
 ### Kontribusi (F74)
 

@@ -17,6 +17,12 @@ function period(q: Filters, at: Date) {
   return dates
 }
 
+function failureReason(code: string, supplierFailure: boolean | null) {
+  if (demoBill(code)) return 'BILL_CHANGED'
+  if (supplierFailure === null) return 'FAILURE_UNREVIEWED'
+  return supplierFailure ? 'SUPPLIER_FAILED' : 'INPUT_ERROR'
+}
+
 type Sample = {
   sku: string
   status: string
@@ -105,6 +111,7 @@ export class Analytics {
           select: {
             started: true,
             finished: true,
+            supplierFailure: true,
             order: {
               select: {
                 supplierCode: true,
@@ -125,7 +132,12 @@ export class Analytics {
                   select: { reason: true },
                 },
                 lines: {
-                  select: { supplierCode: true, status: true, finished: true },
+                  select: {
+                    supplierCode: true,
+                    status: true,
+                    finished: true,
+                    supplierFailure: true,
+                  },
                 },
               },
             },
@@ -133,7 +145,8 @@ export class Analytics {
         }),
       { isolationLevel: 'RepeatableRead' },
     )
-    const samples = deliveries.flatMap(({ started, finished, order }) => {
+    const samples = deliveries.flatMap((delivery) => {
+      const { started, finished, order, supplierFailure } = delivery
       const lines = order.lines.length
         ? order.lines
         : [
@@ -141,6 +154,7 @@ export class Analytics {
               supplierCode: order.supplierCode,
               status: order.fulfillmentStatus,
               finished,
+              supplierFailure,
             },
           ]
       return lines.map((l) => ({
@@ -151,7 +165,7 @@ export class Analytics {
         reasons: [
           ...order.cases.map((c) => c.reason),
           ...(l.status === 'FAILED'
-            ? [demoBill(l.supplierCode) ? 'BILL_CHANGED' : 'SUPPLIER_FAILED']
+            ? [failureReason(l.supplierCode, l.supplierFailure)]
             : []),
         ],
       }))

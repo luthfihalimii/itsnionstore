@@ -171,6 +171,12 @@ module.exports = async (t, db, api, worker) => {
         )
       assert.equal((await classify(refs[0], true)).available, true)
       assert.equal((await classify(refs[1], false)).available, true)
+      const report = async (code) =>
+        (await api('reports/suppliers')).rows.find((r) => r.sku === code)
+      const single = await report(where.code)
+      assert.equal(single.causes.SUPPLIER_FAILED, 1)
+      assert.equal(single.causes.INPUT_ERROR, 1)
+      assert.equal(single.causes.FAILURE_UNREVIEWED, single.failed - 2)
       const held = await classify(refs[1], true)
       assert.equal(held.available, false)
       assert.equal((await preview(guard)).failed, 2)
@@ -206,6 +212,23 @@ module.exports = async (t, db, api, worker) => {
         version: other.version,
       })
       assert.equal(bundle.failures.filter((f) => f.ref === line.ref).length, 1)
+      const before = await report(other.code)
+      await api(
+        'skus/' + other.id + '/automation/failure',
+        {
+          version: other.version,
+          ref: line.ref,
+          supplier: true,
+        },
+        200,
+      )
+      const after = await report(other.code)
+      assert.equal(after.failed, before.failed)
+      assert.equal(after.causes.SUPPLIER_FAILED, 1)
+      assert.equal(
+        after.causes.FAILURE_UNREVIEWED ?? 0,
+        before.causes.FAILURE_UNREVIEWED - 1,
+      )
     },
   )
 }
