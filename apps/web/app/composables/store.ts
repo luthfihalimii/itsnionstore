@@ -12,14 +12,7 @@ export const billCategories = [
   'Internet',
   'Angsuran',
 ]
-export const voucherCategories = [
-  'Voucher game',
-  'Voucher aplikasi',
-  'Voucher hiburan',
-]
-export function isVoucher(category?: string) {
-  return !!category && voucherCategories.includes(category)
-}
+export { isVoucher, voucherCategories } from '@topup/shared'
 export function useStore() {
   const baseURL = useRuntimeConfig().public.api.replace(/admin\/?$/, '')
   function get<T>(path: string, attempt?: string) {

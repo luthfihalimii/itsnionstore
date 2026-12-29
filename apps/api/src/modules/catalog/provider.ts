@@ -5,14 +5,7 @@ export const demoWallet = {
   brand: 'Dompet Demo',
   nominal: '10000',
 }
-export const voucherCategories = [
-  'Voucher game',
-  'Voucher aplikasi',
-  'Voucher hiburan',
-]
-export function isVoucher(category?: string | null) {
-  return !!category && voucherCategories.includes(category)
-}
+export { isVoucher, voucherCategories } from '@topup/shared'
 const bills = [
   {
     code: 'BILL-PLN',

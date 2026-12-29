@@ -1,3 +1,12 @@
+export const voucherCategories = [
+  'Voucher game',
+  'Voucher aplikasi',
+  'Voucher hiburan',
+]
+export function isVoucher(category?: string | null) {
+  return !!category && voucherCategories.includes(category)
+}
+
 export type Mode = 'RP' | 'PERCENT'
 export type Mapping = 'ID' | 'ID_ZONE' | 'ID_PIPE_ZONE'
 export interface Product {
