@@ -1,4 +1,6 @@
 export const labels: Record<string, string> = {
+  SKU_AUTOMATION: 'Aturan harga dan gangguan SKU',
+  SKU_FAILURE: 'Peninjauan penyebab kegagalan SKU',
   PENDING: 'Belum dibayar',
   PAID: 'Dibayar',
   EXPIRED: 'Kedaluwarsa',

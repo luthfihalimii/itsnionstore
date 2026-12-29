@@ -333,12 +333,12 @@ Bantu pemilik mengenali produk merugi, saldo hampir habis dan gangguan supplier 
 
 ### Daftar pekerjaan
 
-- [ ] **F71 · Harga jual dinamis** · Tinggi
+- [x] **F71 · Harga jual dinamis** · Tinggi
   - **Prasyarat** — F04, F27, F74.
   - **Lingkup** — Admin menetapkan batas perubahan, kontribusi minimum, pembulatan dan pengecualian. Jalankan simulasi pada data lama terlebih dahulu. Catat alasan dan harga sebelum serta sesudah setiap perubahan.
   - **Uji penerimaan** — Lonjakan modal di luar batas menahan SKU untuk pemeriksaan. Invoice lama tidak berubah. Mematikan aturan mengembalikan pengaturan manual tanpa mengabaikan perlindungan margin.
 
-- [ ] **F72 · Penonaktifan SKU otomatis** · Tinggi
+- [x] **F72 · Penonaktifan SKU otomatis** · Tinggi
   - **Prasyarat** — F06, F73.
   - **Lingkup** — Tetapkan ambang kegagalan per SKU, ukuran sampel minimum, waktu tunggu dan syarat pembukaan kembali. Bedakan gangguan supplier dari kesalahan input pelanggan.
   - **Uji penerimaan** — Satu kegagalan pada volume kecil tidak menutup produk. Lonjakan kegagalan terkonfirmasi menahan checkout baru. Pemulihan otomatis tidak mengaktifkan produk yang dimatikan admin.
@@ -384,6 +384,8 @@ Bantu pemilik mengenali produk merugi, saldo hampir habis dan gangguan supplier 
   - **Uji penerimaan** — Hentikan salah satu sumber data. Kartu menandai data usang dan mempertahankan nilai terakhir. Jumlah kasus dan kontribusi cocok dengan laporan pada rentang tanggal yang sama.
 
 ### Keputusan rilis Phase 5
+
+**[Batch 2 · F71 dan F72](../README.md#batch-2--harga-dinamis-dan-gangguan-sku) · 29 Desember 2026** — Hanya simulasi lokal penuh. Seluruh 80 tes lulus dengan PostgreSQL dan Chromium. Harga Rp24.500 berubah menjadi Rp25.000 setelah pratinjau, lalu kembali ke markup manual. Lonjakan modal menahan checkout tanpa mengubah invoice lama. Dua kegagalan terkonfirmasi memicu penahanan pada ambang uji, sementara kesalahan input dikecualikan. Pemulihan tidak menyalakan SKU yang dimatikan admin. Kalibrasi ambang dan validasi penyebab gangguan diperlukan sebelum perluasan ke penyedia eksternal.
 
 **[Batch 1 · F73, F74 dan F79](../README.md#batch-1--analitik-operasional-dan-peringatan-admin) · 29 Desember 2026** — Seluruh 77 tes lokal lulus dengan PostgreSQL dan Chromium. Dari 100 sampel pengiriman, laporan memisahkan 92 sukses, 3 gagal dan 5 pending. Contoh kontribusi menghasilkan Rp900. Total per SKU, kategori, kanal dan kampanye cocok dengan laporan keuangan pada data uji. Sepuluh pemeriksaan serentak untuk insiden yang sama menghasilkan satu pesan simulasi.
 

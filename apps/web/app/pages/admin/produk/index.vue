@@ -146,6 +146,13 @@ onUnmounted(() => {
         <div>
           <strong>Jual {{ rp(s.price.total) }}</strong>
           <p>Modal {{ rp(s.cost) }}</p>
+          <p v-if="s.autoMargin || s.failRate" class="accent">
+            {{
+              [s.autoMargin && 'Harga dinamis', s.failRate && 'Pantau gangguan']
+                .filter(Boolean)
+                .join(' · ')
+            }}
+          </p>
         </div>
         <div>
           <USwitch

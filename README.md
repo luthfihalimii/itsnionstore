@@ -1,5 +1,23 @@
 # ItsNionStore • Phase 5
 
+## Batch 2 · Harga dinamis dan gangguan SKU
+
+Terapkan migrasi `202612290004_sku_automation` di database simulasi sebelum memulai API dan worker. Aturan awalnya mati dan terbatas pada `SUPPLIER=fixture` dengan `DOKU_SANDBOX=false`. Gunakan game, pulsa, paket data atau token PLN yang sudah dipetakan. Biarkan aturan mati pada SKU yang dikecualikan.
+
+Di **Admin → Produk → Edit produk dan harga**, buka **Aturan otomatis** untuk satu SKU. Pilih **Simulasikan aturan** untuk memeriksa pengiriman final 60 menit terakhir beserta harga usulan. Periksa jumlah sampel, waktu WIB dan alasan penahanan. Simulasi tidak mengubah transaksi. Pilih **Terapkan aturan** setelah meninjau hasilnya. Jika versi atau hasil berubah, muat ulang dan simulasikan lagi.
+
+### F71 · Harga dinamis
+
+Isi kontribusi minimum, batas perubahan modal atau harga per pembaruan dan pembulatan rupiah. Server memakai minimum yang lebih tinggi antara pengaturan SKU dan `MIN_MARGIN`. Contohnya, modal Rp22.000, biaya kanal Rp500 dan kontribusi minimum Rp2.101 menghasilkan Rp25.000 setelah dibulatkan ke atas ke kelipatan Rp500. Diskon Rp500 akan melanggar minimum tersebut.
+
+Pratinjau membandingkan usulan dengan harga sebelum diskon pada setiap snapshot, termasuk per komponen bundel. Simulasi memakai modal saat pemesanan dan estimasi biaya kanal saat ini. Gunakan laporan kontribusi F74 untuk memeriksa hasil aktual. Perubahan di luar batas menahan checkout baru sampai admin meninjau ulang. Isi minimum nol dan terapkan kembali untuk memulihkan markup manual. Batas margin toko tetap berlaku dan invoice lama tetap memakai harga asal.
+
+### F72 · Gangguan supplier
+
+Isi persentase gagal, sampel minimum dan waktu tunggu. Periksa bukti di invoice sebelum menandai penyebab gagal. Penandaan langsung disimpan dan bisa dikoreksi. Hanya keberhasilan dan kegagalan supplier terkonfirmasi yang masuk pembagi. Hasil pending, kesalahan input dan kegagalan yang belum ditinjau tidak dihitung. Setiap referensi dihitung satu kali.
+
+Jika sedikitnya dua kegagalan supplier memenuhi ambang dan sampel minimum, checkout SKU ditahan. Pemulihan memerlukan waktu tunggu selesai, tidak ada kegagalan supplier terkonfirmasi dalam satu jam terakhir, serta sinkronisasi katalog setelah masa tunggu dengan SKU tersedia. Pemeriksaan berjalan setiap menit dan setelah sinkronisasi berhasil. Saldo atau katalog usang menghentikan penyesuaian dan pemulihan. SKU yang dimatikan admin tetap mati. Isi ambang nol untuk mematikan aturan. Lihat perubahan dan alasannya di **Jejak tindakan**.
+
 ## Batch 1 · Analitik operasional dan peringatan admin
 
 Buka **Admin → Laporan** dengan akun admin terverifikasi. Pilih tanggal WIB hingga 92 hari dan tekan **Tampilkan**. Gunakan **Perbarui data** untuk membaca ulang transaksi. Waktu penghitungan dan waktu transaksi terakhir ditampilkan terpisah. Migrasi `202612290002_delivery_dates` dan `202612290003_delivery_finished` menambahkan indeks waktu mulai dan selesai pada tabel `Delivery`. Jalankan melalui Prisma tanpa pembungkus transaksi agar setiap `CREATE INDEX CONCURRENTLY` berjalan terpisah.
