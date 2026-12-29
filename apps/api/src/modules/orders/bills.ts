@@ -1,11 +1,39 @@
 import { ConflictException, UnprocessableEntityException } from '@nestjs/common'
 import type { Order, Sku } from '@prisma/client'
+import type { DiscountInput } from '@topup/shared'
+import { IsUUID, Matches, ValidateIf } from 'class-validator'
 import { createHmac } from 'node:crypto'
 import { key } from '../auth/security'
-import { demoBill, fixture } from '../catalog/provider'
-import { price } from '../catalog/rules'
+import { billCategories, demoBill, fixture } from '../catalog/provider'
+import { balance, price } from '../catalog/rules'
 import { amount, type Tx } from '../../db'
 import { today } from '../operations/reports'
+
+export const billProofPattern = /^\d{13}\.[a-f0-9]{64}$/
+export class DiscountQuote implements DiscountInput {
+  @IsUUID() skuId!: string
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{10}$/)
+  billNumber?: string
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(billProofPattern)
+  billProof?: string
+}
+
+export async function discountBase(tx: Tx, input: DiscountQuote) {
+  const { skuId, billNumber, billProof } = input
+  const sku = await tx.sku.findUniqueOrThrow({
+    where: { id: skuId, active: true },
+  })
+  if (!billCategories.includes(sku.category)) {
+    if (billNumber || billProof) throw billChanged()
+    return { sku, base: price(sku) }
+  }
+  if (!billNumber || !billProof) throw billChanged()
+  const { effective } = await balance(tx)
+  const bill = await checkBill(tx, sku, billNumber, effective, billProof)
+  return { sku, base: bill.pricing }
+}
 
 export function billChanged() {
   return new ConflictException({

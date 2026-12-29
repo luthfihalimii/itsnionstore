@@ -5,6 +5,7 @@ import type {
   Purchase,
   Benefit,
   MemberQuote,
+  DiscountInput,
   Choice,
 } from '@topup/shared'
 const { get, checkout, quote } = useStore()
@@ -85,6 +86,12 @@ const options = computed(() =>
     (k) => member.value?.discounts[k] !== '0',
   ),
 )
+function discountInput(d: NonNullable<typeof draft.value>): DiscountInput {
+  return {
+    skuId: d.choice.skuId,
+    ...(d.bill && { billNumber: d.playerId, billProof: d.bill.proof }),
+  }
+}
 async function checkMember() {
   const d = draft.value,
     accountId = customer.value?.id
@@ -96,7 +103,7 @@ async function checkMember() {
   try {
     const q = await post<
       ({ enabled: true } & MemberQuote) | { enabled: false }
-    >('customer/loyalty/quote', { accountId, skuId: d.choice.skuId })
+    >('customer/loyalty/quote', { accountId, ...discountInput(d) })
     if (
       q.enabled &&
       q.priceVersion === d.choice.priceVersion &&
@@ -106,8 +113,15 @@ async function checkMember() {
   } catch (e) {
     if (accountId !== customer.value?.id) return
     quoteFailed.value = true
-    const status = ((e as Error).cause as { status?: number } | undefined)
-      ?.status
+    const cause = (e as Error).cause as
+      { status?: number; data?: { code?: string } } | undefined
+    if (d.bill && cause?.data?.code === 'BILL_CHANGED') {
+      unavailable.value = true
+      quoteFailed.value = false
+      error.value = (e as Error).message
+      return
+    }
+    const status = cause?.status
     if (status === 401 || status === 409) {
       try {
         await refreshCustomer()
@@ -173,7 +187,7 @@ async function apply() {
   try {
     const value = code.value.trim().toUpperCase()
     const sent = performance.now()
-    const result = await quote(d.choice.skuId, value)
+    const result = await quote(discountInput(d), value)
     if (
       result.priceVersion !== d.choice.priceVersion ||
       BigInt(result.total) + BigInt(result.discount) !== BigInt(d.choice.total)

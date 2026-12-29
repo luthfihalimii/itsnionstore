@@ -11,7 +11,8 @@ import { IsUUID } from 'class-validator'
 import type { Request } from 'express'
 import { db } from '../../db'
 import { limit, Storefront } from '../auth/auth'
-import { lock, price } from '../catalog/rules'
+import { lock } from '../catalog/rules'
+import { discountBase, DiscountQuote } from '../orders/bills'
 import { requireCustomer } from '../customers/session'
 import { membership, offers } from './pricing'
 import { wallet } from './rewards'
@@ -19,8 +20,8 @@ import { wallet } from './rewards'
 class Account {
   @IsUUID() accountId!: string
 }
-class Quote extends Account {
-  @IsUUID() skuId!: string
+class Quote extends DiscountQuote {
+  @IsUUID() accountId!: string
 }
 class Invite extends Account {
   @IsUUID() code!: string
@@ -36,13 +37,11 @@ export class CustomerLoyalty {
       await lock(tx)
       const policy = await tx.loyalty.findUniqueOrThrow({ where: { id: 1 } })
       if (!policy.enabled) return { enabled: false }
-      const sku = await tx.sku.findUniqueOrThrow({
-        where: { id: input.skuId, active: true },
-      })
+      const { sku, base } = await discountBase(tx, input)
       return {
         enabled: true,
         priceVersion: sku.version,
-        ...(await offers(tx, customerId, sku.id, price(sku), policy)),
+        ...(await offers(tx, customerId, sku.id, base, policy)),
       }
     })
   }

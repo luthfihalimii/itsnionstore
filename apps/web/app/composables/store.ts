@@ -1,4 +1,10 @@
-import type { BillQuote, Choice, Detail, Ticket } from '@topup/shared'
+import type {
+  BillQuote,
+  Choice,
+  Detail,
+  DiscountInput,
+  Ticket,
+} from '@topup/shared'
 export const billCategories = [
   'PLN Pascabayar',
   'PDAM',
@@ -85,7 +91,7 @@ export function useStore() {
       },
     )
   }
-  async function quote(skuId: string, code: string) {
+  async function quote(input: DiscountInput, code: string) {
     const { token } = await get<{ token: string }>('guest-sessions/csrf')
     return $fetch<{
       total: string
@@ -99,7 +105,7 @@ export function useStore() {
       credentials: 'include',
       method: 'POST',
       headers: { 'x-csrf-token': token },
-      body: { skuId, code },
+      body: { ...input, code },
       retry: 0,
     })
   }

@@ -1,6 +1,11 @@
 import { cancelCommission, redeem, type Currency } from '../loyalty/rewards'
-import { checkBill } from './bills'
-import { balance, view, lock, price } from '../catalog/rules'
+import {
+  billProofPattern,
+  checkBill,
+  discountBase,
+  DiscountQuote,
+} from './bills'
+import { balance, view, lock } from '../catalog/rules'
 import { paused, promoPattern, discountFor } from '../catalog/campaigns'
 import {
   BadRequestException,
@@ -69,9 +74,8 @@ class BillInquiry {
   @IsUUID() skuId!: string
   @Matches(/^\d{10}$/) customerId!: string
 }
-class Quote {
+class Quote extends DiscountQuote {
   @Matches(promoPattern) code!: string
-  @IsUUID() skuId!: string
 }
 class Destination {
   @ApiPropertyOptional()
@@ -113,7 +117,7 @@ class Extra {
 }
 class Purchase {
   @ValidateIf((_, v) => v !== undefined)
-  @Matches(/^\d{13}\.[a-f0-9]{64}$/)
+  @Matches(billProofPattern)
   billProof?: string
   @ValidateIf((_, v) => v !== undefined)
   @IsObject()
@@ -487,10 +491,7 @@ export class Orders {
   }
   @Post('promo-quote') async quote(@Req() req: Request, @Body() input: Quote) {
     limit('promo:' + req.ip, 30)
-    const sku = await db.sku.findUniqueOrThrow({
-      where: { id: input.skuId, active: true },
-    })
-    const base = price(sku)
+    const { sku, base } = await discountBase(db, input)
     const guest = await db.guest.findFirst({
       where: owner(req),
       select: { id: true },

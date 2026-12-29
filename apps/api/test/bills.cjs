@@ -4,7 +4,7 @@ const { Worker } = require('../dist/jobs/worker')
 const { deliver } = require('../dist/modules/fulfillment/delivery')
 const { send } = require('../dist/modules/fulfillment/digiflazz')
 
-module.exports = async (t, db, api, call, password) => {
+module.exports = async (t, db, api, call, password, mail) => {
   const worker = new Worker()
   async function session(ip) {
     const jar = {}
@@ -328,6 +328,104 @@ module.exports = async (t, db, api, call, password) => {
         }),
         1,
       )
+    },
+  )
+  await t.test(
+    'F66 poin dan promo memakai nominal tagihan revisi saat reservasi',
+    async () => {
+      const { skuId } = pln
+      await api(
+        'skus/' + skuId,
+        { version: pln.priceVersion, mode: 'PERCENT', markup: '2500' },
+        200,
+        'PATCH',
+      )
+      const billNumber = '1234568005'
+      const first = await create(await order(pln, billNumber))
+      await visit('payments', 409, { invoice: first.invoice }, randomUUID())
+      const { Expiry } = require('../dist/modules/orders/expire')
+      await new Expiry().release()
+      const revised = await order(pln, billNumber)
+      assert.equal(revised.expectedTotal, '13750')
+      const member = await session('192.0.2.69')
+      const email = 'bill@example.test'
+      const secret = randomUUID()
+      await member('customer/register', 201, { email })
+      const code = mail.at(-1).content.match(/[a-f0-9]{32}/)[0]
+      await member('customer/verify', 201, { code, password: secret })
+      await member('customer/login', 201, { email, password: secret })
+      const { id: accountId } = await member('customer')
+      const { policy } = await api('loyalty')
+      await api(
+        'loyalty/policy',
+        { ...policy, enabled: true, pointsBps: 400, redeemCap: 5000 },
+        201,
+      )
+      const loyaltyVersion = policy.version + 1
+      try {
+        // Earn 500 points twice so the margin, not the balance, limits redemption.
+        for (const id of ['1234568100', '1234568101']) {
+          const input = await order(pln, id)
+          const row = await member(
+            'orders',
+            201,
+            { ...input, accountId, loyaltyVersion },
+            randomUUID(),
+          )
+          assert.equal((await pay(row.invoice, member)).points, '500')
+        }
+        const context = { skuId, billNumber, billProof: revised.billProof }
+        const path = 'customer/loyalty/quote'
+        const q = await member(path, 201, { ...context, accountId })
+        assert.equal(q.discounts.points, '750')
+        await member(path, 409, { accountId, skuId })
+        await member(path, 409, {
+          ...context,
+          accountId,
+          billNumber: '1234568008',
+        })
+        await api(
+          'store/promos',
+          {
+            code: 'AIR100',
+            skuId,
+            flash: false,
+            discount: 100,
+            minimum: 1000,
+            quota: 1,
+            perGuest: 1,
+            starts: '2020-01-01T00:00',
+            ends: '2099-01-01T00:00',
+          },
+          201,
+        )
+        const promo = { ...context, code: 'AIR100' }
+        assert.equal((await visit('promo-quote', 201, promo)).total, '13650')
+        await visit('promo-quote', 409, { ...promo, billProof: undefined })
+        const redeem = {
+          ...revised,
+          accountId,
+          loyaltyVersion: q.version,
+          benefit: 'points',
+        }
+        const stale = await member(
+          'orders',
+          409,
+          { ...redeem, expectedTotal: '13250' },
+          randomUUID(),
+        )
+        assert.equal(stale.code, 'PRICE_CHANGED')
+        const ticket = await member(
+          'orders',
+          201,
+          { ...redeem, expectedTotal: '13000' },
+          randomUUID(),
+        )
+        assert.equal(ticket.discount, q.discounts.points)
+        assert.equal((await pay(ticket.invoice, member)).total, '13000')
+      } finally {
+        await api('loyalty/policy', { ...policy, version: loyaltyVersion }, 201)
+      }
     },
   )
 }

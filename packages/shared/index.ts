@@ -139,6 +139,11 @@ export interface Detail extends Card {
   guide: string
 }
 export type Benefit = 'member' | 'points' | 'cashback' | 'referral'
+export interface DiscountInput {
+  skuId: string
+  billNumber?: string
+  billProof?: string
+}
 export interface MemberQuote {
   version: number
   tier: string
