@@ -1,4 +1,6 @@
 import 'reflect-metadata'
+import { Telegram } from './modules/operations/telegram'
+import { Analytics } from './modules/operations/analytics'
 import { LoyaltyAdmin } from './modules/loyalty/admin'
 import { CustomerLoyalty } from './modules/loyalty/customer'
 import { RewardReview } from './modules/loyalty/rewards'
@@ -57,13 +59,21 @@ import { db, amount, setting } from './db'
     Operations,
     Actions,
     Reports,
+    Analytics,
   ],
   providers: [{ provide: APP_GUARD, useClass: Guard }],
 })
 class AdminModule {}
 @Module({
   imports: [AdminModule, ScheduleModule.forRoot()],
-  providers: [Scheduler, Expiry, Worker, Reconciliation, RewardReview],
+  providers: [
+    Scheduler,
+    Expiry,
+    Worker,
+    Reconciliation,
+    RewardReview,
+    Telegram,
+  ],
 })
 class App {}
 export async function createApp(jobs = true) {

@@ -343,12 +343,12 @@ Bantu pemilik mengenali produk merugi, saldo hampir habis dan gangguan supplier 
   - **Lingkup** — Tetapkan ambang kegagalan per SKU, ukuran sampel minimum, waktu tunggu dan syarat pembukaan kembali. Bedakan gangguan supplier dari kesalahan input pelanggan.
   - **Uji penerimaan** — Satu kegagalan pada volume kecil tidak menutup produk. Lonjakan kegagalan terkonfirmasi menahan checkout baru. Pemulihan otomatis tidak mengaktifkan produk yang dimatikan admin.
 
-- [ ] **F73 · Kinerja supplier** · Tinggi
+- [x] **F73 · Kinerja supplier** · Tinggi
   - **Prasyarat** — F17, F18, F28.
   - **Lingkup** — Kelompokkan tingkat sukses, kegagalan, umur pending dan waktu pengiriman persentil ke-95 per supplier, SKU dan periode. Tampilkan jumlah sampel dan penyebab gangguan.
   - **Uji penerimaan** — Dari 100 order, 92 sukses, 3 gagal final dan 5 pending harus terlihat terpisah. Cek status berulang tidak menambah jumlah order. Durasi diukur dari pengiriman awal sampai hasil akhir.
 
-- [ ] **F74 · Analisis kontribusi per SKU** · Tinggi
+- [x] **F74 · Analisis kontribusi per SKU** · Tinggi
   - **Prasyarat** — F27, F28.
   - **Lingkup** — Perluas laporan MVP dengan perbandingan antarperiode, kanal, kategori, SKU dan kampanye. Bedakan biaya aktual dan estimasi. Identifikasi produk beromzet tinggi dengan kontribusi negatif.
   - **Uji penerimaan** — Tampilkan simulasi penjualan Rp24.500 dengan diskon toko Rp1.000, modal Rp22.000 dan biaya aktual Rp600. Kontribusi Rp900. Klik angka untuk menelusuri data sumber.
@@ -373,7 +373,7 @@ Bantu pemilik mengenali produk merugi, saldo hampir habis dan gangguan supplier 
   - **Lingkup** — Buat ringkasan harian dan mingguan WIB dengan penerimaan, modal, biaya, refund dan selisih. Sediakan unduhan dengan kontrol akses dan riwayat revisi.
   - **Uji penerimaan** — Pekerjaan yang dijalankan ulang tidak menggandakan laporan atau notifikasi. Settlement terlambat menghasilkan revisi bernomor dan jejak perubahan.
 
-- [ ] **F79 · Bot Telegram untuk admin** · Tinggi
+- [x] **F79 · Bot Telegram untuk admin** · Tinggi
   - **Prasyarat** — F05, F21, F23.
   - **Lingkup** — Izinkan kanal admin terdaftar menerima peringatan saldo menipis, transaksi macet dan pemulihan layanan. Kelompokkan insiden serupa serta sediakan tautan ke panel yang memerlukan login.
   - **Uji penerimaan** — Sepuluh event dari insiden sama menghasilkan satu rangkuman sesuai masa jeda. Bot tidak menampilkan tujuan pembeli, kode voucher atau kemampuan mencairkan dana. Kegagalan bot tidak menghambat order.
@@ -384,6 +384,10 @@ Bantu pemilik mengenali produk merugi, saldo hampir habis dan gangguan supplier 
   - **Uji penerimaan** — Hentikan salah satu sumber data. Kartu menandai data usang dan mempertahankan nilai terakhir. Jumlah kasus dan kontribusi cocok dengan laporan pada rentang tanggal yang sama.
 
 ### Keputusan rilis Phase 5
+
+**[Batch 1 · F73, F74 dan F79](../README.md#batch-1--analitik-operasional-dan-peringatan-admin) · 29 Desember 2026** — Seluruh 77 tes lokal lulus dengan PostgreSQL dan Chromium. Dari 100 sampel pengiriman, laporan memisahkan 92 sukses, 3 gagal dan 5 pending. Contoh kontribusi menghasilkan Rp900. Total per SKU, kategori, kanal dan kampanye cocok dengan laporan keuangan pada data uji. Sepuluh pemeriksaan serentak untuk insiden yang sama menghasilkan satu pesan simulasi.
+
+Sebelum rilis, cocokkan laporan dengan catatan manual di staging dan uji pengiriman serta pemulihan pada kanal Telegram privat admin. Bot nonaktif secara bawaan dan selama simulasi supplier.
 
 Admin dapat menjelaskan dan membatalkan setiap perubahan otomatis. Ketika data usang, hentikan perubahan baru, pertahankan pengamanan saldo dan harga, serta beri tahu operator.
 

@@ -1,4 +1,30 @@
-# ItsNionStore • Phase 4
+# ItsNionStore • Phase 5
+
+## Batch 1 · Analitik operasional dan peringatan admin
+
+Buka **Admin → Laporan** dengan akun admin terverifikasi. Pilih tanggal WIB hingga 92 hari dan tekan **Tampilkan**. Gunakan **Perbarui data** untuk membaca ulang transaksi. Waktu penghitungan dan waktu transaksi terakhir ditampilkan terpisah. Batch ini memakai tabel yang sudah ada.
+
+### Kinerja supplier (F73)
+
+Pilih **Kinerja supplier per SKU** atau **Kinerja per supplier**. Tanggal mengikuti pengiriman pertama. Satu referensi dihitung sekali, termasuk ketika operator memeriksa ulang. Setiap komponen bundel memiliki referensi sendiri. Sumber mengikuti database supplier yang terikat pada API. Dalam simulasi, tagihan dikelompokkan menurut penyedia demo.
+
+Persentase sukses, gagal dan pending memakai seluruh sampel sebagai pembagi. P95 memakai urutan ke-95 dari 100 durasi terurut, dibulatkan ke atas untuk jumlah sampel lain. Hanya durasi valid dari awal pengiriman sampai hasil final yang dihitung. Umur pending terlama dihitung sampai waktu laporan. Riwayat kasus pada invoice bisa berlaku untuk beberapa komponen. Pesanan yang belum mulai dikirim dapat diperiksa di **Operasional toko → Dibayar, belum ada hasil**.
+
+### Kontribusi (F74)
+
+Bandingkan SKU, kategori produk, kanal pembayaran utama atau kampanye dengan periode sebelumnya yang sama panjang. Tanggal mengikuti penyelesaian pengiriman. Pilih **Rincian** untuk membuka invoice dari kedua periode. Penjualan sudah dikurangi potongan. Untuk harga Rp24.500, potongan Rp1.000, modal Rp22.000, biaya aktual Rp600 dan komisi nol, kontribusi sebesar Rp900.
+
+Biaya mengikuti settlement terakhir per penerimaan. Selama menunggu settlement, gunakan estimasi biaya utama dan tandai kontribusi sementara. Modal yang belum diketahui membuat kontribusi terkait belum tersedia. Pada bundel, alokasikan biaya secara proporsional hanya ke komponen sukses. Sisa pembulatan masuk ke komponen sukses terakhir. Komisi aktif dibebankan ke produk utama. Bandingkan total semua kelompok dengan laporan keuangan tanpa filter kategori karena laporan keuangan mencatat bundel sebagai kategori tersendiri.
+
+### Telegram admin (F79)
+
+Peringatan nonaktif secara bawaan dan selalu nonaktif saat `SUPPLIER=fixture`. Untuk uji staging yang disetujui pemilik, gunakan bot khusus dan satu kanal privat yang hanya diikuti admin. Beri bot izin mengirim pesan. Atur `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_ADMIN_CHAT_ID` (ID numerik kanal) hanya di lingkungan API. Pastikan `WEB_ORIGIN` mengarah ke panel yang benar. Jangan mencatat URL permintaan Telegram karena memuat token. Kosongkan kedua variabel dan mulai ulang API untuk mematikan bot.
+
+Scheduler memeriksa setiap menit. Satu rangkuman memuat peringatan saldo efektif yang mencapai atau melewati batas bawah `BALANCE_WARNING`, saldo atau katalog usang, dan jumlah order terbayar yang tertahan minimal 15 menit. Pesan memuat tautan ke `/admin` yang memerlukan login. Perubahan kondisi memicu pembaruan, insiden yang sama diingatkan setelah 15 menit, dan pemulihan dilaporkan saat kondisi kembali normal.
+
+Kegagalan kirim dicoba ulang dengan jeda 1 hingga 15 menit terpisah dari transaksi. Jika respons hilang setelah pesan diterima, pesan dapat terduplikasi. Gunakan panel admin sebagai acuan. Tes lokal mengganti panggilan Telegram dengan respons simulasi.
+
+## Phase 4
 
 ## Batch 4 · Simulasi tagihan (F66–F70)
 

@@ -54,6 +54,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 ## Aturan keamanan
 
+- F73 dan F74 hanya untuk admin terverifikasi. Hitung pengiriman per referensi awal dan alokasikan biaya invoice sekali ke komponen sukses. F79 memakai satu kanal admin dari lingkungan API. Jangan kirim identitas, invoice, tujuan, kode atau tautan pembayaran ke Telegram. Matikan pengiriman saat simulasi dan pisahkan kegagalan notifikasi dari pemrosesan order.
 - Otorisasi panel admin ditegakkan server-side, termasuk TOTP; menyembunyikan UI bukan kontrol akses.
 - Rahasia hanya dari variabel lingkungan. Jangan commit `.env`, jangan mencatat kunci API, kata sandi, URL pembayaran, isi webhook, atau tujuan pelanggan lengkap ke log/catatan kasus.
 - Kunci enkripsi (`MFA_KEY`, `DESTINATION_KEY`, `PROVIDER_DATA_KEY`) terpisah dari cadangan database; menggantinya tanpa migrasi membuat data lama tidak terbaca.

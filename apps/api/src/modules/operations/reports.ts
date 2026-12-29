@@ -52,12 +52,13 @@ type Entry = {
   estimated: boolean
   reference: string
 }
-const costs = {
+export const costs = {
   lines: {
     where: { status: 'SUCCESS' },
     orderBy: { position: 'asc' },
     select: {
       supplierCode: true,
+      category: true,
       actualCost: true,
       total: true,
       discount: true,
@@ -75,6 +76,7 @@ const costs = {
         where: { currency: 'IDR' },
         select: {
           primary: true,
+          channel: true,
           settlements: {
             orderBy: { id: 'desc' },
             take: 1,
@@ -86,29 +88,35 @@ const costs = {
   },
 } satisfies Prisma.OrderSelect
 type CostRow = Prisma.OrderGetPayload<{ select: typeof costs }>
-function sales(o: CostRow) {
+export function sales(o: CostRow) {
   return o.lines.length
     ? o.lines.reduce((sum, l) => sum + l.total, 0n)
     : o.total
 }
-function contribution(o: CostRow) {
+export function contribution(o: CostRow) {
   const cost = o.delivery?.actualCost
   const funds = o.payment?.receipts ?? []
-  const fee = funds.reduce(
-    (sum, r) => sum + (r.settlements[0]?.fee ?? (r.primary ? o.fee : 0n)),
+  const primary = funds.find((r) => r.primary)
+  const estimatedFee = primary && !primary.settlements.length ? o.fee : 0n
+  const actualFee = funds.reduce(
+    (sum, r) => sum + (r.settlements[0]?.fee ?? 0n),
     0n,
   )
+  const commission = ['PENDING', 'VALID', 'PAID'].includes(
+    o.commissionState ?? '',
+  )
+    ? o.commission
+    : 0n
   return {
+    actualFee,
+    estimatedFee,
+    channel: primary?.channel,
+    commission,
     estimated: funds.some((r) => !r.settlements.length),
     value:
-      cost == null || !funds.some((r) => r.primary)
+      cost == null || !primary
         ? null
-        : sales(o) -
-          cost -
-          fee -
-          (['PENDING', 'VALID', 'PAID'].includes(o.commissionState ?? '')
-            ? o.commission
-            : 0n),
+        : sales(o) - cost - actualFee - estimatedFee - commission,
   }
 }
 async function report(tx: Tx, q: Filters, at: Date) {
@@ -213,13 +221,15 @@ async function report(tx: Tx, q: Filters, at: Date) {
         { ...base, sku: l.supplierCode, metric: 'sales', value: l.total },
         { ...base, sku: l.supplierCode, metric: 'cost', value: l.actualCost },
       )
+    const { value, estimated } = contribution(o)
     entries.push({
       ...base,
       metric: 'contribution',
       sku: o.lines.length
         ? o.lines.map((l) => l.supplierCode).join(' + ')
         : base.sku,
-      ...contribution(o),
+      value,
+      estimated,
     })
   }
   const cases = await tx.review.findMany({

@@ -221,10 +221,13 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('loyalty', undefined, 401)
     await api('loyalty/policy', {}, 401)
     await api('reports/campaigns', undefined, 401)
+    await api('reports/suppliers', undefined, 401)
+    await api('reports/contribution', undefined, 401)
     await api('store/campaigns', { code: 'promo-uji' }, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)
     assert.equal((await api('me')).email, email)
   })
+  await require('./analytics.cjs').alerts(t, db)
   await t.test('G.1 konten, versi, draf dan unggah R2', async () => {
     const article = {
       slug: 'contoh',
@@ -494,6 +497,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   })
   await require('./bundles.cjs')(t, db, api, guest.call, password)
   await require('./bills.cjs')(t, db, api, guest.call, password, mail)
+  await require('./analytics.cjs')(t, db, api)
   await api('auth/logout', {}, 201)
   if (process.env.BROWSER_TEST) {
     await db.sku.updateMany({

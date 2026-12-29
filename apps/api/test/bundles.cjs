@@ -227,6 +227,13 @@ module.exports = async (t, db, api, call, password) => {
       )
       assert((await visit(path + '/pdf')).includes('Terkirim sebagian'))
       const { totals } = await api('reports?category=Bundel')
+      const stats = await api(
+        'reports/contribution?detail=' + encodeURIComponent(a.supplierCode),
+      )
+      const delivered = stats.entries.filter((e) => e.invoice === invoice)
+      assert.equal(delivered.length, 1)
+      assert.equal(delivered[0].estimatedFee, '500')
+      assert.equal(delivered[0].contribution, '1899')
       assert.deepEqual(
         [
           totals.receipts,
