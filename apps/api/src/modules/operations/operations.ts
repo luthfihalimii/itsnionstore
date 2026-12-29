@@ -122,6 +122,23 @@ export class Operations {
       where: { invoice },
       include: {
         delivery: true,
+        lines: {
+          orderBy: { position: 'asc' },
+          select: {
+            position: true,
+            product: true,
+            status: true,
+            finished: true,
+            fee: true,
+            total: true,
+            discount: true,
+            destinationMasked: true,
+            ref: true,
+            cost: true,
+            actualCost: true,
+            refundId: true,
+          },
+        },
         cases: {
           select: { id: true, reason: true, resolved: true, blocks: true },
         },
@@ -167,6 +184,11 @@ export class Operations {
     return {
       invoice,
       claimed: !!o.customerId,
+      lines: o.lines.map(({ ref, ...l }) => ({
+        ...l,
+        status: l.finished ? l.status : o.fulfillmentStatus,
+        reference: mask(ref),
+      })),
       createdAt: o.createdAt,
       product: o.product,
       total: o.total,
@@ -189,6 +211,13 @@ export class Operations {
           return {
             ...r,
             reference: mask(reference),
+            refundable:
+              refund?.amount ??
+              (r.primary && o.lines.length
+                ? o.lines
+                    .filter((l) => l.status === 'FAILED')
+                    .reduce((s, l) => s + l.total, 0n)
+                : r.amount),
             refund: refund && { ...refund, proof: proofLabel(refund.proof) },
             settlements: settlements.map((s) => ({
               ...s,
@@ -256,6 +285,7 @@ export class Operations {
         id: true,
         status: true,
         requested: true,
+        amount: true,
         channel: true,
         receipt: {
           select: {

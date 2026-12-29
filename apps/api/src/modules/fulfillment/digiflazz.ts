@@ -13,7 +13,7 @@ export interface Result {
   price?: number | string
   sn?: string
 }
-export function target(o: Order): string {
+export function target(o: Pick<Order, 'destination'>): string {
   return JSON.parse(open(o.destination, key('DESTINATION_KEY'))).target
 }
 export async function send(o: Order, ref: string): Promise<Result> {

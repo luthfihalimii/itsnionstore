@@ -10,6 +10,7 @@ export async function locked(tx: Tx, id: string) {
   return tx.order.findUniqueOrThrow({
     where: { id },
     include: {
+      lines: { orderBy: { position: 'asc' } },
       payment: true,
       delivery: true,
       reservation: true,
@@ -31,9 +32,15 @@ export async function change(
   const changes: Record<string, string> = {}
   if (typeof fields.paymentStatus === 'string')
     changes.paymentStatus = o.paymentStatus + ' → ' + fields.paymentStatus
-  if (typeof fields.fulfillmentStatus === 'string')
+  if (typeof fields.fulfillmentStatus === 'string') {
     changes.fulfillmentStatus =
       o.fulfillmentStatus + ' → ' + fields.fulfillmentStatus
+    if (o.category === 'Bundel')
+      await tx.orderLine.updateMany({
+        where: { orderId: o.id, finished: null },
+        data: { status: fields.fulfillmentStatus },
+      })
+  }
   await audit(tx, 'system', action, o.id, changes)
 }
 export async function review(

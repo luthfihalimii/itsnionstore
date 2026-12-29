@@ -10,6 +10,7 @@ type Details = Pick<
   | 'discount'
   | 'total'
 > & {
+  lines?: { product: string; position: number; total: bigint; status: string }[]
   refunds: { status: string; amount: bigint; primary: boolean }[]
 }
 
@@ -22,6 +23,7 @@ const status: Record<string, string> = {
   PROCESSING: 'Diproses',
   SUCCESS: 'Berhasil',
   FAILED: 'Gagal',
+  PARTIAL: 'Terkirim sebagian',
   CANCELLED: 'Dibatalkan',
   REQUESTED: 'Diajukan',
   IN_PROGRESS: 'Diproses',
@@ -42,6 +44,10 @@ export function invoicePdf(o: Details) {
     'PRODUK',
     ...(o.product.replace(/\s+/g, ' ').match(/.{1,62}(?: |$)|.{1,62}/gu) || []),
     '',
+    ...(o.lines ?? []).flatMap((l) => [
+      l.position + '. ' + l.product.slice(0, 60),
+      status[l.status] + ' / ' + rupiah(l.total),
+    ]),
     'Harga awal     ' + rupiah(o.total + o.discount),
     'Potongan       ' + rupiah(o.discount),
     'Total          ' + rupiah(o.total),

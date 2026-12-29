@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { siteOrigin } from '../../../shared/site'
 import type { Detail } from '@topup/shared'
 import type { Nickname } from '~/composables/store'
 definePageMeta({ key: (route) => route.path })
 const slug = String(useRoute().params.slug)
 const { get } = useStore()
-const { customer } = useCustomer()
+const { customer, post } = useCustomer()
+const visit = useVisit()
 const draft = useDraft()
 const {
   data: product,
@@ -13,6 +15,45 @@ const {
 } = await useLazyAsyncData('product:' + slug, () =>
   get<Detail>('products/' + encodeURIComponent(slug)),
 )
+const site = siteOrigin(useRuntimeConfig().public.siteUrl)
+const content = useContent()
+const event = useRequestEvent()
+if (event && error.value)
+  setResponseStatus(event, error.value.statusCode === 404 ? 404 : 503)
+useHead(() => {
+  const p = product.value
+  if (!p || error.value)
+    return {
+      title: 'Produk tidak tersedia · ' + content.value.name,
+      meta: [{ name: 'robots', content: 'noindex' }],
+    }
+  const title =
+    (p.category === 'Game' ? 'Top up ' : 'Beli ') +
+    p.name +
+    ' · ' +
+    content.value.name
+  const description = [
+    p.name,
+    p.guide,
+    p.choices
+      .slice(0, 3)
+      .map((c) => c.label)
+      .join(', '),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 160)
+  return {
+    title,
+    meta: [
+      { name: 'description', content: description },
+      { name: 'robots', content: site ? 'index,follow' : 'noindex' },
+      { property: 'og:title', content: title },
+      { property: 'og:description', content: description },
+    ],
+    link: site ? [{ rel: 'canonical', href: site + '/produk/' + p.slug }] : [],
+  }
+})
 const old =
   !draft.value?.repeatInvoice && draft.value?.product.slug === slug
     ? draft.value
@@ -20,6 +61,10 @@ const old =
 const player = ref(old?.playerId || ''),
   zone = ref(old?.zoneId || ''),
   selected = ref(old?.choice.skuId || '')
+watch([selected, visit], ([skuId, v]) => {
+  if (skuId && v && v.until > Date.now())
+    trackSelection(v, skuId, post)
+})
 const nickname = ref<Nickname | undefined>(old?.nickname)
 const flashes = useFlashes()
 const requested = useRoute().query.flash
@@ -174,7 +219,9 @@ function review() {
 function focus() {
   if (!document.hidden) refresh()
 }
+const ready = ref(false)
 onMounted(() => {
+  ready.value = true
   if (!old) draft.value = null
   document.addEventListener('visibilitychange', focus)
   window.addEventListener('online', focus)
@@ -194,8 +241,11 @@ onUnmounted(() => {
     <PurchaseHeader :product="product" :step="1"
       ><h1>{{ product.name }}</h1></PurchaseHeader
     >
+    <NuxtLink :to="'/kategori/' + encodeURIComponent(product.category)"
+      >Lihat semua produk {{ product.category }}</NuxtLink
+    >
     <form class="purchase" @submit.prevent="review">
-      <section class="stack">
+      <fieldset class="stack" :disabled="!ready" aria-label="Tujuan dan nominal">
         <div class="panel stack">
           <h2>1. Masukkan tujuan</h2>
           <p>{{ product.guide }}</p>
@@ -306,6 +356,12 @@ onUnmounted(() => {
                 {{
                   rp(String(BigInt(c.total) - BigInt(sale(c.skuId)!.discount)))
                 }}</span
+              ><span
+                v-else-if="
+                  flashes.some((f) => f.skuId === c.skuId && !f.remaining)
+                "
+                class="hold"
+                >Kuota flash sale habis</span
               ><span v-if="c.terms">{{ c.terms }}</span
               ><span v-if="c.destination"
                 >{{ c.destination }} · {{ c.digits }} digit</span
@@ -315,7 +371,7 @@ onUnmounted(() => {
             >
           </div>
         </fieldset>
-      </section>
+      </fieldset>
       <aside class="panel summary">
         <h2>3. Periksa pesanan</h2>
         <p>{{ choice?.label || 'Pilih satu nominal terlebih dahulu.' }}</p>

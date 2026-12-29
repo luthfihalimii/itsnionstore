@@ -70,6 +70,8 @@ export function defaultContent() {
     supportHours,
     supportUrl,
     slides: slides.map((s) => ({
+      alt: '',
+      campaign: '',
       ...s,
       starts: '',
       ends: '',
@@ -77,6 +79,8 @@ export function defaultContent() {
     })),
     articles: articles.map(({ paragraphs, ...a }, i) => ({
       ...a,
+      archived: false,
+      productSlug: '',
       body: paragraphs.join('\n\n'),
       file: 'blog-' + i + '.webp',
       starts: '',

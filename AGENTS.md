@@ -48,7 +48,9 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 6. **Snapshot:** order menyimpan produk, nominal, harga, dan tujuan (tersamar di tampilan publik) saat transaksi; perubahan katalog tidak mengubah order lama.
 7. **Refund** dicatat sebagai peristiwa tersendiri dengan bukti; jangan menghapus atau menimpa catatan transaksi asli.
 8. **Reservasi saldo** dilepaskan lewat scheduler setelah tenggat/status final, bukan oleh klien.
-9. **Zona waktu:** jadwal dan laporan bisnis memakai `Asia/Jakarta`.
+9. **Bundel:** satu invoice dan satu pembayaran utama. Kunci harga dan alokasi per komponen. Gunakan referensi supplier yang sama saat memeriksa baris tanpa hasil final. Jangan kirim ulang baris sukses. Refund utama setelah seluruh hasil final hanya sebesar jumlah subtotal gagal. Pertahankan penerimaan asli dan bukti refund.
+10. **Zona waktu:** jadwal dan laporan bisnis memakai `Asia/Jakarta`.
+11. **Biaya bundel susulan:** lengkapi biaya kosong sekali per referensi tanpa mengulang pengiriman atau manfaat. Lepaskan reservasi komponen dan hindari debit ganda jika saldo supplier sudah diperbarui setelah komponen selesai.
 
 ## Aturan keamanan
 
@@ -56,10 +58,14 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 - Rahasia hanya dari variabel lingkungan. Jangan commit `.env`, jangan mencatat kunci API, kata sandi, URL pembayaran, isi webhook, atau tujuan pelanggan lengkap ke log/catatan kasus.
 - Kunci enkripsi (`MFA_KEY`, `DESTINATION_KEY`, `PROVIDER_DATA_KEY`) terpisah dari cadangan database; menggantinya tanpa migrasi membuat data lama tidak terbaca.
 - Mode simulasi (`SUPPLIER=fixture`) ditolak saat `NODE_ENV=production`.
+- Percayai header penerusan hanya dari IP proxy yang ditetapkan di `TRUSTED_PROXY_IP`. Klaim invoice milik mitra melalui kampanyenya sendiri membatalkan komisi atau mencatat koreksi jika sudah dibayar.
 - Batasi laju endpoint autentikasi, checkout, dan pencarian invoice. Invoice tamu memerlukan sesi asal atau sesi pemulihan. Invoice akun memerlukan sesi pelanggan aktif, termasuk saat replay, pembayaran dan pembukaan token. Klaim memerlukan bukti akses tamu dan persetujuan satu invoice.
 - Pisahkan cookie admin, pelanggan dan tamu. Simpan kredensial Mailketing dan Google hanya di API. Gunakan simulasi pada tes.
 - Cek nickname GGapi hanya untuk game yang dipetakan di server. Jangan simpan URL lookup, ID pemain atau kunci GGapi di log. Mode wajib memerlukan bukti server yang masih berlaku untuk tujuan tersebut.
 - Kirim email transaksi hanya atas persetujuan akun terverifikasi. Kegagalan email tidak mengubah pesanan. PDF mengikuti hak akses invoice. Jangan masukkan tujuan lengkap, token atau URL pembayaran ke PDF, notifikasi atau cache PWA.
+- Analitik hanya menerima kode kampanye terdaftar. Jangan menyimpan URL lengkap, parameter lain, identitas atau tujuan pelanggan pada data kunjungan. Sitemap hanya untuk beranda dan produk publik. Biarkan `NUXT_PUBLIC_SITE_URL` kosong di staging.
+- F51–F56 hanya mengizinkan satu potongan per invoice. Kunci saldo dan periksa harga dalam transaksi reservasi. Simpan perolehan, penukaran, kedaluwarsa dan koreksi sebagai peristiwa terpisah. Hanya refund utama yang membalik manfaat. Jangan kirim detail pesanan kepada mitra atau mencairkan saldo diskon.
+- Periksa kuota, pagu dan batas promo per akun serta sesi dalam transaksi reservasi. Perubahan kampanye tidak boleh mengubah harga invoice atau menggandakan konversi.
 
 ## Pengujian
 

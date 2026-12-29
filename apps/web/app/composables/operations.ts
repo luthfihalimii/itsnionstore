@@ -7,6 +7,7 @@ export const labels: Record<string, string> = {
   PROCESSING: 'Diproses',
   SUCCESS: 'Terkirim',
   FAILED: 'Gagal',
+  PARTIAL: 'Terkirim sebagian',
   CANCELLED: 'Dibatalkan',
   REQUESTED: 'Diajukan',
   IN_PROGRESS: 'Dalam proses',

@@ -31,9 +31,12 @@ async function processEvent(id: string) {
               : null
             : typeof data.data?.ref_id === 'string'
               ? (
-                  await tx.delivery.findUnique({
+                  (await tx.delivery.findUnique({
                     where: { ref: data.data.ref_id },
-                  })
+                  })) ??
+                  (await tx.orderLine.findUnique({
+                    where: { ref: data.data.ref_id },
+                  }))
                 )?.orderId
               : null,
       },

@@ -72,17 +72,21 @@ export function useStore() {
   }
   async function quote(skuId: string, code: string) {
     const { token } = await get<{ token: string }>('guest-sessions/csrf')
-    return $fetch<{ total: string; discount: string; priceVersion: number }>(
-      'promo-quote',
-      {
-        baseURL,
-        credentials: 'include',
-        method: 'POST',
-        headers: { 'x-csrf-token': token },
-        body: { skuId, code },
-        retry: 0,
-      },
-    )
+    return $fetch<{
+      total: string
+      discount: string
+      priceVersion: number
+      ends: string
+      now: string
+      flash: boolean
+    }>('promo-quote', {
+      baseURL,
+      credentials: 'include',
+      method: 'POST',
+      headers: { 'x-csrf-token': token },
+      body: { skuId, code },
+      retry: 0,
+    })
   }
   return { get, checkout, pay, recover, reveal, quote }
 }
@@ -113,6 +117,15 @@ export const useDraft = () =>
   } | null>('draft', () => null)
 export function paymentLabel(o: Ticket) {
   const refund = o.refunds.find((r) => r.primary)
+  if (o.fulfillmentStatus === 'PARTIAL') {
+    const summary =
+      refund?.status === 'REFUNDED'
+        ? 'Terkirim sebagian. Dana produk gagal sudah dikembalikan.'
+        : refund
+          ? 'Terkirim sebagian. Refund sedang diproses.'
+          : 'Sebagian produk berhasil dikirim.'
+    return o.proofUnderReview ? summary + ' Bukti masih diperiksa.' : summary
+  }
   if (refund)
     return refund.status === 'REFUNDED'
       ? 'Dana sudah dikembalikan.'

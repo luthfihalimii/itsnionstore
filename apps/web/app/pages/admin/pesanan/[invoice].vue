@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import type { Ticket } from '@topup/shared'
 definePageMeta({ key: (r) => r.path })
 interface Receipt {
   id: string
   reference: string
   amount: string
+  refundable: string
   primary: boolean
   currency: string
   channel: string
@@ -22,6 +24,11 @@ interface Receipt {
   settlements: { fee: string; proof: string; settledAt: string; at: string }[]
 }
 interface Detail {
+  lines: (NonNullable<Ticket['lines']>[number] & {
+    fee: string
+    actualCost: string | null
+    refundId: string | null
+  })[]
   claimed: boolean
   invoice: string
   product: string
@@ -172,6 +179,19 @@ async function submit() {
   <p v-if="message" class="notice" role="status">{{ message }}</p>
   <template v-if="data && !error"
     ><h1>{{ data.invoice }}</h1>
+    <BundleLines v-if="data.lines.length" :lines="data.lines" class="panel">
+      <template #default="{ line }"
+        ><p>
+          Biaya kanal {{ rp(data.lines[line.position - 1]!.fee) }} · Modal
+          aktual {{ rp(data.lines[line.position - 1]!.actualCost) }}
+          {{
+            data.lines[line.position - 1]!.refundId
+              ? '· Tercatat dalam refund'
+              : ''
+          }}
+        </p></template
+      >
+    </BundleLines>
     <section class="panel split">
       <div>
         <h2>{{ data.product }} · {{ data.destinationMasked }}</h2>
@@ -255,7 +275,10 @@ async function submit() {
           {{ wib(s.settledAt) }} · Bukti {{ s.proof }}
         </p>
         <template v-if="r.refund"
-          ><strong>Refund · {{ labels[r.refund.status] }}</strong>
+          ><strong
+            >Refund · {{ labels[r.refund.status] }} ·
+            {{ rp(r.refundable) }}</strong
+          >
           <p>
             {{ r.refund.reason }} · {{ r.refund.channel }} ·
             {{
@@ -273,7 +296,9 @@ async function submit() {
           >
           <UButton
             v-if="
-              !r.refund && (!r.primary || data.fulfillmentStatus === 'FAILED')
+              !r.refund &&
+              (!r.primary ||
+                ['FAILED', 'PARTIAL'].includes(data.fulfillmentStatus))
             "
             @click="open('request', r)"
             >Tinjau refund</UButton
@@ -334,12 +359,19 @@ async function submit() {
       <form v-else @submit.prevent="submit">
         <template v-if="selected"
           ><strong
-            >{{ rp(selected.amount) }} · {{ selected.reference }} ·
+            >{{
+              rp(action === 'fee' ? selected.amount : selected.refundable)
+            }}
+            · {{ selected.reference }} ·
             {{ selected.refund?.channel || selected.channel }}</strong
           >
           <p v-if="action !== 'fee'">
-            Refund penuh dicatat di sini. Proses transfer satu kali melalui
-            kanal resmi.
+            {{
+              selected.amount === selected.refundable
+                ? 'Refund penuh.'
+                : 'Refund parsial hanya untuk komponen gagal.'
+            }}
+            Proses transfer satu kali melalui kanal resmi.
           </p>
           <p v-if="selected.refund">{{ selected.refund.reason }}</p></template
         >

@@ -18,8 +18,10 @@ export function useCustomer() {
     const profile = await get<CustomerProfile>('customer')
     if (request !== revision.value) return
     if (customer.value && customer.value.id !== profile.id) {
-      location.reload()
-      return
+      if (location.pathname !== '/checkout' || profile.id) {
+        location.reload()
+        return
+      }
     }
     customer.value = profile
   }
@@ -41,6 +43,7 @@ export function useCustomer() {
       throw Error(
         (e as { data?: { message?: string } }).data?.message ||
           'Periksa koneksi dan coba lagi.',
+        { cause: e },
       )
     }
   }

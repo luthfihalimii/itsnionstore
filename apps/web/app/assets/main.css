@@ -522,6 +522,9 @@ nav.store-nav a.brand {
 .hero a.hero-action:hover {
   filter: brightness(1.13);
 }
+.feature {container-type:inline-size;}
+.feature.preview {width:min(100%,390px);}
+.pitch {min-width:0; overflow-wrap:anywhere;}
 .hero {
   position: relative;
   isolation: isolate;
@@ -810,6 +813,8 @@ nav.store-nav a.brand {
     font-size: 13px;
     gap: 6px;
   }
+}
+@container (max-width: 680px) {
   .hero {
     min-height: 310px;
     border-radius: 16px;
@@ -827,7 +832,7 @@ nav.store-nav a.brand {
     padding: 24px 18px;
   }
   .pitch h1 {
-    font-size: clamp(30px, 7vw, 42px);
+    font-size: clamp(30px, 7cqw, 42px);
   }
   .pitch p {
     font-size: 14px;
@@ -845,6 +850,8 @@ nav.store-nav a.brand {
     bottom: 24px;
     gap: 4px;
   }
+}
+@media (max-width: 680px) {
   .dots {
     margin-bottom: 4px;
   }

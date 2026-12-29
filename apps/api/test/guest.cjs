@@ -11,10 +11,12 @@ module.exports = async function guestTests(t, db, root, sku, api) {
     attempt,
     other = false,
     session = jar,
+    clientIp = '192.0.2.1',
   ) {
     const headers = {
       'content-type': 'application/json',
       origin: process.env.WEB_ORIGIN,
+      'x-forwarded-for': clientIp,
       cookie: other
         ? ''
         : Object.entries(session)
@@ -47,7 +49,7 @@ module.exports = async function guestTests(t, db, root, sku, api) {
       path + ' ' + res.status + ' ' + JSON.stringify(data),
     )
     assert.equal(res.headers.get('cache-control'), 'private, no-store')
-    return { status: res.status, ...data }
+    return Array.isArray(data) ? data : { status: res.status, ...data }
   }
   const input = {
     skuId: sku.id,
@@ -56,6 +58,23 @@ module.exports = async function guestTests(t, db, root, sku, api) {
     destination: { playerId: '001234567', zoneId: '123' },
   }
   const attempt = randomUUID()
+  await t.test('F60 batas kunjungan per klien di belakang proxy', async () => {
+    const client = {}
+    await call('guest-sessions/csrf', 200, undefined, undefined, false, client)
+    const visit = (ip, status) =>
+      call(
+        'campaign-visits',
+        status,
+        { id: randomUUID(), code: 'unregistered' },
+        undefined,
+        false,
+        client,
+        ip,
+      )
+    for (let i = 0; i < 60; i++) await visit('192.0.2.90', 201)
+    await visit('192.0.2.92, 192.0.2.90', 429)
+    await visit('192.0.2.91', 201)
+  })
   await t.test('F07 F08 F10 P01 katalog, alias dan harga minimum', async () => {
     const result = await call('products?q=GaMe&category=Game')
     assert.equal(result.products[0].minimum, '24500')
@@ -312,6 +331,69 @@ module.exports = async function guestTests(t, db, root, sku, api) {
         where: { id: 1 },
         data: { balance: account.balance },
       })
+    },
+  )
+  await t.test(
+    'F48 F49 pagu atomik, masa flash berakhir dan harga invoice terkunci',
+    async () => {
+      const promo = {
+        code: 'PAGU',
+        skuId: sku.id,
+        flash: true,
+        discount: 500,
+        minimum: 0,
+        quota: 5,
+        perGuest: 2,
+        budget: 999,
+        starts: '2020-01-01T00:00',
+        ends: '2099-01-01T00:00',
+      }
+      await api('store/promos', { ...promo, budget: 499 }, 400)
+      await api('store/promos', promo, 201)
+      const account = await db.account.findUniqueOrThrow({ where: { id: 1 } })
+      await db.account.update({ where: { id: 1 }, data: { balance: 200000 } })
+      try {
+        const offer = await call('promo-quote', 201, {
+          code: promo.code,
+          skuId: sku.id,
+        })
+        assert(offer.flash && Date.parse(offer.ends) > Date.parse(offer.now))
+        const purchase = {
+          ...input,
+          expectedTotal: offer.total,
+          promoCode: promo.code,
+        }
+        const keys = [randomUUID(), randomUUID()]
+        const results = await Promise.all(
+          keys.map((key) => call('orders', [201, 409], purchase, key)),
+        )
+        const i = results.findIndex((r) => r.status === 201)
+        assert.match(results[1 - i].message, /Pagu/)
+        assert.equal((await call('flash-sales')).items[0].remaining, 0)
+        await db.promotion.update({
+          where: { code: promo.code },
+          data: { ends: new Date(Date.now() - 1) },
+        })
+        assert.equal((await call('flash-sales')).items.length, 0)
+        await call('orders', 409, purchase, randomUUID())
+        const replay = await call('orders', 200, purchase, keys[i])
+        assert.equal(replay.invoice, results[i].invoice)
+        assert.equal(replay.total, '24000')
+        await db.order.update({
+          where: { invoice: replay.invoice },
+          data: { expiresAt: new Date(0) },
+        })
+        await new Expiry().release()
+        assert.equal(
+          (await api('store')).promos.find((p) => p.code === promo.code).used,
+          0,
+        )
+      } finally {
+        await db.account.update({
+          where: { id: 1 },
+          data: { balance: account.balance },
+        })
+      }
     },
   )
   let invoice

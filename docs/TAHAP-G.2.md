@@ -25,6 +25,8 @@ Cadangkan database tujuan dan periksa `DATABASE_URL` sebelum menjalankan `bun ru
 
 Buat promo di `/admin/toko` dengan kode unik 3–32 karakter, satu SKU, potongan rupiah, minimum pembelian, kuota, batas per sesi tamu dan periode WIB. Centang **Flash sale publik** untuk menampilkan penawaran di beranda. Kode biasa dimasukkan saat checkout. Hanya satu potongan dapat dipakai per invoice.
 
-Pagu maksimum adalah potongan dikali kuota. Batas per sesi tidak mencegah satu orang memakai browser atau sesi berbeda. Kuota total tetap berlaku di semua sesi. Server memeriksa harga, margin minimum, periode dan kuota di transaksi pembuatan invoice, bersama reservasi saldo. Membuka konfirmasi belum mengunci kuota. Kedaluwarsa final melepaskan kuota. Refund tidak mengembalikan kuota. Menonaktifkan kampanye tidak mengubah invoice yang sudah disetujui.
+Sejak Phase 3, pagu rupiah dapat diisi terpisah. Jika kosong, nilainya sama dengan potongan dikali kuota. Kuota efektif adalah nilai terkecil antara kuota awal dan jumlah potongan utuh yang bisa dibiayai pagu. Contohnya, pagu Rp9.500 dan potongan Rp2.000 membiayai maksimal empat invoice. Batas per sesi juga diperiksa per akun bagi pelanggan yang masuk. Tamu yang mengganti sesi tetap dapat memakai promo selama kuota global tersedia.
+
+Server memeriksa harga, margin minimum, periode, pagu dan kuota di transaksi pembuatan invoice, bersama reservasi saldo. Membuka konfirmasi belum mengunci kuota. Kedaluwarsa final melepaskan kuota. Refund tidak mengembalikan kuota. Menonaktifkan kampanye tidak mengubah invoice yang sudah disetujui.
 
 Pengujian lokal memakai data simulasi dan skema PostgreSQL sementara. Integrasi Cloudflare dan provider nyata tetap perlu diuji di staging.

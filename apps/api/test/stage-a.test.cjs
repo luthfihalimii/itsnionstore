@@ -14,6 +14,7 @@ Object.assign(process.env, {
   DATABASE_URL: url.href,
   WEB_ORIGIN: 'http://127.0.0.1:3107',
   SUPPLIER: 'fixture',
+  TRUSTED_PROXY_IP: '127.0.0.1',
   NICKNAME_GAMES: 'tes-browser:demo:optional',
   GGAPI_KEY: randomUUID(),
   CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
@@ -144,6 +145,9 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await db.$executeRawUnsafe('DROP SCHEMA "' + schema + '" CASCADE')
     await db.$disconnect()
   })
+  const trusts = app.getHttpAdapter().getInstance().get('trust proxy fn')
+  assert.ok(trusts('127.0.0.1'))
+  assert.ok(!trusts('192.0.2.1'))
   await app.listen(0, '127.0.0.1')
   const root = (await app.getUrl()) + '/api/v1/admin/'
   const cookies = {},
@@ -214,6 +218,10 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('me', undefined, 401)
     await api('content', undefined, 401)
     await api('content/media', {}, 401)
+    await api('loyalty', undefined, 401)
+    await api('loyalty/policy', {}, 401)
+    await api('reports/campaigns', undefined, 401)
+    await api('store/campaigns', { code: 'promo-uji' }, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)
     assert.equal((await api('me')).email, email)
   })
@@ -258,7 +266,10 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await save({ logo: '../x.png' }, 400)
     await save({ instagram: 'javascript:alert(1)' }, 400)
     await save({ slides: [{ ...slide, to: '//invalid.test' }] }, 400)
+    await save({ slides: [{ ...slide, campaign: 'belum-ada' }] }, 400)
+    await save({ slides: [{ ...slide, alt: 'a'.repeat(141) }] }, 400)
     await save({ slides: [{ ...slide, published: true }] }, 400)
+    await save({ articles: [{ ...article, productSlug: '../admin' }] }, 400)
     await save({ articles: [article, article] }, 400)
     await save({}, 200)
     await save({}, 409)
@@ -272,8 +283,17 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
         version: 1,
         data: {
           ...data,
-          articles: [{ ...article, published: true }],
-          slides: [{ ...slide, published: true }],
+          articles: [{ ...article, published: true, productSlug: 'tutup' }],
+          slides: [
+            { ...slide, published: true, alt: 'Panduan toko' },
+            { ...slide, published: true, to: '/produk/tutup' },
+            {
+              ...slide,
+              published: true,
+              to: '#produk',
+              ends: '2020-01-01T00:00',
+            },
+          ],
         },
       },
       200,
@@ -281,7 +301,10 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     )
     const published = (await api('../content')).data
     assert.equal(published.articles[0].slug, article.slug)
+    assert.equal(published.articles[0].productSlug, undefined)
     assert.equal(published.slides[0].to, slide.to)
+    assert.equal(published.slides.length, 1)
+    assert.equal(published.slides[0].alt, 'Panduan toko')
     await api(
       'content',
       {
@@ -300,6 +323,23 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     const scheduled = (await api('../content')).data
     assert.deepEqual(scheduled.articles, [])
     assert.deepEqual(scheduled.slides, [])
+    await api(
+      'content',
+      {
+        version: 3,
+        data: {
+          ...data,
+          articles: [{ ...article, archived: true, published: true }],
+          slides: [{ ...slide, published: true }],
+        },
+      },
+      200,
+      'PATCH',
+    )
+    const archived = (await api('../content')).data
+    assert.deepEqual(archived.articles, [])
+    assert.deepEqual(archived.slides, [])
+    assert.equal((await api('content')).data.articles[0].body, 'Rahasia')
     const upload = (bytes, status) => {
       const body = new FormData()
       body.append(
@@ -445,13 +485,14 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await assert.rejects(buy(), /SKU_UNAVAILABLE/)
   })
   await require('./categories.cjs')(t, db, api, guest)
-  await require('./customers.cjs')(t, db, guest, mail)
+  await require('./customers.cjs')(t, db, guest, mail, api)
   await t.test('F01 P10 sesi lama ditolak setelah logout', async () => {
     const old = cookies['__Host-admin']
     await api('auth/logout', {}, 201)
     cookies['__Host-admin'] = old
     await api('skus', undefined, 401)
   })
+  await require('./bundles.cjs')(t, db, api, guest.call, password)
   if (process.env.BROWSER_TEST) {
     await db.sku.updateMany({
       where: { category: 'Games' },

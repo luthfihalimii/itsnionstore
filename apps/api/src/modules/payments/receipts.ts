@@ -1,3 +1,4 @@
+import { releaseDiscounts } from '../loyalty/rewards'
 import { randomUUID } from 'node:crypto'
 import { db, type Tx } from '../../db'
 import { lock } from '../catalog/rules'
@@ -142,6 +143,7 @@ export async function reconcile(id: string) {
       now >= current.expiresAt &&
       !current.cases.length
     ) {
+      if (current.rewardDays) await releaseDiscounts(tx, [current.id])
       await change(tx, current, 'PAYMENT_EXPIRED', {
         paymentStatus: 'EXPIRED',
         fulfillmentStatus: 'CANCELLED',

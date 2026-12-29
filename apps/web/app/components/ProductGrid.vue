@@ -13,10 +13,22 @@ const suggestions = useState<Listing['products']>('suggestions', () => [])
 const search = useState('search', () => '')
 const saved = useState('listing', () => ({ category: '', page: 1, scroll: 0 }))
 const returning = saved.value.category === (props.category || '')
+const { data: initial } = await useAsyncData(
+  'catalog:' + (props.category || ''),
+  () =>
+    get<Listing>(
+      'products?' +
+        new URLSearchParams({
+          category: props.category || '',
+          page: '1',
+          q: '',
+        }),
+    ),
+)
 const page = ref(returning ? saved.value.page : 1),
-  loading = ref(true),
+  loading = ref(!initial.value),
   failed = ref(false),
-  result = ref<Listing>(),
+  result = ref<Listing | undefined>(initial.value || undefined),
   recent = ref<Ticket>()
 let sequence = 0,
   timer: ReturnType<typeof setTimeout>
@@ -51,7 +63,7 @@ watch(search, () => {
 })
 onMounted(async () => {
   window.addEventListener('online', load)
-  await load()
+  if (!initial.value || search.value || page.value !== 1) await load()
   if (returning && saved.value.scroll) {
     await nextTick()
     window.scrollTo(0, saved.value.scroll)

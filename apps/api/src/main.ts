@@ -1,4 +1,7 @@
 import 'reflect-metadata'
+import { LoyaltyAdmin } from './modules/loyalty/admin'
+import { CustomerLoyalty } from './modules/loyalty/customer'
+import { RewardReview } from './modules/loyalty/rewards'
 import { Google } from './modules/customers/google'
 import { Library } from './modules/customers/library'
 import { Customers } from './modules/customers/customer'
@@ -26,6 +29,7 @@ import {
 } from '@nestjs/common'
 import type { Request, Response, NextFunction } from 'express'
 import { randomUUID } from 'node:crypto'
+import { isIP } from 'node:net'
 import { Auth, Guard } from './modules/auth/auth'
 import { key } from './modules/auth/security'
 import { CatalogController } from './modules/catalog/catalog'
@@ -37,6 +41,8 @@ import { db, amount, setting } from './db'
   controllers: [
     Auth,
     Customers,
+    LoyaltyAdmin,
+    CustomerLoyalty,
     Google,
     Library,
     CatalogController,
@@ -57,7 +63,7 @@ import { db, amount, setting } from './db'
 class AdminModule {}
 @Module({
   imports: [AdminModule, ScheduleModule.forRoot()],
-  providers: [Scheduler, Expiry, Worker, Reconciliation],
+  providers: [Scheduler, Expiry, Worker, Reconciliation, RewardReview],
 })
 class App {}
 export async function createApp(jobs = true) {
@@ -72,6 +78,8 @@ export async function createApp(jobs = true) {
       ))
   )
     throw Error('WEB_ORIGIN harus berupa origin HTTPS atau HTTP lokal.')
+  const proxy = process.env.TRUSTED_PROXY_IP?.trim()
+  if (proxy && !isIP(proxy)) throw Error('TRUSTED_PROXY_IP')
   key()
   checkOrderSettings()
   configure()
@@ -101,6 +109,7 @@ export async function createApp(jobs = true) {
     logger: ['error', 'warn'],
   })
   app.setGlobalPrefix('api/v1')
+  if (proxy) app.getHttpAdapter().getInstance().set('trust proxy', proxy)
   app
     .getHttpAdapter()
     .getInstance()

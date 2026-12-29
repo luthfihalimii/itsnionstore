@@ -1,8 +1,53 @@
 <script setup lang="ts">
-import type { Detail, Ticket, Purchase } from '@topup/shared'
+import type {
+  Detail,
+  Ticket,
+  Purchase,
+  Benefit,
+  MemberQuote,
+  Choice,
+} from '@topup/shared'
 const { get, checkout, quote } = useStore()
-const { customer } = useCustomer()
+const { customer, post, refreshCustomer } = useCustomer()
 const draft = useDraft()
+const visit = useVisit()
+const extras = ref<(Choice & { name: string })[]>([])
+const extraId = ref(''),
+  phone = ref(''),
+  extraError = ref(''),
+  adding = ref(false)
+const extra = computed(() =>
+  extras.value.find((c) => c.skuId === extraId.value),
+)
+const validExtra = computed(
+  () =>
+    !adding.value ||
+    !!(
+      extra.value &&
+      /^08\d{8,11}$/.test(phone.value) &&
+      extra.value.prefixes?.some((p) => phone.value.startsWith(p))
+    ),
+)
+async function addExtra() {
+  adding.value = true
+  extraError.value = ''
+  phone.value = draft.value?.choice.operator ? draft.value.playerId : ''
+  try {
+    const rows = await get<(Choice & { name: string })[]>(
+      'products/bundle/options',
+    )
+    extras.value = rows.filter((c) => c.skuId !== draft.value?.choice.skuId)
+    if (!extras.value.length)
+      extraError.value = 'Belum ada produk tambahan yang tersedia.'
+  } catch {
+    extraError.value =
+      'Produk tambahan belum dapat dimuat. Tutup lalu coba lagi.'
+  }
+}
+function removeExtra() {
+  extraId.value = phone.value = extraError.value = ''
+  adding.value = false
+}
 const blocked = computed(
   () =>
     !!draft.value && needsNickname(draft.value.product, draft.value.nickname),
@@ -18,9 +63,106 @@ const changed = computed(() =>
   offer.value?.choices.find((c) => c.skuId === draft.value?.choice.skuId),
 )
 const code = ref(''),
-  promo = ref<{ code: string; total: string; discount: string }>()
-const total = computed(
-  () => promo.value?.total ?? draft.value?.choice.total ?? '0',
+  promo = ref<{
+    code: string
+    total: string
+    discount: string
+    flash: boolean
+    deadline: number
+  }>()
+const seconds = ref(0)
+const reviewNormal = ref(false)
+const member = ref<MemberQuote>()
+const selected = ref<Benefit>()
+const checking = ref(false)
+const quoteFailed = ref(false)
+const saving = computed(() =>
+  selected.value ? member.value?.discounts[selected.value] : undefined,
+)
+const options = computed(() =>
+  (Object.keys(benefitNames) as Benefit[]).filter(
+    (k) => member.value?.discounts[k] !== '0',
+  ),
+)
+async function checkMember() {
+  const d = draft.value,
+    accountId = customer.value?.id
+  selected.value = undefined
+  member.value = undefined
+  quoteFailed.value = false
+  if (!d || !accountId || attempt.value) return
+  checking.value = true
+  try {
+    const q = await post<
+      ({ enabled: true } & MemberQuote) | { enabled: false }
+    >('customer/loyalty/quote', { accountId, skuId: d.choice.skuId })
+    if (
+      q.enabled &&
+      q.priceVersion === d.choice.priceVersion &&
+      accountId === customer.value?.id
+    )
+      member.value = q
+  } catch (e) {
+    if (accountId !== customer.value?.id) return
+    quoteFailed.value = true
+    const status = ((e as Error).cause as { status?: number } | undefined)
+      ?.status
+    if (status === 401 || status === 409) {
+      try {
+        await refreshCustomer()
+      } catch {
+        // Keep the retry button available if the session check also fails.
+      }
+    }
+  } finally {
+    checking.value = false
+  }
+}
+watch(
+  () => customer.value?.id,
+  (id, old) => {
+    if (attempt.value || !draft.value) return
+    if (old && !id) {
+      if (draft.value.repeatInvoice) {
+        draft.value = null
+        navigateTo('/akun')
+        return
+      }
+      removeExtra()
+      removePromo()
+      reviewNormal.value = true
+      error.value =
+        'Sesi akun berakhir. Periksa harga tamu sebelum melanjutkan.'
+    }
+    checkMember()
+  },
+)
+function selectBenefit(kind?: Benefit) {
+  removePromo()
+  selected.value = kind
+}
+let timer: ReturnType<typeof setInterval>
+function tick() {
+  const p = promo.value
+  if (!p || attempt.value) return
+  seconds.value = Math.ceil((p.deadline - performance.now()) / 1000)
+  if (seconds.value <= 0) {
+    promo.value = undefined
+    reviewNormal.value = true
+    error.value =
+      'Promo berakhir. Periksa kembali harga normal sebelum membuat invoice.'
+  }
+}
+onUnmounted(() => clearInterval(timer))
+const total = computed(() =>
+  String(BigInt(primary.value) + BigInt(extra.value?.total ?? 0)),
+)
+const primary = computed(
+  () =>
+    promo.value?.total ??
+    String(
+      BigInt(draft.value?.choice.total ?? '0') - BigInt(saving.value ?? '0'),
+    ),
 )
 async function apply() {
   const d = draft.value
@@ -29,13 +171,21 @@ async function apply() {
   error.value = ''
   try {
     const value = code.value.trim().toUpperCase()
+    const sent = performance.now()
     const result = await quote(d.choice.skuId, value)
     if (
       result.priceVersion !== d.choice.priceVersion ||
       BigInt(result.total) + BigInt(result.discount) !== BigInt(d.choice.total)
     )
       throw Error()
-    promo.value = { ...result, code: value }
+    reviewNormal.value = false
+    selected.value = undefined
+    promo.value = {
+      ...result,
+      code: value,
+      deadline: sent + Date.parse(result.ends) - Date.parse(result.now),
+    }
+    tick()
   } catch (e) {
     error.value =
       (e as { data?: { message: string } }).data?.message ||
@@ -45,6 +195,7 @@ async function apply() {
   }
 }
 function removePromo() {
+  reviewNormal.value = false
   promo.value = undefined
   code.value = ''
   error.value = ''
@@ -92,8 +243,10 @@ async function reconnect() {
       unavailable.value = true
       error.value =
         'Pilihan atau harga berubah saat offline. Pilih kembali nominal.'
-    } else if (promo.value) {
+    } else if (promo.value || member.value) {
+      await checkMember()
       promo.value = undefined
+      reviewNormal.value = true
       error.value = 'Terapkan kembali promo untuk memeriksa potongan terbaru.'
     }
   } catch {
@@ -105,6 +258,7 @@ async function reconnect() {
 }
 onUnmounted(() => window.removeEventListener('online', reconnect))
 onMounted(() => {
+  timer = setInterval(tick, 1000)
   window.addEventListener('online', reconnect)
   try {
     attempt.value = sessionStorage.getItem(storage) || ''
@@ -117,14 +271,30 @@ onMounted(() => {
     draft.value = null
     recover()
   } else if (!draft.value) navigateTo('/', { replace: true })
-  else if (draft.value.flashCode) {
-    code.value = draft.value.flashCode
-    apply()
+  else {
+    checkMember()
+    if (draft.value.flashCode) {
+      code.value = draft.value.flashCode
+      reviewNormal.value = true
+      apply()
+    }
   }
 })
 async function submit() {
   if (offline.value || busy.value || !draft.value || unavailable.value) return
-  if (!attempt.value && blocked.value) return
+  if (
+    !attempt.value &&
+    (blocked.value ||
+      !validExtra.value ||
+      reviewNormal.value ||
+      checking.value ||
+      quoteFailed.value)
+  )
+    return
+  if (promo.value && !attempt.value) {
+    tick()
+    if (!promo.value) return
+  }
   const d = draft.value
   busy.value = true
   error.value = ''
@@ -141,10 +311,24 @@ async function submit() {
     }
   }
   const input: Purchase = {
+    visitId:
+      visit.value && visit.value.until > Date.now()
+        ? visit.value.id
+        : undefined,
     nicknameProof: d.nickname?.proof,
     accountId: customer.value?.id,
+    loyaltyVersion: member.value?.version,
+    benefit: selected.value,
     skuId: d.choice.skuId,
     expectedTotal: total.value,
+    extra: extra.value
+      ? {
+          skuId: extra.value.skuId,
+          priceVersion: extra.value.priceVersion,
+          expectedTotal: extra.value.total,
+          phone: phone.value,
+        }
+      : undefined,
     promoCode: promo.value?.code,
     repeatInvoice: d.repeatInvoice,
     priceVersion: d.choice.priceVersion,
@@ -185,14 +369,52 @@ async function submit() {
       return
     }
     clear()
+    if (
+      reason.data?.code === 'ACCOUNT_CHANGED' ||
+      (reason.status === 401 && customer.value?.id)
+    ) {
+      try {
+        await refreshCustomer()
+      } catch {
+        unavailable.value = true
+        error.value = 'Akun berubah. Buka kembali halaman produk.'
+      }
+      return
+    }
+    const bundle = !!extra.value
+    if (
+      reason.data?.code === 'LOYALTY_CHANGED' ||
+      (!bundle && member.value && reason.data?.code === 'PRICE_CHANGED')
+    ) {
+      removePromo()
+      reviewNormal.value = true
+      await checkMember()
+      error.value =
+        'Manfaat berubah. Pilih kembali potongan atau periksa harga normal.'
+      if (reason.data?.code === 'LOYALTY_CHANGED') return
+    }
+    if (
+      bundle &&
+      ['PRICE_CHANGED', 'SKU_UNAVAILABLE'].includes(reason.data?.code ?? '')
+    ) {
+      removeExtra()
+      removePromo()
+      selected.value = undefined
+      reviewNormal.value = true
+      error.value =
+        'Isi atau harga bundel berubah. Periksa harga produk utama dan pilih ulang produk tambahan.'
+      if (reason.data?.code === 'SKU_UNAVAILABLE') return
+    }
     if (reason.data?.code === 'NICKNAME_REQUIRED') d.nickname = undefined
     if (
       reason.data?.code === 'PROMO_INVALID' ||
       reason.data?.code === 'PRICE_CHANGED'
     ) {
-      if (promo.value)
+      if (promo.value) {
+        reviewNormal.value = true
         error.value =
           'Promo dilepas. Periksa kembali harga normal sebelum melanjutkan.'
+      }
       promo.value = undefined
     }
     if (reason.data?.code === 'PRICE_CHANGED') {
@@ -212,6 +434,11 @@ async function submit() {
           current.name === d.product.name &&
           current.zone === d.product.zone
         ) {
+          if (bundle) {
+            draft.value = { ...d, product: current, choice: item }
+            if (customer.value?.id) await checkMember()
+            return
+          }
           offer.value = current
           await nextTick()
           document.getElementById('change')?.focus()
@@ -229,16 +456,20 @@ async function submit() {
       d.choice = { ...d.choice, skuId: '' }
       unavailable.value = true
     } else
-      error.value = reason.data?.message || 'Periksa pesanan dan coba lagi.'
+      error.value =
+        [reason.data?.message, error.value].filter(Boolean).join(' ') ||
+        'Periksa pesanan dan coba lagi.'
   } finally {
     busy.value = false
   }
 }
 function accept() {
   if (!changed.value || !offer.value || !draft.value) return
+  reviewNormal.value = false
   draft.value = { ...draft.value, choice: changed.value, product: offer.value }
   offer.value = undefined
-  submit()
+  if (customer.value?.id) checkMember()
+  else submit()
 }
 </script>
 <template>
@@ -299,11 +530,136 @@ function accept() {
             <dd>− {{ rp(promo.discount) }}</dd>
           </div></template
         >
+        <template v-if="selected && saving">
+          <div>
+            <dt>Harga normal</dt>
+            <dd>{{ rp(draft.choice.total) }}</dd>
+          </div>
+          <div>
+            <dt>{{ benefitNames[selected] }}</dt>
+            <dd>− {{ rp(saving) }}</dd>
+          </div>
+        </template>
+        <template v-if="extra">
+          <div>
+            <dt>Subtotal utama</dt>
+            <dd>{{ rp(primary) }}</dd>
+          </div>
+          <div>
+            <dt>{{ extra.operator }} · {{ extra.label }}</dt>
+            <dd>{{ rp(extra.total) }}</dd>
+          </div>
+          <div>
+            <dt>Tujuan tambahan</dt>
+            <dd>{{ phone || 'Belum diisi' }}</dd>
+          </div>
+        </template>
         <div class="total">
           <dt>Total pembayaran</dt>
           <dd>{{ rp(total) }}</dd>
         </div>
       </dl>
+      <section
+        v-if="
+          !attempt &&
+          !changed &&
+          !unavailable &&
+          !draft.repeatInvoice &&
+          draft.product.category !== 'Token PLN'
+        "
+        class="stack"
+      >
+        <UButton
+          v-if="!adding"
+          :disabled="busy || offline"
+          variant="outline"
+          @click="addExtra"
+          >Tambah pulsa atau paket data</UButton
+        >
+        <template v-else>
+          <h2>Bundel dua produk</h2>
+          <p v-if="extraError" role="alert">{{ extraError }}</p>
+          <label v-else
+            >Produk tambahan<select v-model="extraId" :disabled="busy">
+              <option value="">Pilih produk tambahan</option>
+              <option v-for="c in extras" :key="c.skuId" :value="c.skuId">
+                {{ c.operator }} · {{ c.label }} · {{ rp(c.total) }}
+              </option>
+            </select></label
+          >
+          <p v-if="extra?.terms">{{ extra.terms }}</p>
+          <label v-if="extra"
+            >Nomor HP tambahan<UInput
+              v-model.trim="phone"
+              inputmode="numeric"
+              placeholder="08…"
+              maxlength="13"
+              :disabled="busy"
+          /></label>
+          <p v-if="extra && !validExtra" role="status">
+            Periksa nomor 08 dan operator {{ extra.operator }}.
+          </p>
+          <p>
+            Potongan berlaku pada produk utama. Keduanya dikirim terpisah
+            setelah satu pembayaran. Jika hanya satu gagal, refund mengikuti
+            subtotal produk yang gagal. Manfaat baru dari produk utama berlaku
+            jika keduanya sukses.
+          </p>
+          <UButton variant="outline" :disabled="busy" @click="removeExtra"
+            >Batalkan tambahan</UButton
+          >
+        </template>
+      </section>
+      <p v-if="promo && !attempt" class="hold">
+        {{ promo.flash ? 'Flash sale' : 'Promo' }} berakhir dalam
+        {{ saleTime(seconds) }}. Kuota dikunci saat invoice dibuat.
+      </p>
+      <p v-if="checking" role="status">Memeriksa manfaat akun…</p>
+      <UButton v-else-if="quoteFailed" variant="outline" @click="checkMember"
+        >Coba lagi memuat manfaat akun</UButton
+      >
+      <section v-if="member && !attempt && !changed" class="stack">
+        <h2>Manfaat {{ member.tier }}</h2>
+        <p>
+          Pilih satu potongan. Harga member, poin, cashback, voucher dan flash
+          sale tidak bisa digabung.
+        </p>
+        <UButton
+          v-for="kind in options"
+          :key="kind"
+          :disabled="busy"
+          :aria-pressed="selected === kind"
+          :variant="selected === kind ? 'solid' : 'outline'"
+          @click="selectBenefit(selected === kind ? undefined : kind)"
+        >
+          {{
+            selected === kind
+              ? 'Hapus'
+              : promo || selected
+                ? 'Ganti dengan'
+                : 'Pakai'
+          }}
+          {{ benefitNames[kind] }} · hemat {{ rp(member.discounts[kind]) }}
+        </UButton>
+        <p
+          v-if="
+            !selected &&
+            !promo &&
+            (member.points !== '0' || member.cashback !== '0')
+          "
+          class="notice"
+        >
+          Setelah pengiriman sukses, Anda mendapat {{ member.points }} poin dan
+          cashback {{ rp(member.cashback) }} sebagai kredit diskon untuk pesanan
+          berikutnya. Berlaku {{ member.rewardDays }} hari, maksimal
+          {{ rp(String(member.redeemCap)) }} per pesanan sesuai produk. Tidak
+          dapat dicairkan. Refund membatalkan manfaat dan mengurangi saldo
+          berikutnya jika sudah dipakai.
+        </p>
+        <p v-else-if="selected || promo">
+          Pesanan dengan potongan tidak menghasilkan poin atau cashback baru.
+        </p>
+      </section>
       <NicknameCheck
         v-if="draft.product.nickname && !attempt"
         :product="draft.product"
@@ -339,7 +695,7 @@ function accept() {
           type="submit"
           variant="outline"
           :disabled="busy || !code.trim()"
-          >Terapkan</UButton
+          >{{ selected ? 'Ganti potongan' : 'Terapkan' }}</UButton
         >
       </form>
       <p>
@@ -375,8 +731,20 @@ function accept() {
       >
     </template>
     <UButton
+      v-else-if="reviewNormal && draft && !unavailable"
+      block
+      :disabled="busy || offline"
+      @click="removePromo"
+    >
+      Gunakan harga normal · {{ rp(total) }}
+    </UButton>
+    <UButton
       v-else-if="draft && !unavailable"
-      :disabled="offline || ((paused || blocked) && !attempt)"
+      :disabled="
+        offline ||
+        ((paused || blocked || !validExtra || checking || quoteFailed) &&
+          !attempt)
+      "
       block
       :loading="busy"
       @click="submit"

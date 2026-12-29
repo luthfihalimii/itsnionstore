@@ -24,6 +24,13 @@
       Halaman offline tidak menyimpan invoice atau token.
     </p>
     <p>
+      Untuk kampanye terdaftar, toko mencatat kode kampanye, waktu kunjungan,
+      pengenal acak dan nominal produk pertama yang dipilih. Pengenal berlaku 30
+      menit di tab ini. Pesanan mencatat kode kampanye terakhir untuk menghitung
+      hasil penjualan. Laporan kampanye tidak menampilkan identitas atau tujuan
+      pembeli.
+    </p>
+    <p>
       Favorit tamu disimpan di browser. Favorit akun dan tujuan yang Anda pilih
       tersimpan di server. Anda bisa menghapusnya tanpa mengubah invoice.
       Pesanan tamu hanya masuk ke akun setelah Anda menyetujui klaim satu per

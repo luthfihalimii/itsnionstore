@@ -20,11 +20,13 @@ import {
   Matches,
   Max,
   Min,
+  ValidateIf,
 } from 'class-validator'
 
+import type { Request } from 'express'
 import type { Promotion } from '@prisma/client'
 import { db, audit, type Tx, setting } from '../../db'
-import { Storefront, type AdminRequest } from '../auth/auth'
+import { Storefront, limit, type AdminRequest } from '../auth/auth'
 import { balance, lock, price, view } from './rules'
 import { describe } from './categories'
 
@@ -43,7 +45,21 @@ export function wibDate(value: string) {
 class Switch {
   @IsBoolean() active!: boolean
 }
+class Source {
+  @Matches(/^[a-z][a-z0-9-]{2,39}$/) code!: string
+}
+class Visit extends Source {
+  @IsUUID('4') id!: string
+  @ValidateIf((_, v) => v !== undefined) @IsUUID() skuId?: string
+}
+export const visitWindow = 30 * 60000
+
 class Campaign {
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  budget?: number
   @Matches(promoPattern) code!: string
   @IsUUID() skuId!: string
   @IsBoolean() flash!: boolean
@@ -85,6 +101,10 @@ async function counts(tx: Tx, codes: string[]) {
   })
   return new Map(rows.map((r) => [r.promoCode, r._count]))
 }
+// Each promotion has a fixed discount for one SKU, including pending reservations.
+function capacity(p: Promotion) {
+  return Math.min(p.quota, Number(p.budget / BigInt(p.discount)))
+}
 function allowed(
   p: Pick<Promotion, 'minimum' | 'discount'>,
   base: ReturnType<typeof price>,
@@ -101,6 +121,7 @@ export async function discountFor(
   skuId: string,
   base: ReturnType<typeof price>,
   guestId?: string,
+  customerId?: string | null,
 ) {
   const p = await tx.promotion.findUnique({ where: { code } })
   const now = new Date()
@@ -114,18 +135,65 @@ export async function discountFor(
   if (!allowed(p, base))
     return refuse('Potongan tidak tersedia pada harga saat ini.')
   const where = { ...usage, promoCode: code }
-  if ((await tx.order.count({ where })) >= p.quota)
-    return refuse('Kuota promo habis.')
+  if ((await tx.order.count({ where })) >= capacity(p))
+    return refuse(
+      capacity(p) < p.quota ? 'Pagu promo habis.' : 'Kuota promo habis.',
+    )
+  if (
+    customerId &&
+    (await tx.order.count({ where: { ...where, customerId } })) >= p.perGuest
+  )
+    return refuse('Batas promo untuk akun ini tercapai.')
   if (
     guestId &&
     (await tx.order.count({ where: { ...where, guestId } })) >= p.perGuest
   )
     return refuse('Batas promo untuk sesi ini tercapai.')
-  return BigInt(p.discount)
+  if (Date.now() >= +p.ends) return refuse('Masa promo telah berakhir.')
+  return { discount: BigInt(p.discount), ends: p.ends, flash: p.flash }
 }
 @Storefront()
 @Controller()
 export class Offers {
+  @Post('campaign-visits') async visit(
+    @Req() req: Request,
+    @Body() input: Visit,
+  ) {
+    limit('visits:' + req.ip, 60)
+    const { id, code, skuId } = input
+    const campaign = await db.campaign.findUnique({ where: { code } })
+    if (!campaign || (campaign.partnerCode && !campaign.approved))
+      return { accepted: false }
+    let duration = visitWindow
+    if (campaign.partnerCode) {
+      const policy = await db.loyalty.findUniqueOrThrow({ where: { id: 1 } })
+      if (!policy.enabled) return { accepted: false }
+      duration = policy.attributionDays * 86400000
+    }
+    if (
+      skuId &&
+      !(await db.sku.findFirst({
+        where: { id: skuId, active: true, productId: { not: null } },
+        select: { id: true },
+      }))
+    )
+      throw new BadRequestException()
+    const changed = await db.$executeRaw`
+      INSERT INTO "CampaignVisit" (id, code, "skuId", "createdAt","expiresAt") VALUES (${id}, ${code}, ${skuId ?? null}, timezone('UTC',statement_timestamp()),timezone('UTC',statement_timestamp())+${duration}* interval '1 millisecond')
+      ON CONFLICT (id) DO UPDATE SET "skuId" = COALESCE("CampaignVisit"."skuId", EXCLUDED."skuId")
+      WHERE "CampaignVisit".code = EXCLUDED.code
+      AND COALESCE("CampaignVisit"."expiresAt","CampaignVisit"."createdAt" + ${visitWindow} * interval '1 millisecond') > EXCLUDED."createdAt"`
+    return { accepted: changed === 1, duration }
+  }
+
+  @Get('sitemap-products') async sitemap() {
+    const products = await db.product.findMany({
+      where: { skus: { some: { active: true } } },
+      select: { slug: true },
+      orderBy: { slug: 'asc' },
+    })
+    return products.map((p) => p.slug)
+  }
   @Get('flash-sales') async flash() {
     const now = new Date()
     const promos = await db.promotion.findMany({
@@ -163,7 +231,7 @@ export class Offers {
             label: describe(s).label,
             code: p.code,
             ends: p.ends,
-            remaining: Math.max(0, p.quota - (used.get(p.code) ?? 0)),
+            remaining: Math.max(0, capacity(p) - (used.get(p.code) ?? 0)),
             total: item.price.total,
             discount: p.discount,
           },
@@ -174,6 +242,14 @@ export class Offers {
 }
 @Controller('admin/store')
 export class StoreTools {
+  @Post('campaigns') register(@Req() req: AdminRequest, @Body() input: Source) {
+    return db.$transaction(async (tx) => {
+      const result = await tx.campaign.create({ data: { code: input.code } })
+      await audit(tx, req.actor, 'CREATE_CAMPAIGN', input.code)
+      return result
+    })
+  }
+
   @Get() async get() {
     const promos = await db.promotion.findMany({ orderBy: { starts: 'desc' } })
     const used = await counts(
@@ -183,7 +259,11 @@ export class StoreTools {
     return {
       paused: await paused(db),
       forced: setting('CHECKOUT_PAUSED') === 'true',
-      promos: promos.map((p) => ({ ...p, used: used.get(p.code) ?? 0 })),
+      promos: promos.map((p) => ({
+        ...p,
+        capacity: capacity(p),
+        used: used.get(p.code) ?? 0,
+      })),
       groups: await db.collection.findMany({ orderBy: { sort: 'asc' } }),
       products: await db.product.findMany({
         orderBy: { name: 'asc' },
@@ -256,7 +336,12 @@ export class StoreTools {
         throw new BadRequestException(
           'Periksa minimum belanja dan margin setelah diskon.',
         )
-      const p = await tx.promotion.create({ data: { ...input, starts, ends } })
+      const budget = BigInt(input.budget ?? input.quota * input.discount)
+      if (budget < input.discount)
+        throw new BadRequestException('Pagu tidak cukup untuk satu potongan.')
+      const p = await tx.promotion.create({
+        data: { ...input, budget, starts, ends },
+      })
       await audit(tx, req.actor, 'CREATE_PROMO', p.code, { ...input })
       return p
     })

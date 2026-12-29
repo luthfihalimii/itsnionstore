@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { siteOrigin } from '../shared/site'
+const site = siteOrigin(useRuntimeConfig().public.siteUrl)
 const { currentRoute: route } = useRouter()
+trackCampaign()
 const admin = computed(() => route.value.path.startsWith('/admin'))
 const offline = useState('offline', () => false)
 const preference = useState('theme', () => 'dark')
@@ -33,6 +36,9 @@ useHead(() => ({
     content.value.name +
     (admin.value ? ' · Admin' : ' · Top up game, pulsa dan data'),
   link: [
+    ...(site && route.value.path === '/'
+      ? [{ rel: 'canonical' as const, href: site + '/' }]
+      : []),
     { rel: 'manifest', href: '/manifest.webmanifest' },
     { rel: 'apple-touch-icon', href: '/nion-192.png' },
     {
@@ -42,7 +48,16 @@ useHead(() => ({
         : '/nion.svg',
     },
   ],
-  meta: [{ name: 'referrer', content: 'no-referrer' }],
+  meta: [
+    {
+      name: 'robots',
+      content: site && route.value.path === '/' ? 'index,follow' : 'noindex',
+    },
+    ...(route.value.path === '/'
+      ? [{ name: 'description', content: content.value.tagline }]
+      : []),
+    { name: 'referrer', content: 'no-referrer' },
+  ],
 }))
 const login = computed(() => route.value.path === '/admin/login')
 const { email, api } = useAdmin()
@@ -154,6 +169,7 @@ else if (!published.value) {
         ><NuxtLink to="/admin/produk">Produk</NuxtLink>
         <NuxtLink to="/admin/konten">Konten toko</NuxtLink>
         <NuxtLink to="/admin/toko">Pengaturan toko</NuxtLink>
+        <NuxtLink to="/admin/loyalitas">Loyalitas</NuxtLink>
         <NuxtLink to="/">Lihat toko ↗</NuxtLink>
         <UButton variant="ghost" color="neutral" @click="logout"
           >Keluar</UButton

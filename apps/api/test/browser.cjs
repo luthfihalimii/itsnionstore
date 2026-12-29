@@ -19,6 +19,7 @@ module.exports = async function browserTest(t, root, mail) {
       HOST: '127.0.0.1',
       PORT: '3107',
       NUXT_PUBLIC_API: root,
+      NUXT_PUBLIC_SITE_URL: process.env.WEB_ORIGIN,
       NUXT_PUBLIC_TURNSTILE_SITE_KEY: 'test-widget',
       NUXT_PUBLIC_R2_URL: 'https://media.example.test',
       NUXT_PUBLIC_SUPPORT_URL: 'https://support.example.test/',
@@ -120,6 +121,14 @@ module.exports = async function browserTest(t, root, mail) {
     const link = async (name) =>
       page.getByRole('link', { name, exact: true }).first().click()
     await text('Penjualan berhasil · 7 hari')
+    await link('Loyalitas')
+    await text('Program member')
+    await widths()
+    await page.getByLabel('Aktifkan program').check()
+    await fill('Cashback (bps)', '100')
+    await fill('Batas tukar per invoice (Rp)', '200')
+    await click('Simpan program')
+    await text('Perubahan tersimpan.')
     await link('Pengaturan toko')
     await text('Kategori etalase')
     await page.getByLabel('Flash sale publik').check()
@@ -129,10 +138,19 @@ module.exports = async function browserTest(t, root, mail) {
       .getByLabel('Produk dan nominal')
       .selectOption(await option.getAttribute('value'))
     await fill('Potongan (Rp)', '100')
+    await fill('Kuota total', '3')
+    await fill('Pagu promo (Rp, opsional)', '150')
     await fill('Mulai (WIB)', '2020-01-01T00:00')
     await fill('Berakhir (WIB)', '2099-01-01T00:00')
     await click('Buat promo')
     await text('Perubahan tersimpan.')
+    await widths()
+    await text('Pagu terpakai Rp0 dari Rp150 · Batas 1 per akun atau sesi tamu')
+    await link('Laporan')
+    await link('Analitik kampanye')
+    await fill('Kode kampanye publik', 'uji-browser')
+    await click('Daftarkan kampanye')
+    await text('uji-browser')
     await widths()
     await link('Konten toko')
     await text('Identitas toko')
@@ -145,6 +163,11 @@ module.exports = async function browserTest(t, root, mail) {
     await article.getByLabel('Judul', { exact: true }).fill('Berita uji')
     await article.getByLabel('Slug artikel').fill('berita-uji')
     await article.getByLabel('Isi artikel').fill('Teks uji')
+    await article.getByLabel('Produk terkait').selectOption('tes-browser')
+    await article.getByText('Pratinjau artikel').click()
+    await text('Teks uji')
+    await article.getByText('Pratinjau artikel').click()
+    await article.getByLabel('Arsipkan artikel').check()
     await article
       .locator('input[type=file]')
       .setInputFiles('../web/public/media/blog-1.webp')
@@ -153,12 +176,25 @@ module.exports = async function browserTest(t, root, mail) {
       await article.getByLabel('Nama berkas gambar').inputValue(),
       /^[a-f0-9]{32}[.]webp$/,
     )
+    const guide = page.locator('details').filter({
+      has: page.locator('summary', {
+        hasText: 'Cara top up game tanpa akun toko',
+      }),
+    })
+    await guide.locator('summary').click()
+    await guide.getByLabel('Produk terkait').selectOption('tes-browser')
+    await guide.locator('summary').click()
     await page.locator('details summary').first().click()
     await page
       .locator('details')
       .first()
       .getByLabel('Deskripsi banner')
       .fill('Pilih produk uji.')
+    const banner = page.locator('details').first()
+    await banner.getByLabel('Teks alternatif gambar').fill('Promo dari toko')
+    await banner.getByLabel('Kode kampanye (opsional)').fill('uji-browser')
+    await banner.locator('.preview img[alt="Promo dari toko"]').waitFor()
+    assert((await banner.locator('.preview').boundingBox()).width <= 390)
     await widths()
     await click('Simpan konten')
     await text('Perubahan tersimpan.')
@@ -168,6 +204,38 @@ module.exports = async function browserTest(t, root, mail) {
         path: '/tmp/g1cms.png',
         fullPage: true,
       })
+    await page.route('**/sitemap-products', (route) => route.abort(), {
+      times: 1,
+    })
+    await page.reload()
+    await page.getByText('Daftar produk gagal dimuat.').waitFor()
+    await guide.locator('summary').click()
+    const related = guide.getByLabel('Produk terkait')
+    assert.ok(await related.isDisabled())
+    assert.equal(await related.inputValue(), 'tes-browser')
+    assert.doesNotMatch(await related.innerText(), /nonaktif/)
+    await fill('Deskripsi singkat', 'Suntingan belum disimpan')
+    await click('Muat ulang produk')
+    await related
+      .locator('option:checked')
+      .filter({ hasText: /^tes-browser$/ })
+      .waitFor({ state: 'attached' })
+    assert.ok(await related.isEnabled())
+    assert.equal(
+      await page.getByLabel('Deskripsi singkat').inputValue(),
+      'Suntingan belum disimpan',
+    )
+    await page.route(
+      '**/sitemap-products',
+      (route) => route.fulfill({ json: [] }),
+      { times: 1 },
+    )
+    await page.reload()
+    await guide.locator('summary').click()
+    await related
+      .locator('option:checked')
+      .filter({ hasText: 'tes-browser · nonaktif' })
+      .waitFor({ state: 'attached' })
     await link('Pesanan')
     await text('Cari pesanan')
     await page.locator('select').nth(1).selectOption('FAILED')
@@ -204,6 +272,40 @@ module.exports = async function browserTest(t, root, mail) {
     await text('Masuk sebagai admin')
     assert.equal(await page.getByText('Produk dan nominal').count(), 0)
     const { db } = require('../dist/db')
+    const site = process.env.WEB_ORIGIN
+    const html = async (path) => {
+      const response = await fetch(site + path)
+      assert.equal(response.status, 200)
+      return response.text()
+    }
+    const sitemap = await html('/sitemap.xml')
+    assert(sitemap.includes('<loc>' + site + '/produk/tes-browser</loc>'))
+    assert(!/admin|invoice|akun|checkout|[?]q=|utm_campaign/.test(sitemap))
+    assert(
+      (await html('/robots.txt')).includes('Sitemap: ' + site + '/sitemap.xml'),
+    )
+    const productHtml = (
+      await html('/produk/tes-browser?utm_campaign=uji-browser&token=secret')
+    ).split('</head>')
+    assert(
+      productHtml[0].includes(
+        'rel="canonical" href="' + site + '/produk/tes-browser"',
+      ),
+    )
+    assert(
+      !productHtml[0].includes('noindex') && !productHtml[0].includes('secret'),
+    )
+    assert(
+      productHtml[0].includes('Top up Tes Browser') &&
+        productHtml[0].includes('Buka profil'),
+    )
+    assert(productHtml[1].split('<script')[0].includes('Buka profil'))
+    assert((await html('/')).includes('href="/produk/tes-browser"'))
+    assert.equal((await fetch(site + '/produk/tidak-ada')).status, 404)
+    for (const path of ['/akun', '/admin/login', '/invoice/INV-TEST']) {
+      const response = await fetch(site + path)
+      assert.match(response.headers.get('x-robots-tag') || '', /noindex/)
+    }
     const remote = page.waitForRequest(
       'https://media.example.test/media/arena.webp',
     )
@@ -211,6 +313,14 @@ module.exports = async function browserTest(t, root, mail) {
     await remote
     await text('Katalog uji G.1')
     await text('Pilih produk uji.')
+    const hero = page.locator('.hero')
+    await hero
+      .locator('img[alt="Promo dari toko"][src="/media/hero.webp"]')
+      .waitFor()
+    const visit = page.waitForResponse('**/campaign-visits')
+    await hero.locator('.hero-action').click()
+    assert((await (await visit).json()).accepted)
+    await page.waitForFunction(() => !!sessionStorage.getItem('campaign-visit'))
     assert.equal(await page.getByText('Berita uji').count(), 0)
     assert.equal(
       await page.getByRole('link', { name: 'Instagram' }).getAttribute('href'),
@@ -260,6 +370,12 @@ module.exports = async function browserTest(t, root, mail) {
     await click('Banner sebelumnya')
     await page.locator('#blog a').first().click()
     await text('Cara top up game tanpa akun toko')
+    assert.equal(
+      await page
+        .getByRole('link', { name: 'Lihat produk terkait' })
+        .getAttribute('href'),
+      '/produk/tes-browser',
+    )
     await page.getByText('Kembali ke blog', { exact: false }).click()
     await page.getByRole('searchbox').fill('TES BROWSER')
     await text('Mulai Rp24.500')
@@ -335,6 +451,34 @@ module.exports = async function browserTest(t, root, mail) {
     await click('Periksa pesanan')
     await widths()
     await click('Hapus promo')
+    const tab = await context.newPage()
+    await tab.addInitScript(() => {
+      Date.now = () => 4102444800000
+    })
+    await tab.goto(site + '/produk/tes-browser?flash=FLASH100')
+    await tab.getByText(/^Flash sale ·/).waitFor({ timeout: 6000 })
+    await db.promotion.update({
+      where: { code: 'FLASH100' },
+      data: { ends: new Date(Date.now() + 3200) },
+    })
+    await tab.reload()
+    await tab.getByText(/^Flash sale ·/).waitFor({ timeout: 6000 })
+    await fill('Kode promo', 'FLASH100')
+    await click('Terapkan')
+    await text('Buat invoice · Rp24.400')
+    await text(
+      'Promo berakhir. Periksa kembali harga normal sebelum membuat invoice.',
+    )
+    await tab
+      .getByText(/^Flash sale ·/)
+      .waitFor({ state: 'hidden', timeout: 6000 })
+    await tab.close()
+    await page.bringToFront()
+    assert.equal(
+      await page.getByRole('button', { name: /Buat invoice/ }).count(),
+      0,
+    )
+    await click('Gunakan harga normal · Rp24.500')
     await db.sku.update({
       where: { code: 'GAME85' },
       data: { markup: 3000, version: { increment: 1 } },
@@ -416,10 +560,19 @@ module.exports = async function browserTest(t, root, mail) {
     await text('Kami sedang memeriksa pembayaran. Jangan bayar ulang.')
     const { Worker } = require('../dist/jobs/worker')
     const worker = new Worker()
-    await worker.run()
+    // Scheduled checks for older invoices can be ahead of this payment.
+    const runUntil = async (fulfillmentStatus) => {
+      const where = { invoice: url.split('/').at(-1), fulfillmentStatus }
+      for (let i = 0; i < 15; i++) {
+        if (!(await worker.run())) break
+        if (await db.order.count({ where })) return
+      }
+      assert.fail('Invoice belum mencapai ' + fulfillmentStatus)
+    }
+    await runUntil('QUEUED')
     await click('Perbarui status')
     await text('Pembayaran diterima. Produk sedang dikirim.')
-    await worker.run()
+    await runUntil('SUCCESS')
     await click('Perbarui status')
     await text('Top-up berhasil.')
     await widths()
@@ -428,6 +581,12 @@ module.exports = async function browserTest(t, root, mail) {
     const order = await db.order.findUniqueOrThrow({
       where: { invoice: url.split('/').at(-1) },
     })
+    assert.equal(order.campaign, 'uji-browser')
+    const visits = await db.campaignVisit.findMany({
+      where: { code: 'uji-browser' },
+    })
+    assert.equal(visits.length, 1)
+    assert(visits[0].skuId)
     for (const table of ['reservation', 'payment', 'receipt', 'delivery'])
       assert.equal(await db[table].count({ where: { orderId: order.id } }), 1)
     await db.sku.update({
@@ -447,6 +606,7 @@ module.exports = async function browserTest(t, root, mail) {
       where: { code: 'GAME85' },
       data: { active: false, version: { increment: 1 } },
     })
+    assert(!(await html('/sitemap.xml')).includes('/produk/tes-browser'))
     await click('Beli lagi')
     await link('Pilih produk lain')
     await page.locator('#produk').waitFor()
@@ -472,6 +632,16 @@ module.exports = async function browserTest(t, root, mail) {
     await widths()
     assert.equal(await db.reservation.count({ where: { releasedAt: null } }), 0)
     await page.setViewportSize({ width: 320, height: 660 })
+    const beforeMount = await browser.newPage({ javaScriptEnabled: false })
+    await beforeMount.route('https://media.example.test/**', (route) =>
+      route.abort(),
+    )
+    await beforeMount.goto(process.env.WEB_ORIGIN + '/produk/pulsa')
+    assert(
+      await beforeMount.getByLabel('Nomor HP', { exact: true }).isDisabled(),
+    )
+    assert(await beforeMount.getByLabel('Operator').isDisabled())
+    await beforeMount.close()
     const product = (slug) =>
       page.goto(process.env.WEB_ORIGIN + '/produk/' + slug)
     await product('pulsa')
@@ -612,6 +782,12 @@ module.exports = async function browserTest(t, root, mail) {
     await widths()
     await link('Riwayat')
     await text('Belum ada pesanan di akun ini.')
+    await link('Akun')
+    await link('Manfaat member dan undangan')
+    await text('Saldo diskon')
+    await text('Kode Anda')
+    await widths()
+    await link('Riwayat')
     await click('Pesanan tamu')
     await link(order.invoice)
     await page.getByLabel('Simpan hanya invoice ini ke akun saya').check()
@@ -671,6 +847,70 @@ module.exports = async function browserTest(t, root, mail) {
     await fill('Kata sandi baru', password + '2')
     await click('Simpan kata sandi')
     await text('Kata sandi diubah. Silakan masuk kembali.')
+    await fill('Email pelanggan', 'browser-buyer@example.test')
+    await fill('Kata sandi pelanggan', password + '2')
+    await click('Masuk')
+    await text('browser-buyer@example.test')
+    await product('pulsa')
+    await fill('Nomor HP', '081200000000')
+    await page.getByRole('radio').check()
+    await context.clearCookies({ name: '__Host-customer' })
+    await click('Periksa pesanan')
+    await text('Sesi akun berakhir. Periksa harga tamu sebelum melanjutkan.')
+    await click('Gunakan harga normal · Rp12.500')
+    await page.getByRole('button', { name: 'Buat invoice · Rp12.500' }).waitFor()
+    await link('Akun')
+    await fill('Email pelanggan', 'browser-buyer@example.test')
+    await fill('Kata sandi pelanggan', password + '2')
+    await click('Masuk')
+    await text('browser-buyer@example.test')
+    const affiliates = await db.campaign.findMany({ where: { approved: true } })
+    for (const partner of affiliates) {
+      const visit = page.waitForResponse('**/campaign-visits')
+      await product('pulsa?utm_campaign=' + partner.code)
+      assert((await (await visit).json()).accepted)
+      await page.waitForFunction(
+        (code) =>
+          JSON.parse(sessionStorage.getItem('campaign-visit'))?.code === code,
+        partner.code,
+      )
+    }
+    await fill('Nomor HP', '081200000000')
+    await page.getByRole('radio').check()
+    await click('Periksa pesanan')
+    await page.getByText(/cashback Rp125 sebagai kredit diskon/).waitFor()
+    await click('Pakai Harga member · hemat Rp100')
+    await text('Rp12.400')
+    await widths()
+    await context.clearCookies({ name: '__Host-customer' })
+    await click('Buat invoice · Rp12.400')
+    await text('Sesi akun berakhir. Periksa harga tamu sebelum melanjutkan.')
+    await click('Gunakan harga normal · Rp12.500')
+    await page
+      .getByRole('button', { name: 'Buat invoice · Rp12.500' })
+      .waitFor()
+    const options = page.waitForResponse('**/products/bundle/options')
+    await click('Tambah pulsa atau paket data')
+    assert((await (await options).json()).length > 1)
+    const extra = page.getByLabel('Produk tambahan')
+    await extra.selectOption({ index: 1 })
+    await fill('Nomor HP tambahan', '081200001234')
+    await text('Subtotal utama')
+    await widths()
+    await db.sku.update({
+      where: { code: 'PULSA-A' },
+      data: { markup: 3000, version: { increment: 1 } },
+    })
+    await click('Buat invoice · Rp25.000')
+    await click('Gunakan harga normal · Rp13.000')
+    assert.equal(await extra.count(), 0)
+    await click('Tambah pulsa atau paket data')
+    await extra.selectOption({ index: 1 })
+    await fill('Nomor HP tambahan', '081200001234')
+    await click('Buat invoice · Rp25.500')
+    await text('Rincian bundel')
+    await widths()
+    assert(!(await page.locator('body').innerText()).includes('081200001234'))
     await context.setOffline(true)
     await page.goto(url)
     await text('Anda sedang offline')

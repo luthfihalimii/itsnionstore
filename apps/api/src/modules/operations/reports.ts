@@ -52,6 +52,65 @@ type Entry = {
   estimated: boolean
   reference: string
 }
+const costs = {
+  lines: {
+    where: { status: 'SUCCESS' },
+    orderBy: { position: 'asc' },
+    select: {
+      supplierCode: true,
+      actualCost: true,
+      total: true,
+      discount: true,
+      finished: true,
+    },
+  },
+  commission: true,
+  commissionState: true,
+  total: true,
+  fee: true,
+  delivery: { select: { actualCost: true, finished: true } },
+  payment: {
+    select: {
+      receipts: {
+        where: { currency: 'IDR' },
+        select: {
+          primary: true,
+          settlements: {
+            orderBy: { id: 'desc' },
+            take: 1,
+            select: { fee: true },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.OrderSelect
+type CostRow = Prisma.OrderGetPayload<{ select: typeof costs }>
+function sales(o: CostRow) {
+  return o.lines.length
+    ? o.lines.reduce((sum, l) => sum + l.total, 0n)
+    : o.total
+}
+function contribution(o: CostRow) {
+  const cost = o.delivery?.actualCost
+  const funds = o.payment?.receipts ?? []
+  const fee = funds.reduce(
+    (sum, r) => sum + (r.settlements[0]?.fee ?? (r.primary ? o.fee : 0n)),
+    0n,
+  )
+  return {
+    estimated: funds.some((r) => !r.settlements.length),
+    value:
+      cost == null || !funds.some((r) => r.primary)
+        ? null
+        : sales(o) -
+          cost -
+          fee -
+          (['PENDING', 'VALID', 'PAID'].includes(o.commissionState ?? '')
+            ? o.commission
+            : 0n),
+  }
+}
 async function report(tx: Tx, q: Filters, at: Date) {
   const period = range(q, today(at))!
   const category = q.category || undefined
@@ -73,7 +132,13 @@ async function report(tx: Tx, q: Filters, at: Date) {
       primary: true,
       paidAt: true,
       payment: { select: { order: { select: order } } },
-      refund: { select: { confirmed: true } },
+      refund: {
+        select: {
+          confirmed: true,
+          amount: true,
+          lines: { select: { supplierCode: true } },
+        },
+      },
       settlements: {
         orderBy: { id: 'desc' },
         take: 1,
@@ -113,35 +178,22 @@ async function report(tx: Tx, q: Filters, at: Date) {
       entries.push({
         ...base,
         metric: 'refunds',
+        sku: r.refund.lines.length
+          ? r.refund.lines.map((l) => l.supplierCode).join(' + ')
+          : base.sku,
         at: r.refund.confirmed,
-        value: r.amount,
+        value: r.refund.amount ?? r.amount,
       })
   }
   const delivered = await tx.order.findMany({
     where: {
       category,
-      fulfillmentStatus: 'SUCCESS',
+      fulfillmentStatus: { in: ['SUCCESS', 'PARTIAL'] },
       delivery: { finished: period },
     },
     select: {
       ...order,
-      total: true,
-      delivery: { select: { actualCost: true, finished: true } },
-      payment: {
-        select: {
-          receipts: {
-            where: { currency: 'IDR' },
-            select: {
-              primary: true,
-              settlements: {
-                orderBy: { id: 'desc' },
-                take: 1,
-                select: { fee: true },
-              },
-            },
-          },
-        },
-      },
+      ...costs,
     },
   })
   for (const o of delivered) {
@@ -153,24 +205,22 @@ async function report(tx: Tx, q: Filters, at: Date) {
       estimated: false,
     }
     const cost = o.delivery!.actualCost
-    const funds = o.payment?.receipts || []
-    const fee = funds.reduce(
-      (sum, r) => sum + (r.settlements[0]?.fee ?? (r.primary ? o.fee : 0n)),
-      0n,
-    )
-    entries.push(
-      { ...base, metric: 'sales', value: o.total },
-      { ...base, metric: 'cost', value: cost },
-      {
-        ...base,
-        metric: 'contribution',
-        estimated: funds.some((r) => !r.settlements.length),
-        value:
-          cost === null || !funds.some((r) => r.primary)
-            ? null
-            : o.total - cost - fee,
-      },
-    )
+    // Close the invoice once all results are final. Only fulfilled components are sales.
+    for (const l of o.lines.length
+      ? o.lines
+      : [{ supplierCode: o.supplierCode, total: o.total, actualCost: cost }])
+      entries.push(
+        { ...base, sku: l.supplierCode, metric: 'sales', value: l.total },
+        { ...base, sku: l.supplierCode, metric: 'cost', value: l.actualCost },
+      )
+    entries.push({
+      ...base,
+      metric: 'contribution',
+      sku: o.lines.length
+        ? o.lines.map((l) => l.supplierCode).join(' + ')
+        : base.sku,
+      ...contribution(o),
+    })
   }
   const cases = await tx.review.findMany({
     where: {
@@ -210,6 +260,81 @@ async function report(tx: Tx, q: Filters, at: Date) {
 }
 @Controller('admin')
 export class Reports {
+  @Get('reports/campaigns') campaigns(@Query() q: Filters) {
+    const createdAt = range(q, today())!
+    if (+createdAt.lt - +createdAt.gte > 92 * 86400000)
+      throw new BadRequestException('Pilih rentang hingga 92 hari.')
+    return db.$transaction(
+      async (tx) => {
+        const sources = await tx.campaign.findMany({ orderBy: { code: 'asc' } })
+        const stats = (code: string) => ({
+          code,
+          visits: 0,
+          selected: 0,
+          invoices: 0,
+          paid: 0,
+          expired: 0,
+          delivered: 0,
+          discount: 0n,
+          sales: 0n,
+          contribution: 0n as bigint | null,
+          estimated: false,
+        })
+        const rows = new Map(sources.map(({ code }) => [code, stats(code)]))
+        const direct = stats(''),
+          promo = stats('')
+        const visits = await tx.campaignVisit.groupBy({
+          by: ['code'],
+          where: { createdAt },
+          _count: { id: true, skuId: true },
+        })
+        for (const v of visits) {
+          const row = rows.get(v.code)!
+          row.visits = v._count.id
+          row.selected = v._count.skuId
+        }
+        const orders = await tx.order.findMany({
+          where: { createdAt },
+          select: {
+            ...costs,
+            campaign: true,
+            paymentStatus: true,
+            fulfillmentStatus: true,
+            discount: true,
+          },
+        })
+        for (const o of orders) {
+          const row = o.campaign
+            ? rows.get(o.campaign)!
+            : o.discount
+              ? promo
+              : direct
+          row.invoices++
+          if (o.paymentStatus === 'EXPIRED') row.expired++
+          if (o.paymentStatus === 'PAID') row.paid++
+          if (!['SUCCESS', 'PARTIAL'].includes(o.fulfillmentStatus)) continue
+          if (o.fulfillmentStatus === 'SUCCESS') row.delivered++
+          row.discount += o.lines.length
+            ? o.lines.reduce((s, l) => s + l.discount, 0n)
+            : o.discount
+          row.sales += sales(o)
+          const result = contribution(o)
+          row.estimated ||= result.estimated
+          row.contribution =
+            row.contribution === null || result.value === null
+              ? null
+              : row.contribution + result.value
+        }
+        return [
+          ...rows.values(),
+          { ...direct, label: 'Tanpa kampanye dan promo' },
+          { ...promo, label: 'Promo tanpa kampanye' },
+        ]
+      },
+      { isolationLevel: 'RepeatableRead' },
+    )
+  }
+
   @Get('overview') overview() {
     return db.$transaction(
       async (tx) => {
@@ -222,9 +347,9 @@ export class Reports {
         const sales = await tx.$queryRaw<
           { day: string; total: bigint; count: number }[]
         >`
-        SELECT to_char(d.finished + interval '7 hours','YYYY-MM-DD') AS day,sum(o.total)::bigint AS total,count(*)::int AS count
+        SELECT to_char(d.finished + interval '7 hours','YYYY-MM-DD') AS day,sum(CASE WHEN o."fulfillmentStatus"='PARTIAL' THEN (SELECT sum(l.total) FROM "OrderLine" l WHERE l."orderId"=o.id AND l.status='SUCCESS') ELSE o.total END)::bigint AS total,count(*)::int AS count
         FROM "Order" o JOIN "Delivery" d ON d."orderId"=o.id
-        WHERE o."fulfillmentStatus"='SUCCESS' AND d.finished>=${period.gte} AND d.finished<${period.lt} GROUP BY 1`
+        WHERE o."fulfillmentStatus" IN ('SUCCESS','PARTIAL') AND d.finished>=${period.gte} AND d.finished<${period.lt} GROUP BY 1`
         const chart = days.map(
           (day) =>
             sales.find((r) => r.day === day) ?? { day, total: 0n, count: 0 },

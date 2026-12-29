@@ -74,6 +74,7 @@ function page(n: number) {
               'PROCESSING',
               'SUCCESS',
               'FAILED',
+              'PARTIAL',
               'CANCELLED',
             ]"
             :key="s"

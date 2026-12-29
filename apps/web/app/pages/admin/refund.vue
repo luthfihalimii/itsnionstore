@@ -1,5 +1,6 @@
 <script setup lang="ts">
 interface Item {
+  amount: string | null
   id: string
   status: string
   requested: string
@@ -16,8 +17,7 @@ const { data, error } = useList<Item[]>(() => 'refunds')
     <article v-for="r in data" :key="r.id" class="line">
       <NuxtLink :to="'/admin/pesanan/' + r.receipt.payment.order.invoice">{{
         r.receipt.payment.order.invoice
-      }}</NuxtLink
-      ><strong>{{ rp(r.receipt.amount) }}</strong
+      }}</NuxtLink><strong>{{ rp(r.amount ?? r.receipt.amount) }}</strong
       ><span>{{ r.channel }} · {{ labels[r.status] }}</span>
       <p>{{ wib(r.requested) }}</p>
     </article>

@@ -71,6 +71,7 @@ const delivery = {
   PROCESSING: 'Sedang dikirim',
   SUCCESS: 'Berhasil',
   FAILED: 'Gagal',
+  PARTIAL: 'Terkirim sebagian',
   CANCELLED: 'Dibatalkan',
 }
 function tick() {
@@ -238,7 +239,10 @@ onUnmounted(() => {
           <dd>{{ data.destinationMasked }}</dd>
         </div>
         <div v-if="data.discount">
-          <dt>Potongan · {{ data.promoCode }}</dt>
+          <dt>
+            Potongan ·
+            {{ data.benefit ? benefitNames[data.benefit] : data.promoCode }}
+          </dt>
           <dd>− {{ rp(data.discount) }}</dd>
         </div>
         <div class="total">
@@ -248,6 +252,17 @@ onUnmounted(() => {
         <div>
           <dt>Dibuat</dt>
           <dd>{{ wib(data.createdAt) }}</dd>
+        </div>
+        <div
+          v-if="
+            data.rewardDays && (data.points !== '0' || data.cashback !== '0')
+          "
+        >
+          <dt>Manfaat jika sukses</dt>
+          <dd>
+            {{ data.points }} poin · {{ rp(data.cashback ?? '0') }} cashback
+            kredit diskon · berlaku {{ data.rewardDays }} hari
+          </dd>
         </div>
         <div v-if="data.paymentStatus === 'PENDING'">
           <dt>Batas pembayaran</dt>
@@ -267,9 +282,10 @@ onUnmounted(() => {
           </dd>
         </div>
       </dl>
+      <BundleLines v-if="data.lines?.length" :lines="data.lines" />
       <p
         v-if="
-          data.fulfillmentStatus === 'FAILED' &&
+          ['FAILED', 'PARTIAL'].includes(data.fulfillmentStatus) &&
           !data.refunds.some((r) => r.primary)
         "
       >
@@ -296,6 +312,7 @@ onUnmounted(() => {
       </p>
       <RepeatPurchase
         v-if="
+          !data.lines?.length &&
           data.fulfillmentStatus === 'SUCCESS' &&
           data.paymentStatus === 'PAID' &&
           !data.refunds.some((r) => r.primary) &&
