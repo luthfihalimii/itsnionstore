@@ -14,6 +14,9 @@ Object.assign(process.env, {
   DATABASE_URL: url.href,
   WEB_ORIGIN: 'http://127.0.0.1:3107',
   SUPPLIER: 'fixture',
+  DOKU_SANDBOX: 'false',
+  DOKU_CLIENT_ID: randomUUID(),
+  DOKU_SECRET: randomUUID(),
   TRUSTED_PROXY_IP: '127.0.0.1',
   NICKNAME_GAMES: 'tes-browser:demo:optional',
   GGAPI_KEY: randomUUID(),
@@ -145,6 +148,25 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await db.$executeRawUnsafe('DROP SCHEMA "' + schema + '" CASCADE')
     await db.$disconnect()
   })
+  await t.test(
+    'DOKU Sandbox menolak skema simulasi lokal dan rahasia kosong',
+    async () => {
+      const secret = process.env.DOKU_SECRET
+      try {
+        process.env.DOKU_SANDBOX = 'true'
+        process.env.DOKU_SECRET = ''
+        assert.throws(
+          require('../dist/modules/payments/doku').configure,
+          /DOKU_SECRET/,
+        )
+        process.env.DOKU_SECRET = secret
+        await assert.rejects(createApp(false), /database terpisah/)
+      } finally {
+        process.env.DOKU_SECRET = secret
+        process.env.DOKU_SANDBOX = 'false'
+      }
+    },
+  )
   const trusts = app.getHttpAdapter().getInstance().get('trust proxy fn')
   assert.ok(trusts('127.0.0.1'))
   assert.ok(!trusts('192.0.2.1'))
