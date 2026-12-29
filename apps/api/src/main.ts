@@ -35,6 +35,7 @@ import { isIP } from 'node:net'
 import { Auth, Guard } from './modules/auth/auth'
 import { hash, key } from './modules/auth/security'
 import { CatalogController } from './modules/catalog/catalog'
+import { Automation } from './modules/catalog/automation'
 import { fixture, localPayments } from './modules/catalog/provider'
 import { Scheduler } from './modules/catalog/sync'
 import { db, amount, setting } from './db'
@@ -48,6 +49,7 @@ import { db, amount, setting } from './db'
     Google,
     Library,
     CatalogController,
+    Automation,
     ContentAdmin,
     StoreTools,
     Offers,
