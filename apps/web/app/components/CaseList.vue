@@ -98,6 +98,8 @@ const path = computed(() =>
     <NuxtLink :to="path">Terbuka</NuxtLink
     ><NuxtLink :to="path + '?state=aged'">Lebih dari 15 menit</NuxtLink
     ><NuxtLink :to="path + '?state=closed'">Selesai</NuxtLink
+    ><NuxtLink v-if="!reconcile" to="/admin/kasus?state=risk"
+      >Transaksi tidak wajar</NuxtLink
     ><UButton variant="outline" :loading="busy" @click="load"
       >Muat ulang</UButton
     >
@@ -120,10 +122,10 @@ const path = computed(() =>
       <p v-if="data && !data.length">Tidak ada kasus di daftar ini.</p>
       <article v-for="c in data" :key="c.id" class="record">
         <div class="pair">
-          <strong>{{ labels[c.reason] || c.reason }}</strong
-          ><NuxtLink v-if="c.invoice" :to="'/admin/pesanan/' + c.invoice">{{
-            c.invoice
-          }}</NuxtLink
+          <strong>{{ labels[c.reason] || c.reason }}</strong><NuxtLink
+            v-if="c.invoice"
+            :to="'/admin/pesanan/' + c.invoice"
+            >{{ c.invoice }}</NuxtLink
           ><span v-else>Tanpa invoice</span>
         </div>
         <p>
@@ -163,6 +165,12 @@ const path = computed(() =>
           {{ c.proof }}
         </p>
         <UButton v-else variant="link" @click="edit(c)">Tangani kasus</UButton>
+        <UButton
+          v-if="c.resolved && c.reason === 'UNUSUAL_ACTIVITY'"
+          variant="link"
+          @click="edit(c)"
+          >Koreksi hasil</UButton
+        >
         <NuxtLink v-if="!c.invoice" :to="'/admin/audit?target=' + c.id"
           >Riwayat</NuxtLink
         >
@@ -204,13 +212,27 @@ const path = computed(() =>
           minlength="3"
           maxlength="300"
       /></label>
-      <UButton type="submit" :loading="saving">Simpan catatan</UButton>
+      <UButton v-if="!current?.resolved" type="submit" :loading="saving"
+        >Simpan catatan</UButton
+      >
       <p v-if="current?.reason === 'WAITING_NOTIFICATION' && !current.resolved">
         Kasus akan ditutup otomatis setelah notifikasi pembayaran cocok.
       </p>
-      <template v-else-if="current && !current.resolved"
+      <template
+        v-else-if="
+          current &&
+          (!current.resolved || current.reason === 'UNUSUAL_ACTIVITY')
+        "
         ><h2>Penyelesaian</h2>
-        <label>Ringkasan hasil<UInput v-model.trim="form.summary" /></label
+        <label v-if="current.reason === 'UNUSUAL_ACTIVITY'"
+          >Hasil pemeriksaan<select v-model="form.summary">
+            <option value="">Pilih hasil</option>
+            <option>Salah deteksi</option>
+            <option>Aktivitas terkonfirmasi</option>
+          </select></label
+        >
+        <label v-else
+          >Ringkasan hasil<UInput v-model.trim="form.summary" /></label
         ><label
           >Referensi bukti resmi<UInput
             v-model.trim="form.proof"
@@ -224,7 +246,9 @@ const path = computed(() =>
             form.version !== current.version
           "
           @click="save(true)"
-          >Tutup dengan bukti</UButton
+          >{{
+            current.resolved ? 'Simpan koreksi' : 'Tutup dengan bukti'
+          }}</UButton
         ></template
       >
       <UButton variant="outline" @click="selected = ''">Batal</UButton>

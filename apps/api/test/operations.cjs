@@ -231,7 +231,19 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
           returned: '2020-12-27T00:00:00Z',
           proof: 'Bukti settlement',
         })
+      const { Editions } = require('../dist/modules/operations/editions')
+      const editions = new Editions()
       await fee('600')
+      await Promise.all([editions.tick(), editions.tick()])
+      const published = await api('reports/editions')
+      assert(
+        published.some(
+          (r) => r.startDay === '2020-12-21' && r.endDay === '2020-12-27',
+        ),
+      )
+      const first = published.find((r) => r.startDay === '2020-12-27')
+      assert.equal(first.summary.feeDifference, '100')
+      assert.equal(first.revision, 1)
       assert.equal((await day(27)).contribution, '1900')
       const comparison = await api(
         'reports/contribution?from=2020-12-28&detail=' +
@@ -254,6 +266,20 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         1,
       )
       await fee('500')
+      await editions.tick()
+      await editions.tick()
+      const revisions = (await api('reports/editions')).filter(
+        (r) => r.startDay === '2020-12-27',
+      )
+      assert.deepEqual(
+        revisions.map((r) => [r.revision, r.summary.fees]),
+        [
+          [2, '500'],
+          [1, '600'],
+        ],
+      )
+      assert.deepEqual(await api('reports/editions/' + first.id), first)
+      await api('reports/editions?before=oops', undefined, 400)
       assert.equal((await day(27)).fees, '500')
       assert.equal(
         (await api('orders/' + success.invoice)).receipts.find((x) => x.primary)

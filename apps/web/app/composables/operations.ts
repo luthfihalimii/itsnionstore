@@ -1,4 +1,7 @@
 export const labels: Record<string, string> = {
+  UNUSUAL_ACTIVITY: 'Frekuensi invoice atau variasi tujuan tinggi',
+  CASE_CORRECTED: 'Koreksi hasil peninjauan',
+  REPORT_EDITION: 'Penerbitan laporan keuangan',
   SKU_AUTOMATION: 'Aturan harga dan gangguan SKU',
   SKU_FAILURE: 'Peninjauan penyebab kegagalan SKU',
   PENDING: 'Belum dibayar',

@@ -1,0 +1,144 @@
+const assert = require('node:assert/strict')
+const { randomUUID } = require('node:crypto')
+const { forecast } = require('../dist/modules/operations/insights')
+const { Monitor } = require('../dist/modules/operations/monitor')
+module.exports = async (t, db, api) => {
+  await t.test(
+    'F76 histori minimum, saldo usang, penggunaan per jam dan uji balik',
+    async () => {
+      const at = new Date('2026-12-28T17:00:00Z')
+      const rows = Array.from({ length: 14 }, (_, i) => ({
+        at: new Date(+at - (14 - i) * 86400000),
+        cost: i === 13 ? 1200n : 1000n,
+      }))
+      assert.match(forecast(rows, at, null).reason, /usang/)
+      assert.match(forecast(rows.slice(0, 7), at, 500n).reason, /delapan/)
+      const f = forecast(rows, at, 500n)
+      assert.equal(f.predicted, 1000n)
+      assert.equal(f.error, 200n)
+      assert.equal(f.group, 'Hari kerja')
+      assert.equal(f.hourly[1], 0n)
+      assert.equal(+f.depletedAt, +at + 3600000)
+      assert((await api('reports/deposit')).reason)
+    },
+  )
+  await t.test(
+    'F75 dan F77 pembelian ulang terpisah, kasus idempoten dan koreksi tanpa mengubah order',
+    async () => {
+      const template = await db.order.findFirstOrThrow({
+        where: {
+          supplierCode: 'GAME85',
+          fulfillmentStatus: 'SUCCESS',
+          category: { not: 'Bundel' },
+        },
+      })
+      const customer = await db.customer.create({
+        data: { email: 'cohort@example.test' },
+      })
+      const now = new Date(Math.floor(Date.now() / 600000) * 600000 - 60000)
+      const { id: skuId } = await db.sku.findUniqueOrThrow({
+        where: { code: 'GAME85' },
+      })
+      const ids = []
+      for (let i = 0; i < 5; i++) {
+        const id = randomUUID()
+        ids.push(id)
+        await db.reservation.create({
+          data: {
+            orderId: id,
+            skuId,
+            amount: template.maxCost,
+            releasedAt: now,
+          },
+        })
+        await db.order.create({
+          data: {
+            ...template,
+            id,
+            customerId: customer.id,
+            attempt: randomUUID(),
+            invoice:
+              'INV-' +
+              randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase(),
+            recoveryHash: null,
+            createdAt: new Date(+now + i),
+            fulfillmentStatus: i === 1 ? 'FAILED' : 'SUCCESS',
+          },
+        })
+        await db.delivery.create({
+          data: {
+            orderId: id,
+            ref: randomUUID(),
+            started: now,
+            lastSent: now,
+            finished: new Date(Date.UTC(2018, 0, 1 + i)),
+            actualCost: template.cost,
+          },
+        })
+      }
+      const { rows } = await api('reports/customers')
+      assert.deepEqual(
+        rows.find((r) => r.month === '2018-01' && !r.guest),
+        { month: '2018-01', guest: false, total: 1, eligible: 1, returning: 1 },
+      )
+      assert(rows.some((r) => r.guest))
+      assert(rows.some((r) => r.total > r.eligible))
+      assert(!JSON.stringify(rows).includes(customer.id))
+      const monitor = new Monitor()
+      const where = { id: ids[0] }
+      const before = await db.order.findUnique({ where })
+      await Promise.all([monitor.tick(), monitor.tick()])
+      const risk = (await api('cases?state=risk')).filter(
+        (r) => r.orderId === ids[0],
+      )
+      assert.equal(risk.length, 1)
+      assert.equal(risk[0].blocks, false)
+      const path = 'cases/' + risk[0].id
+      const resolve = (version, summary, status = 200) =>
+        api(
+          path,
+          {
+            version,
+            summary,
+            note: 'Pemeriksaan internal',
+            assignee: 'Admin',
+            proof: 'Rujukan internal',
+          },
+          status,
+          'PATCH',
+        )
+      await resolve(1, 'Tidak jelas', 400)
+      await resolve(1, 'Aktivitas terkonfirmasi')
+      await resolve(1, 'Salah deteksi', 409)
+      await resolve(2, 'Salah deteksi')
+      await monitor.tick()
+      assert.equal(
+        (await api('cases?id=' + risk[0].id))[0].summary,
+        'Salah deteksi',
+      )
+      assert.deepEqual(await db.order.findUnique({ where }), before)
+      assert(
+        (await api('audit?target=' + ids[0])).some(
+          (a) => a.action === 'CASE_CORRECTED',
+        ),
+      )
+    },
+  )
+  await t.test(
+    'F80 kontribusi dan kasus cocok, katalog usang tidak dilaporkan sebagai nol',
+    async () => {
+      const overview = await api('overview')
+      const { totals } = await api('reports?from=' + overview.day)
+      assert.equal(overview.cases, totals.cases)
+      assert.equal(overview.contribution, totals.contribution)
+      const where = { id: 1 }
+      const { catalogAt } = await db.account.findUnique({ where })
+      try {
+        await db.account.update({ where, data: { catalogAt: new Date(0) } })
+        assert.equal((await api('overview')).available, null)
+      } finally {
+        await db.account.update({ where, data: { catalogAt } })
+      }
+    },
+  )
+}

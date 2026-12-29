@@ -244,6 +244,8 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('content/media', {}, 401)
     await api('loyalty', undefined, 401)
     await api('loyalty/policy', {}, 401)
+    for (const path of ['customers', 'deposit', 'editions', 'editions/1'])
+      await api('reports/' + path, undefined, 401)
     await api('reports/campaigns', undefined, 401)
     await api('reports/suppliers', undefined, 401)
     await api('skus/' + randomUUID() + '/automation', {}, 401)
@@ -524,6 +526,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   await require('./bills.cjs')(t, db, api, guest.call, password, mail)
   await require('./analytics.cjs')(t, db, api)
   await require('./automation.cjs')(t, db, api, worker)
+  await require('./insights.cjs')(t, db, api)
   await api('auth/logout', {}, 201)
   if (process.env.BROWSER_TEST) {
     await db.sku.updateMany({

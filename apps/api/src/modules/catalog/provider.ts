@@ -6,7 +6,7 @@ export const demoWallet = {
   nominal: '10000',
 }
 export { isVoucher, voucherCategories } from '@topup/shared'
-const bills = [
+export const bills = [
   {
     code: 'BILL-PLN',
     category: 'PLN Pascabayar',

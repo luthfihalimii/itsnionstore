@@ -142,6 +142,23 @@ module.exports = async function browserTest(t, root, mail) {
     const link = async (name) =>
       page.getByRole('link', { name, exact: true }).first().click()
     await text('Penjualan berhasil · 7 hari')
+    await text('SKU tersedia')
+    await text('Umur kasus terbuka terlama')
+    const successCard = page
+      .locator('.metrics div')
+      .filter({ hasText: 'Sukses dari pengiriman hari ini' })
+    await successCard
+      .locator('small')
+      .filter({ hasText: 'pengiriman' })
+      .waitFor()
+    const rate = await successCard.locator('dd').textContent()
+    const supplierUrl = '**/admin/reports/suppliers?group=provider*'
+    await page.route(supplierUrl, (route) => route.abort())
+    await click('Perbarui tampilan')
+    await successCard.getByText(/Data usang/).waitFor()
+    assert.equal(await successCard.locator('dd').textContent(), rate)
+    await page.unroute(supplierUrl)
+    await widths()
     await link('Loyalitas')
     await text('Program member')
     await widths()
@@ -168,6 +185,26 @@ module.exports = async function browserTest(t, root, mail) {
     await widths()
     await text('Pagu terpakai Rp0 dari Rp150 · Batas 1 per akun atau sesi tamu')
     await link('Laporan')
+    await link('Analitik pelanggan')
+    await text('Sesi tamu')
+    await widths()
+    await link('Kembali ke laporan')
+    await link('Kebutuhan deposit')
+    await page
+      .getByText(/Saldo efektif ·/)
+      .first()
+      .waitFor()
+    await widths()
+    await link('Kembali ke laporan')
+    await link('Arsip keuangan')
+    const csvDownload = page.waitForEvent('download')
+    await click('Unduh CSV')
+    assert.match(
+      (await csvDownload).suggestedFilename(),
+      /^laporan-.*-r[0-9]+\.csv$/,
+    )
+    await widths()
+    await link('Kembali ke laporan')
     await link('Analitik kampanye')
     await fill('Kode kampanye publik', 'uji-browser')
     await click('Daftarkan kampanye')

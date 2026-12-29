@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
+const { Prisma } = require('@prisma/client')
 const { performanceRows } = require('../dist/modules/operations/analytics')
 const { contribution } = require('../dist/modules/operations/reports')
 const { Telegram } = require('../dist/modules/operations/telegram')
@@ -15,7 +16,11 @@ module.exports = async (t, db, api) => {
         status: i < 92 ? 'SUCCESS' : i < 95 ? 'FAILED' : 'PROCESSING',
         reasons: i < 95 ? [] : ['DELIVERY_PENDING', 'DELIVERY_PENDING'],
       }))
-      const [row] = performanceRows(samples, new Date(120000))
+      const input = (rows) => Prisma.sql`SELECT sku, started, finished, status,
+        reasons
+        FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+        AS t(sku text, started timestamp, finished timestamp, status text, reasons text[])`
+      const [row] = await performanceRows(input(samples), new Date(120000))
       assert.deepEqual(
         [
           row.count,
@@ -30,7 +35,7 @@ module.exports = async (t, db, api) => {
       )
       assert.equal(row.causes.DELIVERY_PENDING, 5)
       assert.equal(
-        performanceRows(samples.slice(-1), new Date())[0].p95Ms,
+        (await performanceRows(input(samples.slice(-1)), new Date()))[0].p95Ms,
         null,
       )
       await api(

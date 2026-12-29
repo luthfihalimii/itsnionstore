@@ -1,3 +1,6 @@
+import { Archive, Editions } from './modules/operations/editions'
+import { Monitor } from './modules/operations/monitor'
+import { Insights } from './modules/operations/insights'
 import 'reflect-metadata'
 import { Telegram } from './modules/operations/telegram'
 import { Analytics } from './modules/operations/analytics'
@@ -62,6 +65,8 @@ import { db, amount, setting } from './db'
     Actions,
     Reports,
     Analytics,
+    Insights,
+    Archive,
   ],
   providers: [{ provide: APP_GUARD, useClass: Guard }],
 })
@@ -73,6 +78,8 @@ class AdminModule {}
     Expiry,
     Worker,
     Reconciliation,
+    Monitor,
+    Editions,
     RewardReview,
     Telegram,
   ],

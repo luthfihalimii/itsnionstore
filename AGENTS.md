@@ -54,6 +54,8 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 ## Aturan keamanan
 
+- F75–F78 dan F80 hanya untuk admin terverifikasi. Pisahkan sesi tamu dari akun dalam agregat. Prediksi deposit tidak memindahkan dana. Kasus aktivitas tidak wajar tidak memblokir transaksi dan koreksi harus diaudit. Pertahankan setiap revisi laporan WIB. Jangan sertakan identitas atau tujuan dalam CSV. Tampilkan status usang ketika sumber dashboard gagal.
+
 - F71–F72 hanya untuk admin terverifikasi dan simulasi lokal penuh. Pratinjau berlaku lima menit dan terikat ke admin, versi SKU, parameter serta hasil. Batasi skenario uji GAME85 pada simulasi lokal penuh. Pertahankan markup manual, margin setelah potongan, status aktif manual dan snapshot invoice. Satu referensi final dihitung sekali. Hanya gangguan terkonfirmasi yang boleh memicu penahanan. Data usang tidak boleh memicu perubahan harga atau pemulihan.
 - F73 dan F74 hanya untuk admin terverifikasi. Hitung pengiriman per referensi awal dan alokasikan biaya invoice sekali ke komponen sukses. F79 memakai satu kanal admin dari lingkungan API. Jangan kirim identitas, invoice, tujuan, kode atau tautan pembayaran ke Telegram. Matikan pengiriman saat simulasi dan pisahkan kegagalan notifikasi dari pemrosesan order.
 - Otorisasi panel admin ditegakkan server-side, termasuk TOTP; menyembunyikan UI bukan kontrol akses.

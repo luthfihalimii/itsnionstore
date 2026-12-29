@@ -122,6 +122,17 @@ export class Actions {
           actor: req.actor,
         },
       })
+      await tx.job.create({
+        data: {
+          kind: 'edition:' + row.id,
+          result: [
+            r.paidAt,
+            settledAt,
+            prior?.settledAt,
+            o.delivery?.finished,
+          ].flatMap((d) => (d ? [d.toISOString()] : [])),
+        },
+      })
       await audit(tx, req.actor, 'SETTLEMENT', o.id, {
         receiptId,
         from: String(prior?.fee ?? o.fee),

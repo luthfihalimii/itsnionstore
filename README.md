@@ -1,5 +1,34 @@
 # ItsNionStore • Phase 5
 
+## Batch 3–5 · Kesehatan toko dan laporan admin
+
+Terapkan migrasi aditif `202612290005_report_editions` pada database simulasi dan buat ulang Prisma Client sebelum menjalankan API. Gunakan admin terverifikasi. Semua tanggal mengikuti WIB.
+
+### Transaksi tidak wajar (F77)
+
+Buka **Kasus → Transaksi tidak wajar**. Setiap menit, sistem memeriksa interval sepuluh menit yang sedang berjalan dan interval sebelumnya. Contohnya, pukul 09.12 sistem memeriksa 09.00–09.09 dan 09.10–09.12 secara terpisah. Lima invoice atau tiga tujuan utama berbeda pada satu akun atau sesi tamu memicu satu kasus pada invoice pertama dalam interval. Hanya invoice yang berhasil dibuat yang dihitung. Permintaan ulang yang menghasilkan invoice yang sama tidak menambah jumlah.
+
+Tinjau catatan dan invoice terkait. Isi penanggung jawab, catatan dan referensi bukti, lalu pilih **Salah deteksi** atau **Aktivitas terkonfirmasi**. Untuk memperbaiki keputusan, buka **Selesai → Koreksi hasil**. Riwayat keputusan ada di jejak tindakan. Jangan menyalin data pribadi ke catatan. Peringatan tidak menahan pembayaran, mengirim ulang produk atau memulai refund. Kalibrasi ambang di staging sebelum mengandalkannya. Gangguan scheduler yang panjang bisa membuat interval terlewat.
+
+### Analitik pelanggan dan kebutuhan deposit (F75–F76)
+
+- **Laporan → Analitik pelanggan** mengelompokkan akun dan sesi tamu menurut bulan pertama pengiriman sukses penuh yang sudah dibayar. Persentase pembelian ulang memakai kelompok yang sudah melewati 30 hari. Satu pembeli dihitung paling banyak sekali. Pergantian sesi bisa memisahkan kunjungan orang yang sama. Klaim invoice dapat mengubah kelompok.
+- **Laporan → Kebutuhan deposit** memakai hingga 28 hari penuh sejak pemakaian pertama dalam rentang itu, termasuk hari dengan nol pemakaian. Biaya aktual dihitung per pengiriman sukses, termasuk per komponen bundel. Minimal delapan hari harus memiliki pemakaian. Jika ada empat hari pembanding sejenis, rata-rata memisahkan hari kerja dan akhir pekan. Kisaran menggunakan minimum dan maksimum harian.
+- Prediksi memakai saldo efektif dan penggunaan rata-rata tiap jam, dengan sisa waktu jam berjalan diperhitungkan. Uji balik membandingkan pemakaian kemarin dengan prediksi dari hari sebelumnya. Saldo usang atau modal kosong menghentikan prediksi. Pengisian deposit selalu manual.
+
+### Arsip keuangan (F78)
+
+Di **Laporan → Arsip keuangan**, buka rincian atau unduh CSV per revisi. Scheduler memeriksa setiap menit. Saat pertama berjalan, sistem menerbitkan ringkasan kemarin dan minggu terakhir yang sudah selesai (Senin–Minggu). Setelah itu, satu hari terlewat diproses per putaran. Ringkasan memakai aturan laporan keuangan. Selisih biaya adalah biaya aktual dikurangi estimasi invoice untuk penerimaan dengan settlement dalam periode itu.
+
+Settlement susulan atau koreksi menjadwalkan penghitungan ulang periode penerimaan, penyelesaian pengiriman, serta tanggal settlement lama dan baru. Perubahan angka menghasilkan revisi bernomor tanpa menghapus versi sebelumnya. Laporan tersedia di panel tanpa pengiriman eksternal. Cocokkan arsip dengan laporan langsung sebelum tutup buku, terutama bila ada koreksi modal di luar settlement.
+
+### Dashboard dan kinerja supplier (F80 dan F73)
+
+Di **Operasional toko**, pilih indikator untuk melihat sumbernya. Persentase sukses mengikuti waktu mulai pengiriman dan mencakup pending dalam pembagi. Kasus hari ini mengikuti waktu pembukaan dan belum selesai. Umur kasus terlama meliputi semua kasus terbuka. Jika sumber gagal, nilai terakhir di halaman aktif ditandai usang. Setelah halaman dimuat ulang, nilai yang belum tersedia ditampilkan sebagai tanda pisah.
+
+PostgreSQL menghitung jumlah, umur pending, P95 dan penyebab per kelompok langsung dari referensi pengiriman. API menerima satu baris per SKU atau penyedia. Periode maksimum tetap 92 hari.
+
+
 ## Batch 2 · Harga dinamis dan gangguan SKU
 
 Terapkan migrasi `202612290004_sku_automation` di database simulasi sebelum memulai API dan worker. Aturan awalnya mati dan terbatas pada `SUPPLIER=fixture` dengan `DOKU_SANDBOX=false`. Gunakan game, pulsa, paket data atau token PLN yang sudah dipetakan. Biarkan aturan mati pada SKU yang dikecualikan.

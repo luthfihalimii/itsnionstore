@@ -557,3 +557,14 @@ model RewardEvent {
   at DateTime @default(now())
   @@unique([orderId, action, source, kind])
 }
+
+model ReportEdition {
+  id       Int      @id @default(autoincrement())
+  startDay String
+  endDay   String
+  revision Int
+  at       DateTime @default(now())
+  summary  Json
+
+  @@unique([startDay, endDay, revision])
+}

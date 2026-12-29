@@ -1,6 +1,7 @@
 import { BadRequestException, Controller, Get, Query } from '@nestjs/common'
 import { db } from '../../db'
-import { demoBill, fixture } from '../catalog/provider'
+import { Prisma } from '@prisma/client'
+import { bills, fixture } from '../catalog/provider'
 import {
   contribution,
   costs,
@@ -17,64 +18,52 @@ function period(q: Filters, at: Date) {
   return dates
 }
 
-function failureReason(code: string, supplierFailure: boolean | null) {
-  if (demoBill(code)) return 'BILL_CHANGED'
-  if (supplierFailure === null) return 'FAILURE_UNREVIEWED'
-  return supplierFailure ? 'SUPPLIER_FAILED' : 'INPUT_ERROR'
-}
-
-type Sample = {
-  sku: string
-  status: string
-  started: Date
-  finished: Date | null
-  reasons: string[]
-}
-
-export function performanceRows(
-  samples: Sample[],
+export async function performanceRows(
+  samples: Prisma.Sql,
   at: Date,
   byProvider = false,
 ) {
+  const providers = Object.fromEntries(bills.map((b) => [b.code, b.brand]))
   const simulation = fixture()
-  const supplier = (sku: string) =>
-    simulation ? (demoBill(sku)?.brand ?? 'Simulasi') : 'DigiFlazz'
-  const groups = new Map<string, Sample[]>()
-  for (const s of samples) {
-    const key = byProvider ? supplier(s.sku) : s.sku
-    const group = groups.get(key) ?? []
-    group.push(s)
-    groups.set(key, group)
-  }
-  return Array.from(groups, ([key, group]) => {
-    const times: number[] = []
-    const causes = new Map<string, number>()
-    let success = 0,
-      failed = 0,
-      oldestMs = 0
-    for (const s of group) {
-      if (s.finished) {
-        if (s.status === 'SUCCESS') success++
-        else failed++
-        if (s.finished >= s.started) times.push(+s.finished - +s.started)
-      } else oldestMs = Math.max(oldestMs, +at - +s.started)
-      for (const reason of new Set(s.reasons))
-        causes.set(reason, (causes.get(reason) ?? 0) + 1)
-    }
-    times.sort((a, b) => a - b)
-    return {
-      supplier: byProvider ? key : supplier(key),
-      sku: byProvider ? null : key,
-      count: group.length,
-      success,
-      failed,
-      pending: group.length - success - failed,
-      oldestMs,
-      p95Ms: times[Math.ceil(times.length * 0.95) - 1] ?? null,
-      timed: times.length,
-      causes: Object.fromEntries(causes),
-    }
-  })
+  return db.$queryRaw<
+    {
+      supplier: string
+      sku: string | null
+      count: number
+      success: number
+      failed: number
+      pending: number
+      oldestMs: number
+      p95Ms: number | null
+      timed: number
+      causes: Record<string, number>
+      latest: Date
+    }[]
+  >(Prisma.sql`
+    WITH samples AS (${samples}), grouped AS (
+      SELECT CASE WHEN ${simulation} THEN coalesce(${JSON.stringify(providers)}::jsonb ->> sku, 'Simulasi')
+                  ELSE 'DigiFlazz' END AS supplier,
+             CASE WHEN ${byProvider} THEN '' ELSE sku END AS code,
+             started, finished, status, ARRAY(SELECT DISTINCT unnest(reasons)) AS reasons,
+             CASE WHEN finished >= started THEN extract(epoch FROM finished-started)*1000 END AS duration
+      FROM samples
+    ), counts AS (
+      SELECT supplier, code, reason, count(*) AS n FROM grouped
+      CROSS JOIN LATERAL unnest(reasons) AS reason GROUP BY 1,2,3
+    ), causes AS (
+      SELECT supplier, code, jsonb_object_agg(reason,n) AS reasons FROM counts GROUP BY 1,2
+    ), stats AS (
+      SELECT supplier, code, max(started) AS latest, count(*)::int AS count,
+        count(*) FILTER (WHERE finished IS NOT NULL AND status='SUCCESS')::int AS success,
+        count(*) FILTER (WHERE finished IS NOT NULL AND status<>'SUCCESS')::int AS failed,
+        count(*) FILTER (WHERE finished IS NULL)::int AS pending,
+        greatest(0,extract(epoch FROM ${at.toISOString()}::timestamp - min(started) FILTER (WHERE finished IS NULL))*1000)::float8 AS "oldestMs",
+        percentile_disc(0.95) WITHIN GROUP (ORDER BY duration)::float8 AS "p95Ms",
+        count(duration)::int AS timed FROM grouped GROUP BY 1,2
+    )
+    SELECT supplier, latest, count, success, failed, pending, "oldestMs", "p95Ms", timed, nullif(code,'') AS sku, coalesce(reasons,'{}'::jsonb) AS causes
+    FROM stats LEFT JOIN causes USING(supplier,code) ORDER BY latest DESC, supplier, code
+  `)
 }
 
 function totals() {
@@ -103,78 +92,26 @@ export class Analytics {
     const started = period(q, at)
     if (q.group && !['supplier', 'provider'].includes(q.group))
       throw new BadRequestException()
-    const deliveries = await db.$transaction(
-      (tx) =>
-        tx.delivery.findMany({
-          where: { started },
-          orderBy: { started: 'desc' },
-          select: {
-            started: true,
-            finished: true,
-            supplierFailure: true,
-            order: {
-              select: {
-                supplierCode: true,
-                fulfillmentStatus: true,
-                cases: {
-                  where: {
-                    reason: {
-                      in: [
-                        'CHECK_BLOCKED',
-                        'DELIVERY_PENDING',
-                        'SUPPLIER_MISMATCH',
-                        'CONFLICTING_RESULT',
-                        'MISSING_RESULT',
-                        'SUPPLIER_COST',
-                      ],
-                    },
-                  },
-                  select: { reason: true },
-                },
-                lines: {
-                  select: {
-                    supplierCode: true,
-                    status: true,
-                    finished: true,
-                    supplierFailure: true,
-                  },
-                },
-              },
-            },
-          },
-        }),
-      { isolationLevel: 'RepeatableRead' },
-    )
-    const samples = deliveries.flatMap((delivery) => {
-      const { started, finished, order, supplierFailure } = delivery
-      const lines = order.lines.length
-        ? order.lines
-        : [
-            {
-              supplierCode: order.supplierCode,
-              status: order.fulfillmentStatus,
-              finished,
-              supplierFailure,
-            },
-          ]
-      return lines.map((l) => ({
-        started,
-        finished: l.finished,
-        sku: l.supplierCode,
-        status: l.status,
-        reasons: [
-          ...order.cases.map((c) => c.reason),
-          ...(l.status === 'FAILED'
-            ? [failureReason(l.supplierCode, l.supplierFailure)]
-            : []),
-        ],
-      }))
-    })
-    return {
-      at,
-      latest: deliveries[0]?.started ?? null,
-      rows: performanceRows(samples, at, q.group === 'provider'),
-    }
+    const samples = Prisma.sql`
+      SELECT d.started, s.finished, s.sku, s.status,
+        ARRAY(SELECT r.reason FROM "Review" r WHERE r."orderId"=o.id
+          AND r.reason IN ('CHECK_BLOCKED','DELIVERY_PENDING','SUPPLIER_MISMATCH',
+            'CONFLICTING_RESULT','MISSING_RESULT','SUPPLIER_COST'))
+        || CASE WHEN s.status='FAILED' THEN ARRAY[CASE
+          WHEN s.sku IN (${Prisma.join(bills.map((b) => b.code))}) THEN 'BILL_CHANGED'
+          WHEN s.failure IS NULL THEN 'FAILURE_UNREVIEWED'
+          WHEN s.failure THEN 'SUPPLIER_FAILED' ELSE 'INPUT_ERROR' END]
+          ELSE ARRAY[]::text[] END AS reasons
+      FROM "Delivery" d JOIN "Order" o ON o.id=d."orderId"
+      LEFT JOIN "OrderLine" l ON l."orderId"=o.id
+      CROSS JOIN LATERAL (SELECT coalesce(l."supplierCode",o."supplierCode") AS sku,
+        coalesce(l.status,o."fulfillmentStatus") AS status,
+        CASE WHEN l.ref IS NULL THEN d.finished ELSE l.finished END AS finished,
+        CASE WHEN l.ref IS NULL THEN d."supplierFailure" ELSE l."supplierFailure" END AS failure) s
+      WHERE d.started>=${started.gte.toISOString()}::timestamp AND d.started<${started.lt.toISOString()}::timestamp
+    `
+    const rows = await performanceRows(samples, at, q.group === 'provider')
+    return { at, latest: rows[0]?.latest ?? null, rows }
   }
 
   @Get('contribution') async byProduct(@Query() q: Filters) {
