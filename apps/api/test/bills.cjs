@@ -84,10 +84,8 @@ module.exports = async (t, db, api, call, password) => {
   const create = (input, status = 201, key = randomUUID()) =>
     visit('orders', status, input, key)
   const drain = async () => {
-    const queued = await db.job.count({
-      where: { state: 'QUEUED', due: { lte: new Date() } },
-    })
-    for (let i = 0; i <= queued; i++) if (!(await worker.run())) break
+    const deadline = AbortSignal.timeout(15000)
+    while (await worker.run()) deadline.throwIfAborted()
   }
   const pay = async (invoice, owner = visit) => {
     await owner('payments', 200, { invoice }, randomUUID())

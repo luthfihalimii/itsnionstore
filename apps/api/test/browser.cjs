@@ -563,16 +563,17 @@ module.exports = async function browserTest(t, root, mail) {
     // Scheduled checks for older invoices can be ahead of this payment.
     const runUntil = async (fulfillmentStatus) => {
       const invoice = new URL(page.url()).pathname.split('/').at(-1)
-      const where = { invoice, fulfillmentStatus }
-      const queued = await db.job.count({
-        where: { state: 'QUEUED', due: { lte: new Date() } },
-      })
-      // Processing the payment event adds one delivery job.
-      for (let i = 0; i <= queued; i++) {
-        if (!(await worker.run())) break
-        if (await db.order.count({ where })) return
+      const deadline = AbortSignal.timeout(15000)
+      while (await worker.run()) {
+        deadline.throwIfAborted()
+        if (await db.order.count({ where: { invoice, fulfillmentStatus } }))
+          return
       }
-      assert.fail('Invoice belum mencapai ' + fulfillmentStatus)
+      const current = await db.order.findUniqueOrThrow({
+        where: { invoice },
+        select: { fulfillmentStatus: true },
+      })
+      assert.equal(current.fulfillmentStatus, fulfillmentStatus)
     }
     await runUntil('QUEUED')
     await click('Perbarui status')
