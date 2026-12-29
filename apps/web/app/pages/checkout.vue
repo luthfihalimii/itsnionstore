@@ -78,7 +78,7 @@ const reviewNormal = ref(false)
 const member = ref<MemberQuote>()
 const selected = ref<Benefit>()
 const checking = ref(false)
-const quoteFailed = ref(false)
+const quoteError = ref('')
 const saving = computed(() =>
   selected.value ? member.value?.discounts[selected.value] : undefined,
 )
@@ -98,7 +98,7 @@ async function checkMember() {
     accountId = customer.value?.id
   selected.value = undefined
   member.value = undefined
-  quoteFailed.value = false
+  quoteError.value = ''
   if (!d || !accountId || attempt.value) return
   checking.value = true
   try {
@@ -113,16 +113,18 @@ async function checkMember() {
       member.value = q
   } catch (e) {
     if (accountId !== customer.value?.id) return
-    quoteFailed.value = true
     const cause = (e as Error).cause as
       { status?: number; data?: { code?: string } } | undefined
     if (d.bill && cause?.data?.code === 'BILL_CHANGED') {
       unavailable.value = true
-      quoteFailed.value = false
       error.value = (e as Error).message
       return
     }
     const status = cause?.status
+    quoteError.value =
+      d.bill && (status === 409 || status === 422)
+        ? (e as Error).message
+        : 'Manfaat akun belum bisa dimuat.'
     if (status === 401 || status === 409) {
       try {
         await refreshCustomer()
@@ -316,7 +318,7 @@ async function submit() {
       !validExtra.value ||
       reviewNormal.value ||
       checking.value ||
-      quoteFailed.value)
+      quoteError.value)
   )
     return
   if (promo.value && !attempt.value) {
@@ -688,9 +690,12 @@ function accept() {
         {{ saleTime(seconds) }}. Kuota dikunci saat invoice dibuat.
       </p>
       <p v-if="checking" role="status">Memeriksa manfaat akun…</p>
-      <UButton v-else-if="quoteFailed" variant="outline" @click="checkMember"
-        >Coba lagi memuat manfaat akun</UButton
-      >
+      <template v-else-if="quoteError">
+        <p role="alert">{{ quoteError }}</p>
+        <UButton variant="outline" @click="checkMember"
+          >Coba lagi memuat manfaat akun</UButton
+        >
+      </template>
       <section v-if="member && !attempt && !changed" class="stack">
         <h2>Manfaat {{ member.tier }}</h2>
         <p>
@@ -829,7 +834,7 @@ function accept() {
       v-else-if="draft && !unavailable"
       :disabled="
         offline ||
-        ((paused || blocked || !validExtra || checking || quoteFailed) &&
+        ((paused || blocked || !validExtra || checking || !!quoteError) &&
           !attempt)
       "
       block

@@ -14,9 +14,9 @@ Jalankan migrasi `202612290001_bills` setelah migrasi bundel di database uji. Gu
 
 Pilih daerah atau jenis layanan dan penyedia, lalu masukkan `1234567890`. Pilih **Cek tagihan**. Periksa nomor tersamar, bulan WIB, pokok Rp10.000, denda dan biaya. Hasil cek berlaku lima menit. Mengubah pilihan atau nomor membatalkan hasil cek. Pembayaran ke toko dan pelunasan ke penyedia memiliki status terpisah. Tunggu bukti pelunasan pada invoice atau PDF. Tidak ada beli ulang atau bundel untuk tagihan.
 
-Saat koneksi pulih, checkout mengirim ulang `skuId`, `customerId` dan `billProof` ke `POST /api/v1/bills/inquiry`. Server memeriksa nominal tagihan yang disetujui tanpa memperpanjang masa berlaku hasil cek. Jika hasil cek berubah atau kedaluwarsa, cek ulang tagihan sebelum membuat invoice.
+Saat cek tagihan, kirim `skuId` dan `customerId` ke `POST /api/v1/bills/inquiry`. Gunakan nilai `proof` dari respons sebagai `billProof`. Saat koneksi pulih, checkout mengirim ulang kedua input beserta `billProof` ke endpoint yang sama. Server memeriksa nominal tanpa memperpanjang masa berlaku hasil cek. Jika hasil cek berubah atau kedaluwarsa, cek ulang tagihan sebelum membuat invoice.
 
-Untuk tagihan, kirim `billNumber` dan `billProof` dari hasil cek melalui body POST ke `customer/loyalty/quote` atau `promo-quote`. Server menghitung potongan dari nominal yang sudah diverifikasi, termasuk setelah revisi. Saat membuat invoice, gunakan nomor yang sama di `destination.customerId` dan sertakan `billProof`.
+Untuk menghitung potongan lewat `customer/loyalty/quote` atau `promo-quote`, isi `billNumber` dengan `customerId` dari permintaan awal dan `billProof` dengan `proof` dari respons. Server menggunakan nominal yang sudah diverifikasi, termasuk setelah revisi. Saat membuat invoice, kirim nomor yang sama di `destination.customerId` dan nilai `proof` yang sama di `billProof`.
 
 Gunakan tiga digit terakhir nomor uji untuk memeriksa kondisi berikut.
 

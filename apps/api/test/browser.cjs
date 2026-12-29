@@ -805,15 +805,15 @@ module.exports = async function browserTest(t, root, mail) {
     await text('Tagihan lunas.')
     await text('Bukti pelunasan')
     await widths()
-    const revisedBill = async () => {
+    const checkWaterBill = async (number) => {
       await product('air-demo')
       await area.selectOption('Kota Selatan')
       await provider.selectOption({ label: 'Air Selatan Demo' })
-      await fill('Nomor pelanggan', '1234569005')
+      await fill('Nomor pelanggan', number)
       await click('Cek tagihan')
       await click('Periksa pesanan')
     }
-    await revisedBill()
+    await checkWaterBill('1234569005')
     await click('Buat invoice · Rp12.500')
     await click('Lanjut ke DOKU · Rp12.500')
     await text(
@@ -821,7 +821,7 @@ module.exports = async function browserTest(t, root, mail) {
     )
     const { Expiry } = require('../dist/modules/orders/expire')
     await new Expiry().release()
-    await revisedBill()
+    await checkWaterBill('1234569005')
     await text('Buat invoice · Rp13.500')
     await context.setOffline(true)
     await page.getByText('Anda sedang offline.', { exact: false }).waitFor()
@@ -932,6 +932,27 @@ module.exports = async function browserTest(t, root, mail) {
     await text('Saldo diskon')
     await text('Kode Anda')
     await widths()
+    const retryQuote = 'Coba lagi memuat manfaat akun'
+    const conflict = 'Tagihan sedang diproses. Jangan bayar ulang.'
+    const unavailable = 'Layanan sibuk. Coba lagi nanti.'
+    const failQuote = (status, message) =>
+      page.route(
+        '**/customer/loyalty/quote',
+        (route) => route.fulfill({ status, json: { message } }),
+        { times: 1 },
+      )
+    await failQuote(409, conflict)
+    await checkWaterBill('1234569100')
+    await text(conflict)
+    assert(await createInvoice.isDisabled())
+    await failQuote(422, unavailable)
+    await click(retryQuote)
+    await text(unavailable)
+    assert(await createInvoice.isDisabled())
+    await click(retryQuote)
+    await page.getByRole('heading', { name: /^Manfaat / }).waitFor()
+    assert.equal(await page.getByText(unavailable).count(), 0)
+    assert(await createInvoice.isEnabled())
     await link('Riwayat')
     await click('Pesanan tamu')
     await link(order.invoice)
