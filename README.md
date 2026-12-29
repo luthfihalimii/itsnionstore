@@ -2,7 +2,7 @@
 
 ## Batch 1 · Analitik operasional dan peringatan admin
 
-Buka **Admin → Laporan** dengan akun admin terverifikasi. Pilih tanggal WIB hingga 92 hari dan tekan **Tampilkan**. Gunakan **Perbarui data** untuk membaca ulang transaksi. Waktu penghitungan dan waktu transaksi terakhir ditampilkan terpisah. Batch ini memakai tabel yang sudah ada.
+Buka **Admin → Laporan** dengan akun admin terverifikasi. Pilih tanggal WIB hingga 92 hari dan tekan **Tampilkan**. Gunakan **Perbarui data** untuk membaca ulang transaksi. Waktu penghitungan dan waktu transaksi terakhir ditampilkan terpisah. Migrasi `202612290002_delivery_dates` menambahkan indeks waktu mulai dan selesai pada tabel `Delivery`.
 
 ### Kinerja supplier (F73)
 
@@ -22,7 +22,7 @@ Peringatan nonaktif secara bawaan dan selalu nonaktif saat `SUPPLIER=fixture`. U
 
 Scheduler memeriksa setiap menit. Satu rangkuman memuat peringatan saldo efektif yang mencapai atau melewati batas bawah `BALANCE_WARNING`, saldo atau katalog usang, dan jumlah order terbayar yang tertahan minimal 15 menit. Pesan memuat tautan ke `/admin` yang memerlukan login. Perubahan kondisi memicu pembaruan, insiden yang sama diingatkan setelah 15 menit, dan pemulihan dilaporkan saat kondisi kembali normal.
 
-Kegagalan kirim dicoba ulang dengan jeda 1 hingga 15 menit terpisah dari transaksi. Jika respons hilang setelah pesan diterima, pesan dapat terduplikasi. Gunakan panel admin sebagai acuan. Tes lokal mengganti panggilan Telegram dengan respons simulasi.
+Jika saldo usang dan nilai terakhir rendah, rangkuman menampilkan kedua kondisi. Log kegagalan mencatat tahap tanpa URL atau token. Kegagalan kirim dicoba ulang dengan jeda 1 hingga 15 menit terpisah dari transaksi. Jika respons hilang setelah pesan diterima, pesan dapat terduplikasi. Gunakan panel admin sebagai acuan. Tes lokal mengganti panggilan Telegram dengan respons simulasi.
 
 ## Phase 4
 

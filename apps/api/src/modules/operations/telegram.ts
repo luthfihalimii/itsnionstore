@@ -42,6 +42,7 @@ export class Telegram {
     })
     if (!job) return
     const where = { kind, lease }
+    let stage = 'pembacaan data'
     try {
       const cutoff = new Date(+now - 15 * minute)
       const [funds, stuck] = await db.$transaction(
@@ -70,7 +71,12 @@ export class Telegram {
 
       const problems = []
       if (!funds.valid) problems.push('Saldo belum terverifikasi')
-      else if (funds.low) problems.push('Saldo supplier menipis')
+      if (funds.low)
+        problems.push(
+          funds.valid
+            ? 'Saldo supplier menipis'
+            : 'Saldo terakhir tercatat rendah',
+        )
       if (!funds.catalogValid) problems.push('Katalog belum diperbarui')
       if (stuck) problems.push('Transaksi macet')
       const state = problems.join(', ')
@@ -88,6 +94,7 @@ export class Telegram {
         ]
           .filter(Boolean)
           .join('\n')
+        stage = 'jaringan'
         const response = await fetch(
           'https://api.telegram.org/bot' + token + '/sendMessage',
           {
@@ -102,8 +109,10 @@ export class Telegram {
             }),
           },
         )
+        stage = 'respons Telegram'
         if (!response.ok || (await response.json()).ok !== true) throw Error()
       }
+      stage = 'penyimpanan status'
       await db.job.updateMany({
         where,
         data: {
@@ -128,7 +137,10 @@ export class Telegram {
           ),
         },
       })
-      console.warn('Pemeriksaan Telegram admin gagal. Akan dicoba kembali.')
+      // Never log the fetch error because its URL may contain the bot token.
+      console.warn(
+        `Telegram admin gagal pada tahap ${stage}. Akan dicoba kembali.`,
+      )
     }
   }
 }

@@ -109,10 +109,14 @@ module.exports.alerts = async (t, db) => {
     'F79 kanal terdaftar, simulasi, deduplikasi serentak, retry dan pemulihan',
     async (ctx) => {
       const messages = []
+      const warnings = []
+      ctx.mock.method(console, 'warn', (...args) =>
+        warnings.push(args.join(' ')),
+      )
       let fail = false
       ctx.mock.method(global, 'fetch', async (url, options) => {
         messages.push({ url, ...options, json: JSON.parse(options.body) })
-        if (fail) throw Error('offline')
+        if (fail) throw Error('offline ' + url)
         return Response.json({ ok: true })
       })
       const where = { id: 1 }
@@ -167,17 +171,30 @@ module.exports.alerts = async (t, db) => {
         })
         await bot.tick()
         assert.equal(messages.length, 2)
-        await db.account.update({ where, data: { balance: 50000n } })
+        await db.account.update({ where, data: { observed: new Date(0) } })
+        await retry()
+        await bot.tick()
+        assert.equal(messages.length, 3)
+        assert.match(
+          messages.at(-1).json.text,
+          /Saldo belum terverifikasi, Saldo terakhir tercatat rendah/,
+        )
+        await db.account.update({
+          where,
+          data: { balance: 50000n, observed: new Date() },
+        })
         fail = true
         await retry()
         await bot.tick()
         const failed = await db.job.findUniqueOrThrow({ where: job })
         assert.equal(failed.state, 'FAILED')
         assert(failed.due > new Date())
+        assert.match(warnings.at(-1), /jaringan/)
+        assert(!warnings.join(' ').includes(token))
         fail = false
         await retry()
         await bot.tick()
-        assert.equal(messages.length, 4)
+        assert.equal(messages.length, 5)
         assert.match(messages.at(-1).json.text, /Layanan pulih/)
         assert.equal(
           (await db.job.findUniqueOrThrow({ where: job })).state,

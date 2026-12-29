@@ -278,6 +278,9 @@ model Delivery {
   actualCost   BigInt?
   serial       String?
   debitPending Boolean   @default(false)
+
+  @@index([started])
+  @@index([finished])
 }
 
 model Review {
