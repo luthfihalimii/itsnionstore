@@ -129,7 +129,12 @@ export async function checkBill(
   }
 }
 export function currentBill(o: Order, number: string, stage: 'pay' | 'settle') {
-  if (!fixture() || !o.billExpiresAt || o.billExpiresAt <= new Date())
+  // Receipt validation already checked paidAt against the invoice deadline.
+  if (
+    !fixture() ||
+    !o.billExpiresAt ||
+    (stage === 'pay' && o.billExpiresAt <= new Date())
+  )
     return false
   const b = inquiry(o.supplierCode, number)
   if (

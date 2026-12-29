@@ -83,11 +83,17 @@ module.exports = async (t, db, api, call, password) => {
   }
   const create = (input, status = 201, key = randomUUID()) =>
     visit('orders', status, input, key)
-  const pay = async (invoice) => {
-    await visit('payments', 200, { invoice }, randomUUID())
-    await visit('payments/simulate', 200, { invoice })
-    for (let i = 0; i < 12; i++) if (!(await worker.run())) break
-    return visit('orders/' + invoice)
+  const drain = async () => {
+    const queued = await db.job.count({
+      where: { state: 'QUEUED', due: { lte: new Date() } },
+    })
+    for (let i = 0; i <= queued; i++) if (!(await worker.run())) break
+  }
+  const pay = async (invoice, owner = visit) => {
+    await owner('payments', 200, { invoice }, randomUUID())
+    await owner('payments/simulate', 200, { invoice })
+    await drain()
+    return owner('orders/' + invoice)
   }
   await t.test(
     'F66 hasil cek terikat nomor dan harga, replay, pelunasan tunggal dan bukti',
@@ -125,6 +131,29 @@ module.exports = async (t, db, api, call, password) => {
         }),
         1,
       )
+    },
+  )
+  await t.test(
+    'F66 pembayaran tepat waktu tetap dilunasi saat worker terlambat',
+    async () => {
+      const { invoice } = await create(await order(pln, '1234567898'))
+      process.env.DELIVERY_PAUSED = 'true'
+      try {
+        const paid = await pay(invoice)
+        assert.equal(paid.paymentStatus, 'PAID')
+        assert.equal(paid.fulfillmentStatus, 'QUEUED')
+      } finally {
+        process.env.DELIVERY_PAUSED = 'false'
+      }
+      const deadline = new Date()
+      await db.order.update({
+        where: { invoice },
+        data: { expiresAt: deadline, billExpiresAt: deadline },
+      })
+      await drain()
+      const late = await visit('orders/' + invoice)
+      assert.equal(late.caseStatus, 'NONE')
+      assert.match(late.bill.receipt, /^LUNAS-/)
     },
   )
   await t.test(
@@ -178,7 +207,7 @@ module.exports = async (t, db, api, call, password) => {
         { note: 'Cek status pelunasan' },
         202,
       )
-      await worker.run()
+      await drain()
       assert.equal(
         (await visit('orders/' + after.invoice)).fulfillmentStatus,
         'FAILED',
@@ -261,10 +290,7 @@ module.exports = async (t, db, api, call, password) => {
       const i = results.findIndex((r) => r.status === 201)
       const invoice = results[i].invoice
       const owner = [visit, other][i]
-      await owner('payments', 200, { invoice }, randomUUID())
-      await owner('payments/simulate', 200, { invoice })
-      for (let j = 0; j < 12; j++) if (!(await worker.run())) break
-      assert((await owner('orders/' + invoice)).bill.receipt)
+      assert((await pay(invoice, owner)).bill.receipt)
       assert((await inquire(b)).proof)
     },
   )
@@ -294,7 +320,7 @@ module.exports = async (t, db, api, call, password) => {
         { note: 'Cek bukti supplier' },
         202,
       )
-      await worker.run()
+      await drain()
       const done = await visit('orders/' + ticket.invoice)
       assert.equal(done.caseStatus, 'NONE')
       assert.equal(done.bill.receipt, 'LUNAS-' + row.delivery.ref.toUpperCase())

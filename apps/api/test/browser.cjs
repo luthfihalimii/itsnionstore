@@ -562,8 +562,13 @@ module.exports = async function browserTest(t, root, mail) {
     const worker = new Worker()
     // Scheduled checks for older invoices can be ahead of this payment.
     const runUntil = async (fulfillmentStatus) => {
-      const where = { invoice: url.split('/').at(-1), fulfillmentStatus }
-      for (let i = 0; i < 15; i++) {
+      const invoice = new URL(page.url()).pathname.split('/').at(-1)
+      const where = { invoice, fulfillmentStatus }
+      const queued = await db.job.count({
+        where: { state: 'QUEUED', due: { lte: new Date() } },
+      })
+      // Processing the payment event adds one delivery job.
+      for (let i = 0; i <= queued; i++) {
         if (!(await worker.run())) break
         if (await db.order.count({ where })) return
       }
@@ -794,7 +799,7 @@ module.exports = async function browserTest(t, root, mail) {
     await click('Lanjut ke DOKU · Rp12.500')
     await click('Simulasikan bayar Rp12.500')
     await text('Kami sedang memeriksa pembayaran. Jangan bayar ulang.')
-    for (let i = 0; i < 15; i++) if (!(await worker.run())) break
+    await runUntil('SUCCESS')
     await click('Perbarui status')
     await text('Tagihan lunas.')
     await text('Bukti pelunasan')
@@ -815,7 +820,7 @@ module.exports = async function browserTest(t, root, mail) {
     await click('Lanjut ke DOKU · Rp12.500')
     await click('Simulasikan bayar Rp12.500')
     await text('Kami sedang memeriksa pembayaran. Jangan bayar ulang.')
-    for (let i = 0; i < 15; i++) if (!(await worker.run())) break
+    await runUntil('SUCCESS')
     await click('Perbarui status')
     await text('Voucher siap dibuka.')
     const codePattern = /^DEMO-[0-9A-F]{12}$/
@@ -844,7 +849,7 @@ module.exports = async function browserTest(t, root, mail) {
     await click('Lanjut ke DOKU · Rp22.500')
     await click('Simulasikan bayar Rp22.500')
     await text('Kami sedang memeriksa pembayaran. Jangan bayar ulang.')
-    for (let i = 0; i < 15; i++) if (!(await worker.run())) break
+    await runUntil('SUCCESS')
     await click('Perbarui status')
     await text('Lihat token')
     await page.evaluate(() => {
