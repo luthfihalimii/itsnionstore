@@ -2,7 +2,74 @@ const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { forecast } = require('../dist/modules/operations/insights')
 const { Monitor } = require('../dist/modules/operations/monitor')
-module.exports = async (t, db, api) => {
+module.exports = async (t, db, api, password) => {
+  await t.test(
+    'F78 penerimaan terlambat dan biaya tambahan memperbarui arsip sekali',
+    async () => {
+      const { Editions } = require('../dist/modules/operations/editions')
+      const editions = new Editions()
+      const success = await db.order.findFirstOrThrow({
+        where: {
+          delivery: { finished: new Date('2020-12-26T17:01:00Z') },
+          fulfillmentStatus: 'SUCCESS',
+        },
+        select: { invoice: true, id: true },
+      })
+      await editions.tick()
+      const priorEdition = (await api('reports/editions')).find(
+        (r) => r.startDay === '2020-12-27',
+      )
+      const { receive } = require('../dist/modules/payments/receipts')
+      const notification = {
+        order: {
+          invoice_number: success.invoice,
+          currency: 'IDR',
+          amount: '24500',
+        },
+        transaction: { status: 'SUCCESS', date: '2020-12-27T01:00:00Z' },
+        service: { id: 'QRIS' },
+        channel: { id: 'QRIS_DOKU' },
+        emoney_payment: { approval_code: randomUUID() },
+      }
+      for (let i = 0; i < 2; i++)
+        await db.$transaction((tx) => receive(tx, notification, randomUUID()))
+      await editions.tick()
+      const extra = await db.receipt.findFirstOrThrow({
+        where: {
+          orderId: success.id,
+          primary: false,
+          paidAt: new Date(notification.transaction.date),
+        },
+      })
+      const latest = async () =>
+        (await api('reports/editions')).find((r) => r.startDay === '2020-12-27')
+      const revised = await latest()
+      assert.equal(revised.revision, priorEdition.revision + 1)
+      assert.equal(revised.summary.receipts, '24500')
+      assert.equal(revised.summary.estimated, '0')
+      await api(
+        'receipts/' + extra.id + '/settlements',
+        {
+          password,
+          fee: '200',
+          returned: '2020-12-27T02:00:00Z',
+          proof: 'Biaya tambahan',
+        },
+        201,
+      )
+      await editions.tick()
+      const updated = await latest()
+      assert.equal(updated.summary.fees, '810')
+      assert.equal(updated.summary.feeDifference, '310')
+      assert.equal(updated.summary.contribution, '1690')
+      assert.equal(
+        (await api('reconciliation')).find(
+          (c) => c.receiptId === extra.id && c.reason === 'FEE_DIFFERENCE',
+        ).difference,
+        '200',
+      )
+    },
+  )
   await t.test(
     'F76 histori minimum, saldo usang, penggunaan per jam dan uji balik',
     async () => {

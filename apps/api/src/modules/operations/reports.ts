@@ -172,7 +172,7 @@ export async function report(tx: Tx, q: Filters, at: Date) {
         at: r.paidAt,
         value: r.amount,
       })
-      if (!s && o)
+      if (!s && o && r.primary)
         entries.push({
           ...base,
           metric: 'estimated',
@@ -182,7 +182,7 @@ export async function report(tx: Tx, q: Filters, at: Date) {
         })
     }
     if (s && within(s.settledAt)) {
-      feeDifference += s.fee - (o?.fee ?? 0n)
+      feeDifference += s.fee - (r.primary && o ? o.fee : 0n)
       entries.push({ ...base, metric: 'fees', at: s.settledAt, value: s.fee })
     }
     if (r.refund?.confirmed && within(r.refund.confirmed))

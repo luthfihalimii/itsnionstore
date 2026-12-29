@@ -526,7 +526,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   await require('./bills.cjs')(t, db, api, guest.call, password, mail)
   await require('./analytics.cjs')(t, db, api)
   await require('./automation.cjs')(t, db, api, worker)
-  await require('./insights.cjs')(t, db, api)
+  await require('./insights.cjs')(t, db, api, password)
   await api('auth/logout', {}, 201)
   if (process.env.BROWSER_TEST) {
     await db.sku.updateMany({

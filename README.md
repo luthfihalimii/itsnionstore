@@ -18,9 +18,9 @@ Tinjau catatan dan invoice terkait. Isi penanggung jawab, catatan dan referensi 
 
 ### Arsip keuangan (F78)
 
-Di **Laporan → Arsip keuangan**, buka rincian atau unduh CSV per revisi. Scheduler memeriksa setiap menit. Saat pertama berjalan, sistem menerbitkan ringkasan kemarin dan minggu terakhir yang sudah selesai (Senin–Minggu). Setelah itu, satu hari terlewat diproses per putaran. Ringkasan memakai aturan laporan keuangan. Selisih biaya adalah biaya aktual dikurangi estimasi invoice untuk penerimaan dengan settlement dalam periode itu.
+Di **Laporan → Arsip keuangan**, buka rincian atau unduh CSV per revisi. Scheduler memeriksa setiap menit. Saat pertama berjalan, sistem menerbitkan ringkasan kemarin dan minggu terakhir yang sudah selesai (Senin–Minggu). Setelah itu, satu hari terlewat diproses per putaran. Ringkasan memakai aturan laporan keuangan. Selisih biaya adalah biaya aktual dikurangi estimasi untuk penerimaan dengan settlement dalam periode itu. Hanya penerimaan utama memakai estimasi biaya invoice. Biaya aktual penerimaan tambahan dihitung penuh.
 
-Settlement susulan atau koreksi menjadwalkan penghitungan ulang periode penerimaan, penyelesaian pengiriman, serta tanggal settlement lama dan baru. Perubahan angka menghasilkan revisi bernomor tanpa menghapus versi sebelumnya. Laporan tersedia di panel tanpa pengiriman eksternal. Cocokkan arsip dengan laporan langsung sebelum tutup buku, terutama bila ada koreksi modal di luar settlement.
+Settlement susulan atau koreksi menjadwalkan penghitungan ulang periode penerimaan, penyelesaian pengiriman, serta tanggal settlement lama dan baru. Perubahan angka menghasilkan revisi bernomor tanpa menghapus versi sebelumnya. Laporan tersedia di panel tanpa pengiriman eksternal. Penerimaan IDR yang terlambat dan biaya susulan pada bundel yang sudah selesai juga memicu penghitungan ulang hari dan minggu terkait. Cocokkan arsip dengan laporan langsung sebelum tutup buku.
 
 ### Dashboard dan kinerja supplier (F80 dan F73)
 

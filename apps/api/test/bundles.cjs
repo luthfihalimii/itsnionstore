@@ -301,8 +301,20 @@ module.exports = async (t, db, api, call, password) => {
         where: { id: 1 },
         data: { observed: new Date() },
       })
+      const { Editions } = require('../dist/modules/operations/editions')
+      const editions = new Editions()
+      await db.delivery.update({
+        where: { orderId: id },
+        data: { finished: new Date('2019-03-01T01:00:00Z') },
+      })
       await callback(second)
       await callback(second)
+      await editions.tick()
+      const archive = await db.reportEdition.findMany({
+        where: { startDay: '2019-03-01', endDay: '2019-03-01' },
+      })
+      assert.equal(archive.length, 1)
+      assert.equal(archive[0].summary.cost, String(a.cost + b.cost))
       assert.equal((await account()).debit, before.debit + a.cost)
       assert.ok((await reservation()).releasedAt)
       const summary = await api(path)

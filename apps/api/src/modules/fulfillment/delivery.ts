@@ -1,3 +1,4 @@
+import { refreshEdition } from '../operations/editions'
 import { currentBill } from '../orders/bills'
 import { delivered } from '../loyalty/rewards'
 import type { OrderLine } from '@prisma/client'
@@ -84,6 +85,7 @@ export async function result(
         },
       })
       await settleLineCost(tx, o, entry, now)
+      if (delivery.finished) await refreshEdition(tx, delivery.finished)
       await change(tx, o, 'BUNDLE_COST_RECEIVED')
     }
     if (success && serial && !line.serial) {

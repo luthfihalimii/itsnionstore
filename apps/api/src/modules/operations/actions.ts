@@ -111,6 +111,7 @@ export class Actions {
         where: { receiptId },
         orderBy: { id: 'desc' },
       })
+      const estimate = r.primary ? o.fee : 0n
       const fee = BigInt(b.fee),
         settledAt = date(b.returned, r.paidAt)
       const row = await tx.settlement.create({
@@ -135,11 +136,11 @@ export class Actions {
       })
       await audit(tx, req.actor, 'SETTLEMENT', o.id, {
         receiptId,
-        from: String(prior?.fee ?? o.fee),
+        from: String(prior?.fee ?? estimate),
         fee: String(fee),
         entry: row.id,
       })
-      if (fee !== o.fee) {
+      if (fee !== estimate) {
         const open = await tx.review.findFirst({
           where: { receiptId, reason: 'FEE_DIFFERENCE', resolved: null },
         })

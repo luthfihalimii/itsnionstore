@@ -359,7 +359,13 @@ export class Operations {
           ) ?? r?.settlements[0],
         fee = c.reason === 'FEE_DIFFERENCE',
         cost = c.reason === 'SUPPLIER_COST'
-      const local = fee ? o?.fee : cost ? o?.cost : o?.total,
+      const local = fee
+          ? r?.primary
+            ? o?.fee
+            : 0n
+          : cost
+            ? o?.cost
+            : o?.total,
         provider = fee ? s?.fee : cost ? o?.delivery?.actualCost : r?.amount
       return {
         ...c,
