@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { reserve } = require('../dist/modules/orders/reserve')
-const provider = require('../dist/modules/catalog/provider')
 
 module.exports = async (t, db, api, worker) => {
   const where = { code: 'GAME85' }
@@ -36,6 +35,15 @@ module.exports = async (t, db, api, worker) => {
     db.$transaction((tx) =>
       reserve(tx, randomUUID(), id, s.version, BigInt(s.price.total)),
     )
+  await t.test(
+    'F71 pratinjau kedaluwarsa meski versi dan hasil tetap sama',
+    async (ctx) => {
+      const p = await preview(manual)
+      ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() + 301000 })
+      await apply(p, manual, 409)
+      assert.equal((await sku()).version, version)
+    },
+  )
   await t.test(
     'F71 pratinjau wajib, batas promo, lonjakan modal dan harga manual',
     async (ctx) => {
@@ -75,13 +83,9 @@ module.exports = async (t, db, api, worker) => {
         409,
         'PATCH',
       )
-      const original = provider.read
-      let cost = 22500
-      ctx.mock.method(provider, 'read', async (kind) => {
-        const data = await original(kind)
-        if (kind === 'catalog')
-          data.find((s) => s.buyer_sku_code === where.code).price = cost
-        return data
+      process.env.FIXTURE_GAME85_COST = '22500'
+      ctx.after(() => {
+        delete process.env.FIXTURE_GAME85_COST
       })
       async function sync() {
         await api('catalog/sync', {}, 202)
@@ -91,7 +95,7 @@ module.exports = async (t, db, api, worker) => {
       const changed = await sync()
       assert.equal(changed.price.total, '25500')
       await assert.rejects(buy(on), /Harga berubah/)
-      cost = 25000
+      process.env.FIXTURE_GAME85_COST = '25000'
       const held = await sync()
       assert.equal(held.priceHeld, true)
       assert.equal(held.active, true)
@@ -100,7 +104,7 @@ module.exports = async (t, db, api, worker) => {
         await db.order.findUnique({ where: { id: old.id } }),
         old,
       )
-      cost = 22000
+      delete process.env.FIXTURE_GAME85_COST
       assert.equal((await sync()).priceHeld, true)
       const off = await apply(await preview(manual), manual)
       assert.equal(off.price.total, '24500')

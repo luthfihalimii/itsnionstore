@@ -27,6 +27,9 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         return Response.json({ ok: true })
       })
       const before = await db.order.findUniqueOrThrow({ where: { id: old.id } })
+      const receipt = old.payment.receipts.find((r) => r.primary)
+      const payment = { id: receipt.id }
+      const delivery = { orderId: old.id }
       await db.job.update({
         where: { kind: 'telegram' },
         data: { due: new Date(0) },
@@ -35,6 +38,14 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         process.env.TELEGRAM_BOT_TOKEN = '123:' + randomUUID()
         process.env.TELEGRAM_ADMIN_CHAT_ID = '-100123'
         process.env.SUPPLIER = 'digiflazz'
+        await db.receipt.update({
+          where: payment,
+          data: { paidAt: new Date(Date.now() - 16 * 60000) },
+        })
+        await db.delivery.update({
+          where: delivery,
+          data: { started: new Date(Date.now() - 2 * 60000) },
+        })
         await new Telegram().tick()
         assert.equal(sent.length, 1)
         assert.match(sent[0], /Transaksi macet\n[1-9]\d* pesanan terbayar/)
@@ -48,6 +59,14 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         process.env.SUPPLIER = 'fixture'
         delete process.env.TELEGRAM_BOT_TOKEN
         delete process.env.TELEGRAM_ADMIN_CHAT_ID
+        await db.receipt.update({
+          where: payment,
+          data: { paidAt: receipt.paidAt },
+        })
+        await db.delivery.update({
+          where: delivery,
+          data: { started: old.delivery.started },
+        })
       }
     },
   )

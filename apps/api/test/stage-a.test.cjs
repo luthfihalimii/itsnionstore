@@ -14,6 +14,8 @@ Object.assign(process.env, {
   DATABASE_URL: url.href,
   WEB_ORIGIN: 'http://127.0.0.1:3107',
   SUPPLIER: 'fixture',
+  FIXTURE_GAME85_COST: '',
+  FIXTURE_GAME85_FAILURE: 'false',
   DOKU_SANDBOX: 'false',
   DOKU_CLIENT_ID: randomUUID(),
   DOKU_SECRET: randomUUID(),

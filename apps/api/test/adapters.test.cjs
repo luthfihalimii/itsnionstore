@@ -93,6 +93,8 @@ test('F14 F16 P04 sandbox DOKU, tanda tangan, waktu WIB dan domain', async (t) =
   )
   await doku.check(order, id)
   t.after(() => {
+    delete process.env.FIXTURE_GAME85_FAILURE
+    delete process.env.FIXTURE_GAME85_COST
     process.env.SUPPLIER = 'digiflazz'
     process.env.DOKU_SANDBOX = 'false'
   })
@@ -101,6 +103,14 @@ test('F14 F16 P04 sandbox DOKU, tanda tangan, waktu WIB dan domain', async (t) =
   assert.equal(
     (await create()).url,
     process.env.WEB_ORIGIN + '/simulasi/INV-DEMO',
+  )
+  process.env.FIXTURE_GAME85_FAILURE = 'true'
+  process.env.FIXTURE_GAME85_COST = '25000'
+  const failed = await digi.send(order, id)
+  assert.deepEqual([failed.status, failed.rc], ['Gagal', '02'])
+  assert.equal(
+    (await digi.send({ ...order, supplierCode: 'GAME170' }, id)).status,
+    'Sukses',
   )
   process.env.DOKU_SANDBOX = 'true'
   doku.configure()
@@ -112,7 +122,7 @@ test('F14 F16 P04 sandbox DOKU, tanda tangan, waktu WIB dan domain', async (t) =
   )
   const { read } = require('../dist/modules/catalog/provider')
   const skus = await read('catalog')
-  assert.ok(skus.some((s) => s.buyer_sku_code === 'GAME85'))
+  assert.equal(skus.find((s) => s.buyer_sku_code === 'GAME85').price, 22000)
   assert.ok(
     skus.every((s) => ['Games', 'Pulsa', 'Data', 'PLN'].includes(s.category)),
   )
