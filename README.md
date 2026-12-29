@@ -2,7 +2,7 @@
 
 ## Batch 1 · Analitik operasional dan peringatan admin
 
-Buka **Admin → Laporan** dengan akun admin terverifikasi. Pilih tanggal WIB hingga 92 hari dan tekan **Tampilkan**. Gunakan **Perbarui data** untuk membaca ulang transaksi. Waktu penghitungan dan waktu transaksi terakhir ditampilkan terpisah. Migrasi `202612290002_delivery_dates` menambahkan indeks waktu mulai dan selesai pada tabel `Delivery`.
+Buka **Admin → Laporan** dengan akun admin terverifikasi. Pilih tanggal WIB hingga 92 hari dan tekan **Tampilkan**. Gunakan **Perbarui data** untuk membaca ulang transaksi. Waktu penghitungan dan waktu transaksi terakhir ditampilkan terpisah. Migrasi `202612290002_delivery_dates` dan `202612290003_delivery_finished` menambahkan indeks waktu mulai dan selesai pada tabel `Delivery`. Jalankan melalui Prisma tanpa pembungkus transaksi agar setiap `CREATE INDEX CONCURRENTLY` berjalan terpisah.
 
 ### Kinerja supplier (F73)
 
