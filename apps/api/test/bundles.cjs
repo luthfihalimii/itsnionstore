@@ -337,5 +337,4 @@ module.exports = async (t, db, api, call, password) => {
       assert.equal(order.delivery, null)
     },
   )
-  await api('auth/logout', {}, 201)
 }

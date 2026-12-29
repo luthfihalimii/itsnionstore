@@ -1,5 +1,5 @@
 import { category, voucherInfo, validWallet } from './categories'
-import { isVoucher } from './provider'
+import { billCategories, demoBill, fixture, isVoucher } from './provider'
 import type { Specification } from '@topup/shared'
 import type { Sku, Account } from '@prisma/client'
 import { ConflictException } from '@nestjs/common'
@@ -67,6 +67,19 @@ export function view(
     reasons.push('Spesifikasi belum diverifikasi')
   if (kind === 'E-wallet' && !validWallet(s))
     reasons.push('Di luar batas simulasi e-wallet')
+  const bill = demoBill(s.code)
+  if (
+    (bill || billCategories.includes(s.category)) &&
+    (!fixture() ||
+      !bill ||
+      bill.category !== s.category ||
+      bill.brand !== s.brand ||
+      bill.name !== s.name ||
+      s.label !== bill.brand ||
+      BigInt(bill.cost) !== s.cost ||
+      !(s.spec as Specification | null)?.verified)
+  )
+    reasons.push('Periksa penyedia dan spesifikasi tagihan simulasi')
   const voucher = voucherInfo(s)
   if (isVoucher(kind)) {
     const spec = s.spec as Specification | null

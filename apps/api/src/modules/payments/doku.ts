@@ -106,6 +106,7 @@ export async function createSession(o: Order, id: string) {
   const origin = setting('WEB_ORIGIN')
   if (fixture())
     return { url: origin + '/simulasi/' + o.invoice, expiresAt: o.expiresAt }
+  if (o.billId) throw Error('Tagihan hanya untuk simulasi.')
   const callback = origin + '/invoice/' + o.invoice
   const minutes = Math.ceil((+o.expiresAt - Date.now()) / 60000)
   if (minutes < 1 || !Number.isSafeInteger(Number(o.total)))
@@ -159,5 +160,6 @@ export async function check(o: Order, id: string): Promise<Notification> {
         status: o.expiresAt <= new Date() ? 'EXPIRED' : 'PENDING',
       },
     }
+  if (o.billId) throw Error('Tagihan hanya untuk simulasi.')
   return request('/orders/v1/status/' + encodeURIComponent(o.invoice), id)
 }

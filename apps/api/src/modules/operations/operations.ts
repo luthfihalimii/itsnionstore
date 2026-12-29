@@ -421,9 +421,11 @@ export class Operations {
         )
       if (
         b.summary &&
-        ['WALLET_SIMULATION_ONLY', 'VOUCHER_SIMULATION_ONLY'].includes(
-          c.reason,
-        ) &&
+        [
+          'WALLET_SIMULATION_ONLY',
+          'VOUCHER_SIMULATION_ONLY',
+          'BILL_SIMULATION_ONLY',
+        ].includes(c.reason) &&
         o
       ) {
         if (!fixture())

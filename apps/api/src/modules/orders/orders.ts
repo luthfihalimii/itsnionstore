@@ -1,5 +1,6 @@
 import { cancelCommission, redeem, type Currency } from '../loyalty/rewards'
-import { lock, price } from '../catalog/rules'
+import { checkBill } from './bills'
+import { balance, view, lock, price } from '../catalog/rules'
 import { paused, promoPattern, discountFor } from '../catalog/campaigns'
 import {
   BadRequestException,
@@ -48,7 +49,11 @@ import { Storefront, cookies, opts, limit, issueCsrf } from '../auth/auth'
 import { hash, seal, key, open as decrypt } from '../auth/security'
 import { describe, validTarget, category } from '../catalog/categories'
 import { reveal } from '../../jobs/state'
-import { isVoucher, voucherCategories } from '../catalog/provider'
+import {
+  billCategories,
+  isVoucher,
+  voucherCategories,
+} from '../catalog/provider'
 import { voucherPattern } from '../fulfillment/digiflazz'
 import { reserve } from './reserve'
 import { invoicePdf } from './pdf'
@@ -60,6 +65,10 @@ import {
 } from '../customers/session'
 import { range, type Filters } from '../operations/reports'
 
+class BillInquiry {
+  @IsUUID() skuId!: string
+  @Matches(/^\d{10}$/) customerId!: string
+}
 class Quote {
   @Matches(promoPattern) code!: string
   @IsUUID() skuId!: string
@@ -103,6 +112,9 @@ class Extra {
   @Matches(/^08\d{8,11}$/) phone!: string
 }
 class Purchase {
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{13}\.[a-f0-9]{64}$/)
+  billProof?: string
   @ValidateIf((_, v) => v !== undefined)
   @IsObject()
   @ValidateNested()
@@ -311,6 +323,17 @@ function invoice(
   } = o
   return {
     invoice,
+    bill: o.billId
+      ? {
+          period: o.billPeriod!,
+          expiresAt: o.billExpiresAt!,
+          principal: o.cost - o.billPenalty!,
+          penalty: o.billPenalty!,
+          serviceFee: o.total + o.discount - o.cost,
+          receipt:
+            delivered && o.delivery?.serial ? reveal(o.delivery.serial) : null,
+        }
+      : undefined,
     claimed: !!o.customerId,
     category: o.category,
     lines: o.lines?.map(({ ref, ...line }) => ({
@@ -393,7 +416,7 @@ function repeatable(req: Request, invoice: string) {
     invoice,
     ...owned(req),
     lines: { none: {} },
-    category: { notIn: voucherCategories },
+    category: { notIn: [...voucherCategories, ...billCategories] },
     fulfillmentStatus: 'SUCCESS',
     paymentStatus: 'PAID',
     refundStartedAt: null,
@@ -403,6 +426,22 @@ function repeatable(req: Request, invoice: string) {
 @Storefront()
 @Controller()
 export class Orders {
+  @Post('bills/inquiry')
+  async inquire(@Req() req: Request, @Body() input: BillInquiry) {
+    limit('bill:' + req.ip, 30)
+    const sku = await db.sku.findFirstOrThrow({
+      where: {
+        id: input.skuId,
+        active: true,
+        category: { in: billCategories },
+      },
+      include: { product: true },
+    })
+    const funds = await balance(db)
+    if (sku.product?.category !== sku.category || !view(sku, funds).available)
+      throw new ConflictException('Layanan tagihan sedang tidak tersedia.')
+    return (await checkBill(db, sku, input.customerId, funds.effective)).quote
+  }
   @Post('nickname') async nickname(
     @Req() req: Request,
     @Body() input: NicknameRequest,
@@ -645,6 +684,7 @@ export class Orders {
         b.expectedTotal,
         playerId,
         zoneId,
+        ...(b.billProof ? [b.billProof] : []),
         ...(playerId ? [] : [phone, meter, customerId]),
         ...(b.extra
           ? [
@@ -714,6 +754,7 @@ export class Orders {
       }
       const id = randomUUID()
       const {
+        bill,
         sku,
         product,
         price,
@@ -885,6 +926,7 @@ export class Orders {
           attempt,
           fingerprint,
           ...main,
+          ...bill,
           product: extra
             ? 'Bundel · ' + main.product + ' + ' + extra.product
             : main.product,
@@ -923,7 +965,10 @@ export class Orders {
           createdAt: now,
           updatedAt: now,
           expiresAt: new Date(
-            +now + Number(amount('RESERVATION_MINUTES')) * 60000,
+            Math.min(
+              +now + Number(amount('RESERVATION_MINUTES')) * 60000,
+              bill?.billExpiresAt.getTime() ?? Infinity,
+            ),
           ),
         },
       })
@@ -972,6 +1017,7 @@ export class Orders {
         'Token PLN',
         'E-wallet',
         ...voucherCategories,
+        ...billCategories,
         'Bundel',
       ].includes(category)
     )
@@ -1037,6 +1083,7 @@ export class Orders {
         canRepeat:
           row.category !== 'Bundel' &&
           !isVoucher(row.category) &&
+          !billCategories.includes(row.category) &&
           !cases.length &&
           !row.refundStartedAt &&
           row.paymentStatus === 'PAID' &&

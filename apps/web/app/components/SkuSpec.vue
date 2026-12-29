@@ -69,6 +69,10 @@ async function save() {
             v-model.number="form.digits"
         /></label>
       </div>
+      <p v-else-if="billCategories.includes(sku.category)">
+        Periksa jenis layanan, penyedia dan izin simulasi tagihan. Gunakan nomor
+        uji 10 digit.
+      </p>
       <template v-else-if="isVoucher(sku.category)">
         <p>
           {{ sku.voucher?.terms || 'Ketentuan belum tersedia. Periksa SKU.' }}

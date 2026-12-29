@@ -42,20 +42,26 @@ function add() {
   if (sku) {
     if (!choices.value.length && !existing) {
       const kind = sku.category.toLowerCase()
-      form.category = isVoucher(sku.category)
-        ? sku.category
-        : kind === 'e-wallet'
-          ? 'E-wallet'
-          : kind === 'pulsa'
-            ? 'Pulsa'
-            : ['pln', 'token pln'].includes(kind)
-              ? 'Token PLN'
-              : ['data', 'paket data'].includes(kind)
-                ? 'Paket data'
-                : form.category
+      form.category =
+        isVoucher(sku.category) || billCategories.includes(sku.category)
+          ? sku.category
+          : kind === 'e-wallet'
+            ? 'E-wallet'
+            : kind === 'pulsa'
+              ? 'Pulsa'
+              : ['pln', 'token pln'].includes(kind)
+                ? 'Token PLN'
+                : ['data', 'paket data'].includes(kind)
+                  ? 'Paket data'
+                  : form.category
       if (form.category !== 'Game') form.mapping = 'ID'
     }
-    choices.value.push({ ...sku, label: sku.voucher?.nominal ?? sku.label })
+    choices.value.push({
+      ...sku,
+      label: billCategories.includes(sku.category)
+        ? sku.brand
+        : (sku.voucher?.nominal ?? sku.label),
+    })
   }
   selected.value = ''
 }
@@ -159,9 +165,10 @@ async function save() {
                 <option>Paket data</option>
                 <option>Token PLN</option>
                 <option
-                  v-for="kind in voucherCategories.filter((c) =>
-                    items.some((s) => s.category === c),
-                  )"
+                  v-for="kind in [
+                    ...voucherCategories,
+                    ...billCategories,
+                  ].filter((c) => items.some((s) => s.category === c))"
                   :key="kind"
                 >
                   {{ kind }}
@@ -192,6 +199,10 @@ async function save() {
             @busy="uploading = $event"
           />
           <h2>Nominal sesuai urutan tampil</h2>
+          <p v-if="billCategories.includes(form.category)">
+            Tagihan simulasi. Gunakan contoh 10 digit dan verifikasi penyedia
+            per SKU.
+          </p>
           <p v-if="voucher">
             Pilih satu merek simulasi per produk. Nominal mengikuti SKU. Kode
             hanya tersedia di invoice.
@@ -212,7 +223,7 @@ async function save() {
               >{{ s.code }} · {{ s.name
               }}<UInput
                 v-model="s.label"
-                :readonly="voucher"
+                :readonly="voucher || billCategories.includes(s.category)"
                 placeholder="Label nominal"
                 required
             /></label>

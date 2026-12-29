@@ -78,6 +78,7 @@ function label(o: Row) {
                 'Token PLN',
                 'E-wallet',
                 ...voucherCategories,
+                ...billCategories,
                 'Bundel',
               ]"
               :key="c"

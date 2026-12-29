@@ -247,7 +247,12 @@ onUnmounted(() => {
     <NuxtLink :to="'/kategori/' + encodeURIComponent(product.category)"
       >Lihat semua produk {{ product.category }}</NuxtLink
     >
-    <form class="purchase" @submit.prevent="review">
+    <BillInquiry
+      v-if="billCategories.includes(product.category)"
+      :product="product"
+      :disabled="!ready || paused"
+    />
+    <form v-else class="purchase" @submit.prevent="review">
       <fieldset
         class="stack"
         :disabled="!ready"

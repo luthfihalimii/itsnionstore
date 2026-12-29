@@ -3,6 +3,8 @@ import type { Order } from '@prisma/client'
 import { setting } from '../../db'
 import { open, key } from '../auth/security'
 import {
+  billCategories,
+  demoBill,
   demoVoucher,
   demoWallet,
   fixture,
@@ -12,6 +14,8 @@ import {
 export const voucherPattern = /^DEMO-[A-F0-9]{12}$/
 
 export function simulationCase(o: Pick<Order, 'category' | 'supplierCode'>) {
+  if (billCategories.includes(o.category) || demoBill(o.supplierCode))
+    return 'BILL_SIMULATION_ONLY'
   if (isVoucher(o.category) || demoVoucher(o.supplierCode))
     return 'VOUCHER_SIMULATION_ONLY'
   if (o.category === 'E-wallet' || o.supplierCode === demoWallet.code)
@@ -31,6 +35,8 @@ export function target(o: Pick<Order, 'destination'>): string {
   return JSON.parse(open(o.destination, key('DESTINATION_KEY'))).target
 }
 export async function send(o: Order, ref: string): Promise<Result> {
+  if (o.billId || simulationCase(o) === 'BILL_SIMULATION_ONLY')
+    throw Error('Tagihan tidak memakai jalur prabayar.')
   const details = {
     ref_id: ref,
     buyer_sku_code: o.supplierCode,

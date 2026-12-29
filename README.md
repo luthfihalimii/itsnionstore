@@ -1,5 +1,26 @@
 # ItsNionStore • Phase 4
 
+## Batch 4 · Simulasi tagihan (F66–F70)
+
+Jalankan migrasi `202612290001_bills` setelah migrasi bundel di database uji. Gunakan `SUPPLIER=fixture` untuk API dan worker. Sinkronkan katalog, buat satu produk per kategori dengan contoh nomor uji 10 digit, petakan SKU, verifikasi spesifikasi dan atur markup (misalnya Rp2.500) sebelum aktivasi. Semua penyedia dan nilai berikut fiktif. Jangan masukkan nomor pelanggan sungguhan.
+
+| Kategori | SKU | Pilihan uji |
+|---|---|---|
+| PLN Pascabayar | `BILL-PLN` | Listrik Demo, terpisah dari token prabayar |
+| PDAM | `BILL-PDAM-A`, `BILL-PDAM-B` | Kota Utara dan Kota Selatan, denda Rp500 hanya di Utara |
+| BPJS | `BILL-BPJS` | Kesehatan Demo, mandiri satu bulan |
+| Internet | `BILL-NET-A`, `BILL-NET-B` | Fiber rumah dan nirkabel |
+| Angsuran | `BILL-CREDIT` | Kredit Demo, denda Rp1.000 |
+
+Pilih daerah atau jenis layanan dan penyedia, lalu masukkan `1234567890`. Pilih **Cek tagihan**. Periksa nomor tersamar, bulan WIB, pokok Rp10.000, denda dan biaya. Hasil cek berlaku lima menit. Mengubah pilihan atau nomor membatalkan hasil cek. Pembayaran ke toko dan pelunasan ke penyedia memiliki status terpisah. Tunggu bukti pelunasan pada invoice atau PDF. Tidak ada beli ulang atau bundel untuk tagihan.
+
+Gunakan tiga digit terakhir nomor uji untuk memeriksa kondisi berikut.
+
+- `001` tidak ditemukan, `002` sudah dibayar, `003` sibuk, `004` periode atau nominal belum pasti.
+- `005` pokok naik Rp1.000 sebelum bayar. Tunggu scheduler mengakhiri invoice lama, lalu cek ulang dan konfirmasi harga baru.
+- `006` pokok naik Rp1.000 setelah dana diterima. Sistem menahan pelunasan dan saldo. Di **Admin → Pesanan**, setelah jeda satu menit gunakan pemeriksaan status pada referensi lama. Simulasi memastikan pelunasan tidak dikirim. Ikuti alur refund utama sampai dikonfirmasi sebelum membuat invoice baru.
+- `007` respons pelunasan tertunda. Pemeriksaan manual pada referensi yang sama mengambil bukti simulasi. Jangan kirim ulang, membayar kembali atau mentransfer refund nyata. Jika hasil tetap tidak pasti, hubungi dukungan penyedia sebelum batas pemeriksaan 24 jam.
+
 ## Batch 3 · Simulasi Steam Wallet, Google Play dan hiburan (F63–F65)
 
 Semua SKU di bawah memakai data fiktif. Wilayah, nominal, masa berlaku, harga dan aturan akun hanya contoh untuk menguji checkout. Kode tidak bisa ditukarkan di layanan nyata.
@@ -162,7 +183,7 @@ MAX_TOTAL=500000
 CHECKOUT_PAUSED=false
 ```
 
-Mode simulasi menyediakan tujuh SKU dan saldo Rp40.000 tanpa akses jaringan supplier. Mode ini ditolak saat NODE_ENV bernilai production. Gunakan database berbeda untuk tiap akun DigiFlazz dan simulasi.
+Mode simulasi menyediakan 21 SKU dan saldo Rp40.000 tanpa akses jaringan supplier. Mode ini ditolak saat NODE_ENV bernilai production. Gunakan database berbeda untuk tiap akun DigiFlazz dan simulasi.
 
 ## Mencoba Tahap C
 

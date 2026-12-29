@@ -10,6 +10,7 @@ type Details = Pick<
   | 'discount'
   | 'total'
 > & {
+  bill?: { period: string; receipt: string | null }
   lines?: { product: string; position: number; total: bigint; status: string }[]
   refunds: { status: string; amount: bigint; primary: boolean }[]
 }
@@ -53,7 +54,14 @@ export function invoicePdf(o: Details) {
     'Total          ' + rupiah(o.total),
     '',
     'Pembayaran     ' + status[o.paymentStatus],
-    'Pengiriman     ' + status[o.fulfillmentStatus],
+    (o.bill ? 'Pelunasan      ' : 'Pengiriman     ') +
+      status[o.fulfillmentStatus],
+    ...(o.bill
+      ? [
+          'Periode        ' + o.bill.period,
+          'Bukti bayar    ' + (o.bill.receipt ?? 'Belum tersedia'),
+        ]
+      : []),
     '',
     'PENGEMBALIAN DANA',
     ...o.refunds.map(

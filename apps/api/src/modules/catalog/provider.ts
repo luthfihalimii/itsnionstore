@@ -13,6 +13,65 @@ export const voucherCategories = [
 export function isVoucher(category?: string | null) {
   return !!category && voucherCategories.includes(category)
 }
+const bills = [
+  {
+    code: 'BILL-PLN',
+    category: 'PLN Pascabayar',
+    brand: 'Listrik Demo',
+    group: 'Pascabayar',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-PDAM-A',
+    category: 'PDAM',
+    brand: 'Air Utara Demo',
+    group: 'Kota Utara',
+    penalty: 500,
+  },
+  {
+    code: 'BILL-PDAM-B',
+    category: 'PDAM',
+    brand: 'Air Selatan Demo',
+    group: 'Kota Selatan',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-BPJS',
+    category: 'BPJS',
+    brand: 'Kesehatan Demo',
+    group: 'Mandiri',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-NET-A',
+    category: 'Internet',
+    brand: 'Serat Demo',
+    group: 'Fiber rumah',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-NET-B',
+    category: 'Internet',
+    brand: 'Radio Demo',
+    group: 'Nirkabel',
+    penalty: 0,
+  },
+  {
+    code: 'BILL-CREDIT',
+    category: 'Angsuran',
+    brand: 'Kredit Demo',
+    group: 'Multifinance',
+    penalty: 1000,
+  },
+].map((b) => ({
+  ...b,
+  name: b.group + ' · ' + b.brand,
+  cost: 10000 + b.penalty,
+}))
+export const billCategories = [...new Set(bills.map((b) => b.category))]
+export function demoBill(code: string) {
+  return bills.find((b) => b.code === code)
+}
 const vouchers = [
   {
     code: 'VOUCHER-10',
@@ -119,7 +178,7 @@ export async function read(kind: string) {
       product_name,
       price: category === 'PLN' ? 20000 : 10000,
     }))
-    const codes = vouchers.map((v) => ({
+    const codes = [...vouchers, ...bills].map((v) => ({
       ...games[0],
       buyer_sku_code: v.code,
       category: v.category,

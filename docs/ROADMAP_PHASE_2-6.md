@@ -317,6 +317,8 @@ Perluas katalog berdasarkan permintaan yang tercatat dan kemampuan menelusuri bu
 
 **F63–F65 · Simulasi lokal** — Steam Wallet Demo membedakan wilayah Indonesia (IDR) dan Amerika Serikat (USD). Google Play Demo memerlukan verifikasi distribusi simulasi setiap 24 jam. Sinema Demo membedakan uji coba akun baru dari perpanjangan akun aktif. Nilai dan persyaratan ini hanya untuk data uji. Ketiga fitur tetap terbuka sampai tersedia bukti distribusi resmi dan hasil uji mitra. Sepakati pula penanganan kasus ketika supplier menyatakan sukses tetapi kode tidak pernah diterima.
 
+**F66–F70 · Simulasi lokal** — [Panduan tagihan](../README.md#batch-4--simulasi-tagihan-f66f70) mencakup tujuh SKU fiktif, hasil cek lima menit, pencegahan pembayaran ganda lintas sesi dan pemeriksaan manual dengan referensi awal. Kelima fitur tetap terbuka untuk verifikasi izin, jenis tagihan BPJS, perjanjian mitra multifinance dan pengujian sandbox per penyedia. Jangan menerima dana nyata.
+
 Buka per SKU dan per penyedia setelah uji sukses, gangguan, kesalahan tujuan, perubahan nilai dan pelacakan hasil. Matikan hanya kategori yang bermasalah. Pertahankan akses ke bukti lama dan penanganan order terbayar.
 
 ## Phase 5

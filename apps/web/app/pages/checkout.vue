@@ -316,6 +316,7 @@ async function submit() {
       visit.value && visit.value.until > Date.now()
         ? visit.value.id
         : undefined,
+    billProof: d.bill?.proof,
     nicknameProof: d.nickname?.proof,
     accountId: customer.value?.id,
     loyaltyVersion: member.value?.version,
@@ -382,6 +383,17 @@ async function submit() {
         unavailable.value = true
         error.value = 'Akun berubah. Buka kembali halaman produk.'
       }
+      return
+    }
+    if (
+      d.bill &&
+      ['PRICE_CHANGED', 'SKU_UNAVAILABLE', 'BILL_CHANGED'].includes(
+        reason.data?.code ?? '',
+      )
+    ) {
+      unavailable.value = true
+      error.value =
+        'Hasil cek berubah atau kedaluwarsa. Cek dan konfirmasi kembali tagihan.'
       return
     }
     const bundle = !!extra.value
@@ -499,7 +511,15 @@ function accept() {
         </div>
         <div>
           <dt>
-            {{ voucher ? 'Voucher' : draft.choice.terms ? 'Paket' : 'Nominal' }}
+            {{
+              draft.bill
+                ? 'Penyedia'
+                : voucher
+                  ? 'Voucher'
+                  : draft.choice.terms
+                    ? 'Paket'
+                    : 'Nominal'
+            }}
           </dt>
           <dd>{{ draft.choice.label }}</dd>
         </div>
@@ -521,15 +541,26 @@ function accept() {
           <dt>{{ voucher ? 'Ketentuan penukaran' : 'Ketentuan paket' }}</dt>
           <dd>{{ draft.choice.terms }}</dd>
         </div>
+        <BillDetails
+          v-if="draft.bill"
+          :bill="draft.bill"
+          :category="draft.product.category"
+        />
         <div v-if="!voucher">
           <dt>
             {{
-              draft.choice.operator
-                ? 'Nomor HP'
-                : draft.choice.destination || 'ID pemain'
+              draft.product.category === 'Angsuran'
+                ? 'Nomor kontrak'
+                : draft.choice.operator
+                  ? 'Nomor HP'
+                  : draft.choice.destination || 'ID pemain'
             }}
           </dt>
-          <dd>{{ draft.playerId }}</dd>
+          <dd>
+            {{
+              draft.bill ? '••••' + draft.playerId.slice(-4) : draft.playerId
+            }}
+          </dd>
         </div>
         <div v-if="draft.zoneId">
           <dt>Zona</dt>
@@ -713,7 +744,11 @@ function accept() {
           >{{ selected ? 'Ganti potongan' : 'Terapkan' }}</UButton
         >
       </form>
-      <p v-if="voucher">
+      <p v-if="draft.bill">
+        Simulasi. Periksa penyedia, nomor dan periode sebelum membayar. Tunggu
+        bukti pelunasan pada invoice.
+      </p>
+      <p v-else-if="voucher">
         Kode hanya dapat dibuka dari invoice. Simpan akses invoice dan jangan
         bagikan kode.
       </p>
@@ -729,11 +764,13 @@ function accept() {
         v-if="!busy && !attempt"
         :to="'/produk/' + draft.product.slug"
         >{{
-          unavailable
-            ? 'Pilih nominal lain'
-            : voucher
-              ? 'Ubah nominal'
-              : 'Ubah tujuan atau nominal'
+          draft.bill
+            ? 'Cek ulang tagihan'
+            : unavailable
+              ? 'Pilih nominal lain'
+              : voucher
+                ? 'Ubah nominal'
+                : 'Ubah tujuan atau nominal'
         }}</NuxtLink
       >
     </template>

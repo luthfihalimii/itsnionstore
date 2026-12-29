@@ -33,7 +33,7 @@ import type { AdminRequest } from '../auth/auth'
 import { PriceInput, ProductInput, Version } from './dto'
 import { balance, price, view, lock, conflict } from './rules'
 import { enqueue } from './sync'
-import { fixture, isVoucher } from './provider'
+import { billCategories, fixture, isVoucher } from './provider'
 import type { Mode } from '@topup/shared'
 class Edit extends Version {
   @ApiPropertyOptional({ type: SpecInput })
@@ -170,6 +170,11 @@ export class CatalogController {
           throw new BadRequestException(
             'Periksa nominal dan gunakan satu merek voucher per produk.',
           )
+        if (
+          billCategories.includes(data.category) &&
+          choice.label !== source.brand
+        )
+          throw new BadRequestException('Gunakan penyedia tagihan sesuai SKU.')
         if (data.category === 'E-wallet' && !validWallet(source, choice.label))
           throw new BadRequestException(
             'Simulasi Dompet Demo hanya menerima nominal 10000.',

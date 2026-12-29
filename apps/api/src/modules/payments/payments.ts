@@ -23,6 +23,8 @@ import { Matches, isUUID } from 'class-validator'
 import { randomUUID } from 'node:crypto'
 import { db } from '../../db'
 import { Storefront, limit } from '../auth/auth'
+import { currentBill, billChanged } from '../orders/bills'
+import { target } from '../fulfillment/digiflazz'
 import { owned } from '../orders/orders'
 import { fixture } from '../catalog/provider'
 import {
@@ -88,6 +90,13 @@ export class Payments {
           message: 'Pembayaran baru sedang dihentikan.',
         })
       const url = ready(o)
+      if (o.billId && !currentBill(o, target(o), 'pay')) {
+        if (fixture() && !o.payment)
+          await change(tx, o, 'BILL_QUOTE_INVALIDATED', {
+            expiresAt: new Date(),
+          })
+        return { invalidBill: true }
+      }
       const guestId = o.accessId ?? o.guestId
       await tx.paymentAttempt.createMany({
         data: [{ guestId, attempt, orderId: o.id }],
@@ -105,6 +114,7 @@ export class Payments {
       await queue(tx, 'pay:' + o.id, new Date(Date.now() + minute))
       return { o, requestId }
     })
+    if (start.invalidBill) throw billChanged()
     if (start.url) return start.url
     if (start.requestId) {
       const session = await doku
@@ -149,6 +159,7 @@ export class Payments {
       o.expiresAt <= new Date()
     )
       throw new ConflictException()
+    if (o.billId && !currentBill(o, target(o), 'pay')) throw billChanged()
     const payload = {
       service: { id: 'QRIS' },
       channel: { id: 'QRIS_DOKU' },

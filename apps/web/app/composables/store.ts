@@ -1,4 +1,11 @@
-import type { Choice, Detail, Ticket } from '@topup/shared'
+import type { BillQuote, Choice, Detail, Ticket } from '@topup/shared'
+export const billCategories = [
+  'PLN Pascabayar',
+  'PDAM',
+  'BPJS',
+  'Internet',
+  'Angsuran',
+]
 export const voucherCategories = [
   'Voucher game',
   'Voucher aplikasi',
@@ -115,6 +122,7 @@ export function needsNickname(product: Detail, result?: Nickname) {
 }
 export const useDraft = () =>
   useState<{
+    bill?: BillQuote
     nickname?: Nickname
     product: Detail
     choice: Choice
@@ -138,6 +146,12 @@ export function paymentLabel(o: Ticket) {
     return refund.status === 'REFUNDED'
       ? 'Dana sudah dikembalikan.'
       : 'Pengembalian dana sedang diproses.'
+  if (o.bill && o.paymentStatus === 'PAID') {
+    if (o.bill.receipt) return 'Tagihan lunas.'
+    if (o.fulfillmentStatus === 'FAILED')
+      return 'Pembayaran diterima. Tagihan belum dilunasi.'
+    return 'Pembayaran diterima, pelunasan sedang diperiksa.'
+  }
   if (o.caseStatus === 'OPEN')
     return o.fulfillmentStatus === 'SUCCESS' && !o.resultAvailable
       ? 'Pengisian tercatat. Bukti masih diperiksa.'

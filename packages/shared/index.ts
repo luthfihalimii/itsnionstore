@@ -103,7 +103,22 @@ export interface Listing {
   products: Card[]
   hasMore: boolean
 }
+export interface Bill {
+  period: string
+  principal: string
+  penalty: string
+  serviceFee: string
+  expiresAt: string
+}
+export interface BillQuote extends Bill {
+  proof: string
+  total: string
+  priceVersion: number
+}
 export interface Choice {
+  group?: string
+  provider?: string
+  interruption?: string
   walletFee?: string
   operator?: string
   terms?: string
@@ -135,6 +150,7 @@ export interface MemberQuote {
   redeemCap: number
 }
 export interface Purchase {
+  billProof?: string
   extra?: {
     skuId: string
     phone: string
@@ -160,6 +176,7 @@ export interface Purchase {
   }
 }
 export interface Ticket {
+  bill?: Bill & { receipt: string | null }
   category: string
   lines?: {
     position: number
