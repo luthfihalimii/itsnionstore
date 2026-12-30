@@ -1,12 +1,77 @@
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { forecast } = require('../dist/modules/operations/insights')
+const {
+  Editions,
+  refreshEdition,
+} = require('../dist/modules/operations/editions')
 const { Monitor } = require('../dist/modules/operations/monitor')
 module.exports = async (t, db, api, password) => {
   await t.test(
+    'F78 transaksi hari ini berbagi antrean tanpa menghambat penutupan',
+    async () => {
+      const { today } = require('../dist/modules/operations/reports')
+      const now = new Date()
+      const where = { kind: 'edition:day:' + today(now) }
+      await db.$transaction((tx) => refreshEdition(tx, now))
+      const before = await db.job.findUniqueOrThrow({ where })
+      await db.$transaction(async (tx) => {
+        await refreshEdition(tx, now)
+        await db.$transaction(async (other) => {
+          await other.$executeRaw`SET LOCAL lock_timeout = '1s'`
+          await refreshEdition(other, now)
+        })
+        await new Editions().tick()
+      })
+      await new Editions().tick()
+      assert.deepEqual(await db.job.findUniqueOrThrow({ where }), before)
+      assert.equal(before.state, 'QUEUED')
+    },
+  )
+  await t.test(
+    'F78 publikasi tetap tersimpan saat hari yang sama diantrekan ulang',
+    async (t) => {
+      const reports = require('../dist/modules/operations/reports')
+      const editions = new Editions()
+      const at = new Date('2017-03-01T17:01:00Z')
+      const where = { kind: 'edition:day:2017-03-02' }
+      const period = { startDay: '2017-03-02', endDay: '2017-03-02' }
+      const enqueue = () => db.$transaction((tx) => refreshEdition(tx, at))
+      await enqueue()
+      const first = await db.job.findUniqueOrThrow({ where })
+      const original = reports.report
+      t.mock.method(
+        reports,
+        'report',
+        async (...args) => {
+          await enqueue()
+          return original(...args)
+        },
+        { times: 1 },
+      )
+      await editions.tick()
+      assert.equal(await db.reportEdition.count({ where: period }), 1)
+      const next = await db.job.findUniqueOrThrow({ where })
+      assert.notEqual(next.run, first.run)
+      assert.equal(next.state, 'QUEUED')
+      t.mock.method(
+        reports,
+        'report',
+        async () => {
+          throw Error('interrupted publication')
+        },
+        { times: 1 },
+      )
+      await assert.rejects(editions.tick(), /interrupted publication/)
+      assert.equal((await db.job.findUniqueOrThrow({ where })).state, 'RUNNING')
+      await editions.tick()
+      assert.equal((await db.job.findUniqueOrThrow({ where })).state, 'DONE')
+      assert.equal(await db.reportEdition.count({ where: period }), 1)
+    },
+  )
+  await t.test(
     'F78 penerimaan terlambat dan biaya tambahan memperbarui arsip sekali',
     async () => {
-      const { Editions } = require('../dist/modules/operations/editions')
       const editions = new Editions()
       const success = await db.order.findFirstOrThrow({
         where: {

@@ -8,6 +8,7 @@ import {
   Query,
 } from '@nestjs/common'
 import { Interval } from '@nestjs/schedule'
+import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { audit, db, type Tx } from '../../db'
 import { minute } from '../../jobs/state'
@@ -18,10 +19,14 @@ const day = 86400000
 // Coalesce financial events by business day, including commits crossing midnight.
 export async function refreshEdition(tx: Tx, date: Date) {
   const kind = 'edition:day:' + today(date)
+  // Writers can share a queued day. The scheduler skips it until they commit.
+  const queued = await tx.$queryRaw<{ kind: string }[]>`
+    SELECT kind FROM "Job" WHERE kind = ${kind} AND state = 'QUEUED' FOR SHARE`
+  if (queued.length) return
   await tx.job.upsert({
     where: { kind },
     create: { kind, result: [date.toISOString()] },
-    update: { state: 'QUEUED', due: new Date() },
+    update: { run: randomUUID(), state: 'QUEUED', due: new Date() },
   })
 }
 
@@ -61,11 +66,37 @@ async function publish(tx: Tx, startDay: string, endDay: string, at: Date) {
 
 @Injectable()
 export class Editions {
+  private running = false
+
   @Interval(minute)
   async tick() {
+    // An empty concurrent batch must not take the publication lock first.
+    if (this.running) return
+    this.running = true
+    try {
+      await this.processBatch()
+    } finally {
+      this.running = false
+    }
+  }
+
+  private async processBatch() {
     const at = new Date()
-    const boundary = +range({}, today(at))!.gte
-    await db.$transaction(
+    const currentDay = today(at)
+    const boundary = +range({}, currentDay)!.gte
+    // Claim before taking the report snapshot. Interrupted runs are safe to replay.
+    // Settlement jobs use numeric IDs and can refer to multiple closed days.
+    const jobs = await db.$queryRaw<{ run: string; result: string[] }[]>`
+      WITH batch AS (
+        SELECT kind FROM "Job"
+        WHERE state IN ('QUEUED', 'RUNNING') AND kind LIKE 'edition:%'
+          AND (kind NOT LIKE 'edition:day:%' OR kind < ${'edition:day:' + currentDay})
+        ORDER BY due, kind LIMIT 20 FOR UPDATE SKIP LOCKED
+      )
+      UPDATE "Job" AS j SET state = 'RUNNING'
+      FROM batch WHERE j.kind = batch.kind
+      RETURNING j.run, j.result`
+    const published = await db.$transaction(
       async (tx) => {
         const [lock] = await tx.$queryRaw<
           { available: boolean }[]
@@ -95,24 +126,21 @@ export class Editions {
             data: { kind: 'close:' + today(new Date(end)), state: 'DONE' },
           })
         }
-        const jobs = await tx.job.findMany({
-          where: { kind: { startsWith: 'edition:' }, state: 'QUEUED' },
-          take: 20,
-          orderBy: { due: 'asc' },
-        })
         for (const job of jobs)
-          for (const value of job.result as string[])
+          for (const value of job.result)
             includeDay(+range({}, today(new Date(value)))!.gte)
         for (const [key, to] of periods)
           await publish(tx, key.replace('week:', ''), to, at)
-        if (jobs.length)
-          await tx.job.updateMany({
-            where: { kind: { in: jobs.map((j) => j.kind) } },
-            data: { state: 'DONE' },
-          })
+        return true
       },
       { isolationLevel: 'RepeatableRead', timeout: 60000 },
     )
+    // A refresh during publication has a new run, even within the same millisecond.
+    if (published && jobs.length)
+      await db.job.updateMany({
+        where: { state: 'RUNNING', run: { in: jobs.map((job) => job.run) } },
+        data: { state: 'DONE' },
+      })
   }
 }
 
