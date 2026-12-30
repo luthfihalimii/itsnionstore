@@ -56,6 +56,8 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 ## Aturan keamanan
 
+- F81 hanya dalam simulasi lokal penuh untuk pilihan supplier pada GAME170. Pisahkan deposit, reservasi, debit dan waktu verifikasi per supplier. Tombol ketersediaan berlaku untuk semua SKU supplier itu dan hanya untuk pesanan baru. Pengisian saldo demo harus terikat versi, diaudit dan hanya menyentuh akun Nusa Demo. Admin terverifikasi memilih penawaran yang setara untuk 170 koin Indonesia dengan ID pemain dan zona. Kunci versi dan modal saat reservasi. Gunakan supplier, kode penawaran dan referensi asal saat memeriksa pengiriman. Jangan mengalihkan transaksi, mencocokkan lintas supplier, mengirim Nusa Demo ke jaringan atau memakainya dalam bundel.
+
 - F87–F88 hanya untuk admin terverifikasi. Batasi tugas per provider dan periksa referensi lama setelah lease berakhir. Jangan memutar ulang karantina tanpa pemeriksaan. Impor laporan hanya untuk pencocokan berdasarkan provider dan referensi, tanpa perubahan keuangan. Jangan simpan baris mentah atau data pelanggan.
 
 - F82 memakai simulasi atau sandbox. Pisahkan skema per pasangan akun, simpan rahasia hanya di API, jangan kirim produk demo ke gateway eksternal. Tarif hanya diubah admin terverifikasi. Kunci pilihan dan estimasi di sesi pertama dalam batas biaya invoice. Jangan beralih saat hasil belum pasti. Verifikasi token webhook Mayar dan cek transaksi resmi sebelum mencatat penerimaan. Jangan gunakan ID webhook sebagai ID transaksi. Jika ID transaksi absen, verifikasi tautan pembayaran dan referensi terkait melalui API sandbox. Refund memakai kanal penerimaan asal.

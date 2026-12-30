@@ -1,5 +1,6 @@
+import { equivalent, pilot } from '../catalog/offers'
 import { billChanged, checkBill } from './bills'
-import { billCategories } from '../catalog/provider'
+import { billCategories, localSuppliers } from '../catalog/provider'
 import { benefits, type Selection } from '../loyalty/pricing'
 import { discountFor, paused } from '../catalog/campaigns'
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common'
@@ -43,6 +44,23 @@ export async function reserve(
     message: 'SKU_UNAVAILABLE',
   })
   if (!sku?.product) throw unavailable
+  let offerCode: string | null = null
+  if (sku.code === pilot && localSuppliers()) {
+    const offer = await tx.supplierOffer.findUnique({
+      where: { skuId_provider: { skuId, provider: sku.supplier } },
+    })
+    if (
+      offer &&
+      (!offer.enabled || !equivalent(offer) || offer.cost !== sku.cost)
+    )
+      throw unavailable
+    if (
+      sku.supplier !== 'digiflazz' &&
+      (!offer || sku.product.mapping !== offer.mapping || input.extra)
+    )
+      throw unavailable
+    offerCode = offer?.code ?? null
+  } else if (sku.supplier !== 'digiflazz') throw unavailable
   const funds = await balance(tx)
   const item = view(sku, funds)
   if (!item.available) throw unavailable
@@ -140,7 +158,13 @@ export async function reserve(
   }
   if (total !== expectedTotal) throw changed()
   await tx.reservation.create({
-    data: { orderId, skuId, amount: maxCost, createdAt: new Date() },
+    data: {
+      orderId,
+      skuId,
+      supplier: sku.supplier,
+      amount: maxCost,
+      createdAt: new Date(),
+    },
   })
   return {
     bill: bill?.snapshot,
@@ -149,6 +173,7 @@ export async function reserve(
     maxCost,
     discount,
     snapshot,
+    offerCode,
     promoEnds: promo?.ends,
     sku,
     product: sku.product,

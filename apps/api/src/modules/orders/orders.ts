@@ -775,6 +775,7 @@ export class Orders {
         total,
         maxCost,
         discount,
+        offerCode,
         promoEnds,
         snapshot,
       } = await reserve(
@@ -938,6 +939,8 @@ export class Orders {
           customerId: accountId,
           attempt,
           fingerprint,
+          supplier: sku.supplier,
+          offerCode,
           ...main,
           ...bill,
           product: extra

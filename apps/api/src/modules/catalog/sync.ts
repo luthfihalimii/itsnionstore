@@ -1,12 +1,15 @@
+import { projectPilot, seedOffers } from './offers'
 import { Injectable } from '@nestjs/common'
 import { Interval } from '@nestjs/schedule'
 import { randomUUID } from 'node:crypto'
 import { db, audit, type Tx } from '../../db'
 import { lock } from './rules'
-import { read, row, integer, localPayments } from './provider'
+import { adapterFor } from '../fulfillment/adapters'
+import { read, row, localPayments, localSuppliers } from './provider'
 import { evaluateRules } from './automation'
 
 async function publish(tx: Tx, rows: ReturnType<typeof row>[], at: Date) {
+  const pilot = await projectPilot(tx, rows)
   const [counts] = await tx.$queryRaw<{ added: number; changed: number }[]>`
  WITH updated AS (
  INSERT INTO "Sku" (id,code,name,brand,category,cost,buyer,seller,stock,start,"end",synced)
@@ -23,6 +26,7 @@ async function publish(tx: Tx, rows: ReturnType<typeof row>[], at: Date) {
  IS DISTINCT FROM (excluded.name,excluded.brand,excluded.category,excluded.cost,excluded.buyer,excluded.seller,excluded.stock,excluded.start,excluded."end",true)
  RETURNING version)
  SELECT count(*) FILTER (WHERE version=1)::int AS added,count(*) FILTER (WHERE version>1)::int AS changed FROM updated`
+  if (pilot) await seedOffers(tx)
   const missing =
     await tx.$executeRaw`UPDATE "Sku" SET present=false,version=version+1 WHERE present AND code NOT IN (SELECT jsonb_array_elements_text(${JSON.stringify(rows.map((r) => r.code))}::jsonb))`
   await tx.sku.updateMany({ where: { present: true }, data: { synced: at } })
@@ -54,9 +58,13 @@ export class Scheduler {
   }
   @Interval(3000) async tick() {
     for (const kind of ['balance', 'catalog']) await this.work(kind)
+    if (localSuppliers()) await this.work('balance:nusademo')
     await db.session.deleteMany({ where: { expires: { lt: new Date() } } })
   }
   async work(kind: string) {
+    const supplier = kind === 'balance:nusademo' ? 'nusademo' : 'digiflazz'
+    const adapter = adapterFor(supplier)
+    if (!adapter) return
     const lease = randomUUID()
     const job = await db.$transaction(async (tx) => {
       await tx.job.createMany({
@@ -102,9 +110,9 @@ export class Scheduler {
             ? await apply(tx)
             : { added: 0, changed: 0, missing: 0, problems: 1 }
           if (ok) await evaluateRules(tx)
-          if (!ok && kind === 'balance')
+          if (!ok && kind !== 'catalog')
             await tx.account.update({
-              where: { id: 1 },
+              where: { supplier },
               data: { verified: false },
             })
           await tx.job.update({ where: { kind }, data: { result } })
@@ -120,23 +128,31 @@ export class Scheduler {
       )
     }
     try {
-      const data = await read(kind)
       if (kind === 'catalog') {
+        const data = await read(kind)
         if (!Array.isArray(data) || !data.length) throw Error('Katalog kosong')
         const rows = data.map(row)
         if (new Set(rows.map((r) => r.code)).size !== rows.length)
           throw Error('SKU duplikat')
         await finish(true, (tx) => publish(tx, rows, at))
       } else {
-        const value = integer((data as { deposit: unknown }).deposit)
+        const deposit = await adapter.balance()
         await finish(true, async (tx) => {
           const settled = await tx.delivery.updateManyAndReturn({
-            where: { debitPending: true, finished: { lt: at } },
+            where: {
+              order: { supplier },
+              debitPending: true,
+              finished: { lt: at },
+            },
             data: { debitPending: false },
             select: { actualCost: true },
           })
           const components = await tx.orderLine.updateManyAndReturn({
-            where: { debitPending: true, finished: { lt: at } },
+            where: {
+              order: { supplier },
+              debitPending: true,
+              finished: { lt: at },
+            },
             data: { debitPending: false },
             select: { actualCost: true },
           })
@@ -144,8 +160,15 @@ export class Scheduler {
             (sum, r) => sum + (r.actualCost ?? 0n),
             0n,
           )
+          const account = await tx.account.findUniqueOrThrow({
+            where: { supplier },
+          })
+          const value =
+            'snapshot' in deposit
+              ? deposit.snapshot
+              : (account.balance ?? deposit.opening) - debit
           await tx.account.update({
-            where: { id: 1 },
+            where: { supplier },
             data: {
               balance: value,
               verified: true,

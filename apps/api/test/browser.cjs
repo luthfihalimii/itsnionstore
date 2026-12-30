@@ -86,6 +86,20 @@ module.exports = async function browserTest(t, root, mail) {
     )
     await click('Verifikasi kode')
     await text('Produk dan nominal')
+    await text('Deposit supplier · Simulasi')
+    await click('Nonaktifkan Nusa Demo')
+    await text('Nusa Demo dinonaktifkan untuk pesanan baru.')
+    await click('Aktifkan Nusa Demo')
+    await text('Nusa Demo aktif kembali.')
+    await text('Supplier GAME170 · Simulasi')
+    const nusa = page.getByRole('radio', { name: /Nusa Demo/ })
+    await nusa.check()
+    assert.ok(
+      await page
+        .getByRole('button', { name: 'Simpan pilihan supplier' })
+        .isEnabled(),
+    )
+    await page.getByRole('radio', { name: /DigiFlazz/ }).check()
     await widths()
     await page.getByRole('link', { name: 'Susun produk' }).click()
     await fill('Nama produk', 'Tes Browser')

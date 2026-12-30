@@ -88,7 +88,7 @@ export class Insights {
         SELECT o."customerId" IS NULL AS guest, d.finished,
           row_number() OVER w AS n, lead(d.finished) OVER w AS next
         FROM "Order" o JOIN "Delivery" d ON d."orderId"=o.id
-        WHERE o."paymentStatus"='PAID' AND o."fulfillmentStatus"='SUCCESS' AND d.finished<=${at.toISOString()}::timestamp
+        WHERE o."paymentStatus"='PAID' AND o."fulfillmentStatus"='SUCCESS' AND o.supplier='digiflazz' AND d.finished<=${at.toISOString()}::timestamp
         WINDOW w AS (PARTITION BY o."customerId" IS NULL, coalesce(o."customerId",o."guestId") ORDER BY d.finished,o.id)
       )
       SELECT to_char(finished+interval '7 hours','YYYY-MM') AS month, guest,

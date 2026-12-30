@@ -6,6 +6,7 @@ import type { Prisma } from '@prisma/client'
 import { audit, db, type Tx } from '../../db'
 import type { AdminRequest } from '../auth/auth'
 import { hash } from '../auth/security'
+import { localSuppliers } from '../catalog/provider'
 import { receiptReference } from '../payments/receipts'
 
 export class Statement {
@@ -14,10 +15,14 @@ export class Statement {
 
 function parse(line: string, index: number) {
   const match =
-    /^(doku|mayar|digiflazz),(receipt|fee|refund|delivery),([A-Za-z0-9_.:-]{1,128}),(0|[1-9]\d{0,17})$/.exec(
+    /^(doku|mayar|digiflazz|nusademo),(receipt|fee|refund|delivery),([A-Za-z0-9_.:-]{1,128}),(0|[1-9]\d{0,17})$/.exec(
       line,
     )
-  if (!match || (match[1] === 'digiflazz') !== (match[2] === 'delivery'))
+  if (
+    !match ||
+    (match[1] === 'nusademo' && !localSuppliers()) ||
+    ['digiflazz', 'nusademo'].includes(match[1]) !== (match[2] === 'delivery')
+  )
     throw new BadRequestException(
       'Format laporan salah pada baris ' + (index + 1),
     )
@@ -55,7 +60,9 @@ async function loadMatches(tx: Tx, entries: Entry[]) {
       ref: true,
       orderId: true,
       actualCost: true,
-      order: { select: { category: true, fulfillmentStatus: true } },
+      order: {
+        select: { supplier: true, category: true, fulfillmentStatus: true },
+      },
     },
   })
   const receipts = await tx.receipt.findMany({
@@ -83,6 +90,7 @@ async function loadMatches(tx: Tx, entries: Entry[]) {
       const line = lines.find((l) => l.ref === reference)
       const delivery = deliveries.find((d) => d.ref === reference)
       // A bundle shares its parent reference with its first line.
+      if (provider !== (line ? 'digiflazz' : delivery?.order.supplier)) return
       if (line && delivery && line.orderId !== delivery.orderId) return
       if (line)
         return {

@@ -1,5 +1,11 @@
 import { category, voucherInfo, validWallet } from './categories'
-import { billCategories, demoBill, fixture, isVoucher } from './provider'
+import {
+  billCategories,
+  demoBill,
+  fixture,
+  localSuppliers,
+  isVoucher,
+} from './provider'
 import type { Specification } from '@topup/shared'
 import type { Sku, Account } from '@prisma/client'
 import { ConflictException } from '@nestjs/common'
@@ -29,12 +35,25 @@ export async function lock(tx: Tx) {
   await tx.$queryRaw`SELECT id FROM "Account" WHERE id=1 FOR UPDATE`
 }
 export async function balance(tx: Tx) {
-  const account = await tx.account.findUniqueOrThrow({ where: { id: 1 } })
-  const sums = await tx.reservation.aggregate({
+  const accounts = await tx.account.findMany()
+  const sums = await tx.reservation.groupBy({
+    by: ['supplier'],
     _sum: { amount: true },
     where: { releasedAt: null },
   })
-  return funds(account, sums._sum.amount ?? 0n)
+  function snapshot(supplier: string) {
+    const account = accounts.find((a) => a.supplier === supplier)
+    if (!account) throw Error('Akun supplier tidak tersedia')
+    return funds(
+      account,
+      sums.find((r) => r.supplier === supplier)?._sum.amount ?? 0n,
+    )
+  }
+  const primary = snapshot('digiflazz')
+  return {
+    ...primary,
+    secondary: localSuppliers() ? snapshot('nusademo') : null,
+  }
 }
 function funds(a: Account, reserved: bigint) {
   const buffer = amount('BALANCE_BUFFER'),
@@ -63,7 +82,7 @@ const clock = new Intl.DateTimeFormat('en-GB', {
 })
 export function view(
   s: Sku,
-  b: ReturnType<typeof funds>,
+  b: Awaited<ReturnType<typeof balance>>,
   time = clock.format(new Date()),
 ) {
   const p = price(s),
@@ -102,6 +121,8 @@ export function view(
         reasons.push('Verifikasi ulang distribusi voucher setiap 24 jam')
     }
   }
+  if (s.supplier === 'nusademo' && (!localSuppliers() || s.code !== 'GAME170'))
+    reasons.push('Nusa Demo hanya tersedia dalam simulasi lokal')
   if (!s.active) reasons.push('Nonaktif di toko')
   if (s.priceHeld)
     reasons.push('Perubahan harga melewati batas. Periksa harga.')
@@ -121,8 +142,11 @@ export function view(
     reasons.push('Jadwal gangguan')
   if (p.shortfall) reasons.push('Margin kurang')
   if (!b.catalogValid) reasons.push('Katalog usang')
-  if (!b.valid) reasons.push('Saldo belum terverifikasi atau usang')
-  else if (b.effective! < p.maxCost) reasons.push('Saldo kurang')
+  const wallet = s.supplier === 'nusademo' ? b.secondary : b
+  if (!wallet || wallet.supplier !== s.supplier || !wallet.enabled)
+    reasons.push('Supplier dinonaktifkan')
+  else if (!wallet.valid) reasons.push('Saldo belum terverifikasi atau usang')
+  else if (wallet.effective! < p.maxCost) reasons.push('Saldo kurang')
   return { ...s, voucher, price: p, reasons, available: !reasons.length }
 }
 export function conflict(): never {

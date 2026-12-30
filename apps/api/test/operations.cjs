@@ -535,6 +535,19 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         discrepancies: 0,
         duplicates: 100,
       })
+      const other = orders.find((o) => o.supplier === 'nusademo')
+      const wrong = [
+        'digiflazz,delivery,' + other.delivery.ref + ',32000',
+        'nusademo,delivery,' +
+          success.delivery.ref +
+          ',' +
+          success.delivery.actualCost,
+      ].join('\n')
+      assert.deepEqual(counts(await post(path, { rows: wrong })), {
+        matched: 0,
+        discrepancies: 2,
+        duplicates: 0,
+      })
       assert(cases.every((c) => c.assignee && !c.blocks))
       assert(cases.some((c) => !c.invoice && c.local === null))
       assert(

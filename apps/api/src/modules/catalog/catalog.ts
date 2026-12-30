@@ -11,6 +11,13 @@ import {
   Req,
 } from '@nestjs/common'
 import { ApiPropertyOptional, ApiCookieAuth } from '@nestjs/swagger'
+import {
+  Availability,
+  setAvailability,
+  choose,
+  PickOffer,
+  pilot,
+} from './offers'
 import { Prisma } from '@prisma/client'
 import { Type } from 'class-transformer'
 import {
@@ -33,7 +40,13 @@ import type { AdminRequest } from '../auth/auth'
 import { PriceInput, ProductInput, Version } from './dto'
 import { balance, price, view, lock, conflict } from './rules'
 import { enqueue } from './sync'
-import { billCategories, fixture, isVoucher, localPayments } from './provider'
+import {
+  billCategories,
+  fixture,
+  isVoucher,
+  localPayments,
+  localSuppliers,
+} from './provider'
 import type { Mode } from '@topup/shared'
 class Edit extends Version {
   @ApiPropertyOptional({ type: SpecInput })
@@ -81,12 +94,56 @@ export class CatalogController {
       select: { run: true, state: true, result: true },
     })
   }
+  @Post('catalog/demo-credit') @HttpCode(200) credit(
+    @Req() req: AdminRequest,
+    @Body() input: Version,
+  ) {
+    if (!localSuppliers())
+      throw new BadRequestException('Khusus simulasi lokal.')
+    return db.$transaction(async (tx) => {
+      await lock(tx)
+      const saved = await tx.account.updateMany({
+        where: {
+          supplier: 'nusademo',
+          version: input.version,
+          verified: true,
+          observed: { gte: new Date(Date.now() - 600000) },
+          balance: { not: null },
+        },
+        data: { balance: { increment: 40000n }, version: { increment: 1 } },
+      })
+      if (!saved.count) conflict()
+      await audit(tx, req.actor, 'DEMO_DEPOSIT', 'nusademo', {
+        amount: '40000',
+        version: input.version + 1,
+      })
+      return { version: input.version + 1 }
+    })
+  }
+  @Patch('catalog/availability') availability(
+    @Req() req: AdminRequest,
+    @Body() input: Availability,
+  ) {
+    return setAvailability(req.actor, input)
+  }
+  @Post('catalog/supplier') @HttpCode(200) supplier(
+    @Req() req: AdminRequest,
+    @Body() input: PickOffer,
+  ) {
+    return choose(req.actor, input)
+  }
   @Get('skus') list() {
     return db.$transaction(
       async (tx) => {
         const funds = await balance(tx)
         const rows = await tx.sku.findMany({ orderBy: { code: 'asc' } })
         return {
+          offers: localSuppliers()
+            ? await tx.supplierOffer.findMany({
+                where: { sku: { code: pilot } },
+                orderBy: { provider: 'asc' },
+              })
+            : [],
           skus: rows.map((s) => view(s, funds)),
           balance: funds,
           products: await tx.product.findMany({ orderBy: { sort: 'asc' } }),
@@ -136,6 +193,13 @@ export class CatalogController {
           include: { skus: true },
         })
         if (current.version !== version) conflict()
+        if (
+          current.skus.some((s) => s.supplier !== 'digiflazz') &&
+          data.mapping !== 'ID_ZONE'
+        )
+          throw new ConflictException(
+            'Kembalikan supplier utama sebelum mengubah skema tujuan.',
+          )
         if (current.skus.some((s) => s.autoMargin || s.failRate))
           throw new ConflictException(
             'Matikan aturan otomatis sebelum mengubah pemetaan.',
@@ -165,6 +229,14 @@ export class CatalogController {
       })
       for (const [sort, choice] of choices.entries()) {
         const source = sources.find((s) => s.id === choice.id)
+        if (
+          source &&
+          source.supplier !== 'digiflazz' &&
+          data.mapping !== 'ID_ZONE'
+        )
+          throw new BadRequestException(
+            'Nusa Demo memerlukan ID pemain dan zona.',
+          )
         if (!source || category(source.category) !== data.category)
           throw new BadRequestException('Kategori SKU dan produk harus sama.')
         if (

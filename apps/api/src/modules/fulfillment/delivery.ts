@@ -15,13 +15,16 @@ import {
 import { lock } from '../catalog/rules'
 import { fixture, integer, isVoucher } from '../catalog/provider'
 import { queueEmail } from '../customers/mailketing'
+import { adapterFor } from './adapters'
+import { target as destination, type Result } from './contract'
 import * as digi from './digiflazz'
 
 export async function result(
   tx: Tx,
-  r: digi.Result,
+  r: Result,
   eventId?: string,
   expected?: string,
+  provider = 'digiflazz',
 ) {
   const ref = typeof r?.ref_id === 'string' ? r.ref_id : ''
   const match = await tx.orderLine.findUnique({
@@ -42,8 +45,10 @@ export async function result(
   const line = o.lines.find((l) => l.ref === (expected || ref))
   if (
     ref !== (line?.ref ?? delivery.ref) ||
-    r.buyer_sku_code !== (line ?? o).supplierCode ||
-    r.customer_no !== digi.target(line ?? o)
+    provider !== o.supplier ||
+    r.buyer_sku_code !==
+      (line?.supplierCode ?? o.offerCode ?? o.supplierCode) ||
+    r.customer_no !== destination(line ?? o)
   )
     return review(tx, 'SUPPLIER_MISMATCH', o, eventId)
   const success = r.status === 'Sukses' && r.rc === '00'
@@ -75,7 +80,7 @@ export async function result(
     if (actual && line.actualCost === null) {
       // A newer supplier balance already includes this completed line.
       const { observed } = await tx.account.findUniqueOrThrow({
-        where: { id: 1 },
+        where: { supplier: o.supplier },
       })
       const entry = await tx.orderLine.update({
         where: { ref },
@@ -155,7 +160,7 @@ async function finishSingle(
     })
     if (actual)
       await tx.account.update({
-        where: { id: 1 },
+        where: { supplier: o.supplier },
         data: { debit: { increment: actual } },
       })
   }
@@ -224,7 +229,7 @@ async function settleLineCost(tx: Tx, o: Locked, entry: OrderLine, now: Date) {
   const known = sent.every((l) => l.actualCost !== null)
   if (entry.debitPending && entry.actualCost)
     await tx.account.update({
-      where: { id: 1 },
+      where: { supplier: o.supplier },
       data: { debit: { increment: entry.actualCost } },
     })
   if (entry.actualCost || entry.status === 'FAILED')
@@ -283,6 +288,9 @@ export async function deliver(id: string, manual = false) {
       where: { orderId: id, primary: true, amount: o.total, currency: 'IDR' },
     })
     if (!receipt) return review(tx, 'PAYMENT_NOT_MATCHED', o)
+    const adapter = adapterFor(o.supplier)
+    if (!adapter?.supports(o) || (o.supplier !== 'digiflazz' && o.lines.length))
+      return review(tx, 'SUPPLIER_MISMATCH', o)
     const simulation = digi.simulationCase(o)
     if (simulation && !fixture()) return review(tx, simulation, o)
     const now = new Date()
@@ -314,7 +322,7 @@ export async function deliver(id: string, manual = false) {
       where: { orderId: id },
     })
     if (simulation === 'BILL_SIMULATION_ONLY') {
-      const number = digi.target(o)
+      const number = destination(o)
       // In the fixture the submission and its simulated supplier record commit together.
       if (d) {
         if (!manual) return review(tx, 'DELIVERY_PENDING', o)
@@ -345,23 +353,24 @@ export async function deliver(id: string, manual = false) {
       }
       return finishSingle(tx, o, current.ref, 'SUCCESS', o.cost, serial, now)
     }
-    return { o, delivery: current }
+    return { o, delivery: current, adapter }
   })
   if (!plan || plan instanceof Date) return plan
-  const { o, delivery } = plan
+  const { o, delivery, adapter } = plan
   const pending = o.lines.length
     ? o.lines.filter((l) => !l.finished)
     : [{ ...o, ref: delivery.ref }]
+  const submit = o.delivery ? adapter.check : adapter.send
   const responses = await Promise.all(
     pending.map(async (item) => ({
       ref: item.ref,
-      response: await digi.send({ ...o, ...item }, item.ref).catch(() => null),
+      response: await submit({ ...o, ...item }, item.ref).catch(() => null),
     })),
   )
   return db.$transaction(async (tx) => {
     await lock(tx)
     for (const { response, ref } of responses)
-      if (response) await result(tx, response, undefined, ref)
+      if (response) await result(tx, response, undefined, ref, o.supplier)
     const current = await locked(tx, id)
     if (
       current.delivery?.finished ||

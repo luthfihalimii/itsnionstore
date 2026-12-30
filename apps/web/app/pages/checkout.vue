@@ -640,6 +640,7 @@ function accept() {
           !changed &&
           !unavailable &&
           !draft.repeatInvoice &&
+          !draft.choice.singleOnly &&
           ['Game', 'Pulsa', 'Paket data'].includes(draft.product.category)
         "
         class="stack"

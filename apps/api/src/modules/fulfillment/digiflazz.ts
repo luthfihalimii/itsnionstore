@@ -1,7 +1,8 @@
 import { createHash, createHmac } from 'node:crypto'
 import type { Order } from '@prisma/client'
+import { target, type Result } from './contract'
 import { setting } from '../../db'
-import { open, key } from '../auth/security'
+import { key } from '../auth/security'
 import {
   billCategories,
   demoBill,
@@ -23,18 +24,7 @@ export function simulationCase(o: Pick<Order, 'category' | 'supplierCode'>) {
     return 'WALLET_SIMULATION_ONLY'
 }
 
-export interface Result {
-  ref_id?: string
-  buyer_sku_code?: string
-  customer_no?: string
-  status?: string
-  rc?: string
-  price?: number | string
-  sn?: string
-}
-export function target(o: Pick<Order, 'destination'>): string {
-  return JSON.parse(open(o.destination, key('DESTINATION_KEY'))).target
-}
+export { target, type Result } from './contract'
 export async function send(o: Order, ref: string): Promise<Result> {
   if (o.billId || simulationCase(o) === 'BILL_SIMULATION_ONLY')
     throw Error('Tagihan tidak memakai jalur prabayar.')

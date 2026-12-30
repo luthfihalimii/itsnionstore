@@ -121,7 +121,8 @@ async function compare() {
         <p>
           Tempel hingga 100 baris tanpa judul. Gunakan doku atau mayar untuk
           receipt, fee dan refund dengan referensi pembayaran asal. Gunakan
-          digiflazz untuk delivery dengan referensi pengiriman per item.
+          digiflazz atau nusademo (simulasi) untuk delivery dengan referensi
+          pengiriman per item.
         </p>
         <label for="statement">Provider,jenis,referensi,rupiah</label>
         <textarea

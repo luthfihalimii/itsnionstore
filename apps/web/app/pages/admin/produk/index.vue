@@ -6,6 +6,9 @@ const data = ref<Catalog>(),
   query = ref(''),
   busy = ref(false),
   page = ref(1)
+const pilot = computed(() =>
+  data.value?.skus.find((s) => s.id === data.value?.offers?.[0]?.skuId),
+)
 const productNames = computed(
   () => new Map(data.value?.products.map((p) => [p.id, p.name])),
 )
@@ -78,11 +81,7 @@ onUnmounted(() => {
   </div>
   <p v-if="error" role="alert">
     {{ error }}
-    <UButton
-      variant="link"
-      @click="retry"
-      >Muat ulang</UButton
-    >
+    <UButton variant="link" @click="retry">Muat ulang</UButton>
   </p>
   <template v-if="data">
     <section class="panel heading">
@@ -106,6 +105,20 @@ onUnmounted(() => {
         >Sinkronkan</UButton
       >
     </section>
+    <SupplierDeposits
+      v-if="data.localPayments && data.balance.secondary"
+      :balance="data.balance"
+      @refresh="load"
+    />
+    <SupplierOffers
+      v-if="data.localPayments && pilot"
+      :key="pilot.version"
+      :sku="pilot"
+      :offers="data.offers"
+      :balance="data.balance"
+      :disabled="busy || running"
+      @refresh="load"
+    />
     <div class="heading">
       <h2>SKU supplier ({{ filtered.length }})</h2>
       <UInput

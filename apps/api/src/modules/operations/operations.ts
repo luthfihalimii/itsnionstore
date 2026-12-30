@@ -238,6 +238,8 @@ export class Operations {
         reference: mask(attempt),
       })),
       request: mask(o.payment?.requestId ?? null),
+      supplierName: o.supplier === 'nusademo' ? 'Nusa Demo' : 'DigiFlazz',
+      offerCode: o.offerCode ?? o.supplierCode,
       supplier: mask(o.delivery?.ref ?? null),
       cases: o.cases,
       history,
