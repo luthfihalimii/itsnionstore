@@ -32,6 +32,7 @@ const { data, error, busy, load } = useList<Estimate>(() => 'reports/deposit')
     <p>Dihitung {{ wib(data.at) }} · Riwayat hingga {{ data.through }} WIB</p>
     <section class="panel">
       <h2>Saldo efektif · {{ rp(data.effective) }}</h2>
+      <p>Proyeksi khusus DigiFlazz</p>
       <p>Saldo diperiksa {{ wib(data.observed) }}</p>
       <p v-if="'reason' in data" role="status">{{ data.reason }}</p>
       <template v-else>

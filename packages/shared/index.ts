@@ -80,6 +80,10 @@ export interface Sku extends SkuRules {
   price: Price
 }
 export interface Balance {
+  supplier: string
+  enabled: boolean
+  version: number
+  secondary?: Balance | null
   fixture?: boolean
   balance: string | null
   observed: string | null

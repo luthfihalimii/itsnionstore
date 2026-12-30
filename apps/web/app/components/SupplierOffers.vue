@@ -2,6 +2,7 @@
 import type { Catalog, Sku } from '@topup/shared'
 const props = defineProps<{
   sku: Sku
+  balance: Catalog['balance']
   offers: Catalog['offers']
   disabled: boolean
 }>()
@@ -9,6 +10,10 @@ const emit = defineEmits<{ refresh: [] }>()
 const { api } = useAdmin()
 const selected = ref(props.sku.supplier)
 const enableOther = ref(props.offers.every((o) => o.enabled))
+const enabled = (provider: string) =>
+  provider === 'digiflazz'
+    ? props.balance.enabled
+    : props.balance.secondary?.enabled
 const saving = ref(false)
 const error = ref('')
 async function save() {
@@ -50,6 +55,7 @@ async function save() {
           type="radio"
           name="supplier"
           :value="o.provider"
+          :disabled="!enabled(o.provider)"
         />
         <span>
           <strong
@@ -61,11 +67,13 @@ async function save() {
             {{ o.mapping === 'ID_ZONE' ? 'ID pemain + zona' : o.mapping }}</span
           >
           <span class="block">{{
-            !o.enabled
-              ? 'Nonaktif'
-              : sku.supplier === o.provider
-                ? 'Sedang digunakan'
-                : 'Aktif'
+            !enabled(o.provider)
+              ? 'Supplier nonaktif'
+              : !o.enabled
+                ? 'Nonaktif'
+                : sku.supplier === o.provider
+                  ? 'Sedang digunakan'
+                  : 'Aktif'
           }}</span>
         </span>
       </label>
@@ -89,6 +97,7 @@ async function save() {
         :loading="saving"
         :disabled="
           disabled ||
+          !enabled(selected) ||
           (selected === sku.supplier &&
             enableOther === offers.every((o) => o.enabled))
         "

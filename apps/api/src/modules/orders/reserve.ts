@@ -1,6 +1,6 @@
 import { equivalent, pilot } from '../catalog/offers'
 import { billChanged, checkBill } from './bills'
-import { billCategories, localPayments } from '../catalog/provider'
+import { billCategories, localSuppliers } from '../catalog/provider'
 import { benefits, type Selection } from '../loyalty/pricing'
 import { discountFor, paused } from '../catalog/campaigns'
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common'
@@ -45,7 +45,7 @@ export async function reserve(
   })
   if (!sku?.product) throw unavailable
   let offerCode: string | null = null
-  if (sku.code === pilot && localPayments()) {
+  if (sku.code === pilot && localSuppliers()) {
     const offer = await tx.supplierOffer.findUnique({
       where: { skuId_provider: { skuId, provider: sku.supplier } },
     })
@@ -158,7 +158,13 @@ export async function reserve(
   }
   if (total !== expectedTotal) throw changed()
   await tx.reservation.create({
-    data: { orderId, skuId, amount: maxCost, createdAt: new Date() },
+    data: {
+      orderId,
+      skuId,
+      supplier: sku.supplier,
+      amount: maxCost,
+      createdAt: new Date(),
+    },
   })
   return {
     bill: bill?.snapshot,

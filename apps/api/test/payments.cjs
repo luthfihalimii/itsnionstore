@@ -507,13 +507,64 @@ module.exports = async function payments(t, db, root, call, input, api) {
         priceVersion: version,
         expectedTotal: '34500',
       }
-      await call(
-        'orders',
-        409,
-        { ...input170, priceVersion: sku.version },
-        randomUUID(),
+      // Keep this pilot's traffic separate from the other checkout scenarios.
+      const checkout = (status, body = input170) =>
+        call(
+          'orders',
+          status,
+          body,
+          randomUUID(),
+          false,
+          undefined,
+          '192.0.2.81',
+        )
+      await checkout(409, { ...input170, priceVersion: sku.version })
+      const change = (enabled, version, status = 200) =>
+        api(
+          'catalog/availability',
+          { provider: 'nusademo', enabled, version },
+          status,
+          'PATCH',
+        )
+      const initial = await api('balance')
+      assert.equal(initial.secondary.balance, '40000')
+      const origin = env.WEB_ORIGIN
+      try {
+        env.WEB_ORIGIN = 'https://staging.example.test'
+        const { adapterFor } = require('../dist/modules/fulfillment/adapters')
+        assert.equal(adapterFor('nusademo'), null)
+        const remote = await api('skus')
+        assert.equal(remote.balance.secondary, null)
+        assert.deepEqual(remote.offers, [])
+        assert.equal(remote.skus.find((s) => s.id === sku.id).available, false)
+        await pick('nusademo', version, false, 400)
+        await change(false, initial.secondary.version, 400)
+        await api(
+          'catalog/demo-credit',
+          { version: initial.secondary.version },
+          400,
+        )
+        await checkout(409)
+      } finally {
+        env.WEB_ORIGIN = origin
+      }
+      const disabled = await change(false, initial.secondary.version)
+      await change(true, initial.secondary.version, 409)
+      await checkout(409)
+      assert.equal(
+        (await api('skus')).skus.find((item) => item.id === input.skuId)
+          .available,
+        true,
       )
-      const { invoice } = await call('orders', 201, input170, randomUUID())
+      const enabled = await change(true, disabled.version)
+      const attempts = await Promise.all([1, 2].map(() => checkout([201, 409])))
+      assert.deepEqual(attempts.map((a) => a.status).sort(), [201, 409])
+      const { invoice } = attempts.find((a) => a.status === 201)
+      const reserved = await api('balance')
+      assert.equal(reserved.secondary.reserved, '32500')
+      assert.equal(reserved.secondary.effective, '7500')
+      assert.equal(reserved.effective, initial.effective)
+      assert.equal(reserved.reserved, initial.reserved)
       const o = await order(invoice)
       assert.equal(o.supplier, 'nusademo')
       assert.equal(o.offerCode, 'NUSA-170-ID')
@@ -535,6 +586,7 @@ module.exports = async function payments(t, db, root, call, input, api) {
         await process()
         assert.ok(ref)
         assert.equal((await read(invoice)).fulfillmentStatus, 'PROCESSING')
+        const paused = await change(false, enabled.version)
         const next = await pick('digiflazz', version)
         await db.delivery.update({
           where: { orderId: o.id },
@@ -548,6 +600,33 @@ module.exports = async function payments(t, db, root, call, input, api) {
         const detail = await api('orders/' + invoice)
         assert.equal(detail.supplierName, 'Nusa Demo')
         assert.equal(detail.actualCost, '32000')
+        await deliver(o.id)
+        const finished = await api('balance')
+        assert.equal(finished.debit, initial.debit)
+        assert.equal(finished.secondary.reserved, '0')
+        assert.equal(finished.secondary.debit, '32000')
+        assert.equal(finished.secondary.effective, '8000')
+        const refresh = async () => {
+          await db.job.update({
+            where: { kind: 'balance:nusademo' },
+            data: { due: new Date(0) },
+          })
+          await new Scheduler().work('balance:nusademo')
+        }
+        await refresh()
+        await refresh()
+        const settled = await api('balance')
+        assert.equal(settled.secondary.debit, '0')
+        assert.equal(settled.secondary.balance, '8000')
+        assert.equal(settled.secondary.enabled, false)
+        assert.equal(settled.debit, initial.debit)
+        assert.equal(settled.effective, initial.effective)
+        const credit = await change(true, paused.version)
+        await api('catalog/demo-credit', credit)
+        await api('catalog/demo-credit', credit, 409)
+        const toppedUp = await api('balance')
+        assert.equal(toppedUp.secondary.effective, '48000')
+        assert.equal(toppedUp.effective, initial.effective)
         assert.equal(detail.fulfillmentStatus, 'SUCCESS')
         assert.equal(
           (await db.delivery.findUniqueOrThrow({ where: { orderId: o.id } }))

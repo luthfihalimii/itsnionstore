@@ -22,6 +22,7 @@ export async function performanceRows(
   samples: Prisma.Sql,
   at: Date,
   byProvider = false,
+  includeSupplier = false,
 ) {
   const providers = Object.fromEntries(bills.map((b) => [b.code, b.brand]))
   const simulation = fixture()
@@ -41,7 +42,8 @@ export async function performanceRows(
     }[]
   >(Prisma.sql`
     WITH samples AS (${samples}), grouped AS (
-      SELECT CASE WHEN ${simulation} THEN coalesce(${JSON.stringify(providers)}::jsonb ->> sku, 'Simulasi')
+      SELECT CASE WHEN ${includeSupplier ? Prisma.sql`supplier='nusademo'` : Prisma.sql`false`} THEN 'Nusa Demo'
+                  WHEN ${simulation} THEN coalesce(${JSON.stringify(providers)}::jsonb ->> sku, 'Simulasi')
                   ELSE 'DigiFlazz' END AS supplier,
              CASE WHEN ${byProvider} THEN '' ELSE sku END AS code,
              started, finished, status, ARRAY(SELECT DISTINCT unnest(reasons)) AS reasons,
@@ -93,7 +95,7 @@ export class Analytics {
     if (q.group && !['supplier', 'provider'].includes(q.group))
       throw new BadRequestException()
     const samples = Prisma.sql`
-      SELECT d.started, s.finished, s.sku, s.status,
+      SELECT o.supplier, d.started, s.finished, s.sku, s.status,
         ARRAY(SELECT r.reason FROM "Review" r WHERE r."orderId"=o.id
           AND r.reason IN ('CHECK_BLOCKED','DELIVERY_PENDING','SUPPLIER_MISMATCH',
             'CONFLICTING_RESULT','MISSING_RESULT','SUPPLIER_COST'))
@@ -110,7 +112,12 @@ export class Analytics {
         CASE WHEN l.ref IS NULL THEN d."supplierFailure" ELSE l."supplierFailure" END AS failure) s
       WHERE d.started>=${started.gte.toISOString()}::timestamp AND d.started<${started.lt.toISOString()}::timestamp
     `
-    const rows = await performanceRows(samples, at, q.group === 'provider')
+    const rows = await performanceRows(
+      samples,
+      at,
+      q.group === 'provider',
+      true,
+    )
     return { at, latest: rows[0]?.latest ?? null, rows }
   }
 

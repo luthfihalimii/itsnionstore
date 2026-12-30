@@ -196,7 +196,6 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   const root = (await app.getUrl()) + '/api/v1/admin/'
   const cookies = {},
     headers = {
-      origin: process.env.WEB_ORIGIN,
       'content-type': 'application/json',
     }
   async function api(
@@ -206,7 +205,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     method = body ? 'POST' : 'GET',
     key,
   ) {
-    const requestHeaders = { ...headers }
+    const requestHeaders = { ...headers, origin: process.env.WEB_ORIGIN }
     if (body instanceof FormData) delete requestHeaders['content-type']
     const res = await fetch(root + path, {
       method,
@@ -276,6 +275,13 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
       'catalog/supplier',
       { provider: 'nusademo', enableOther: false, version: 1 },
       401,
+    )
+    await api('catalog/demo-credit', { version: 1 }, 401)
+    await api(
+      'catalog/availability',
+      { provider: 'nusademo', version: 1, enabled: false },
+      401,
+      'PATCH',
     )
     await api('reconciliation/import', { rows: 'doku,fee,TEST,500' }, 401)
     await api('store/campaigns', { code: 'promo-uji' }, 401)

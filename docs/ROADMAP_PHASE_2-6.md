@@ -463,7 +463,7 @@ Kurangi dampak gangguan satu penyedia tanpa menambah risiko pengiriman atau peng
 
 ### Batch 3 · F81 dalam simulasi lokal
 
-[Pengaturan supplier GAME170](../README.md#f81--pilihan-supplier-dalam-simulasi) memisahkan SKU toko dari dua penawaran. Uji mencakup penolakan wilayah berbeda, versi lama, pemilihan manual dan pemeriksaan transaksi setelah timeout. Kedua penawaran memakai saldo simulasi bersama. Sebelum integrasi nyata, verifikasi pemisahan saldo, kontrak referensi dan bukti status tiap supplier. F83 dan F86 tetap ditunda.
+[Pengaturan supplier GAME170](../README.md#f81--pilihan-supplier-dalam-simulasi) memisahkan SKU toko dari dua penawaran. Uji mencakup penolakan wilayah berbeda, versi lama, pemilihan manual dan pemeriksaan transaksi setelah timeout. Setiap supplier memiliki akun deposit, reservasi dan debit terpisah. Panel admin mengatur ketersediaan supplier untuk pesanan baru. Adapter menyediakan pemeriksaan dukungan, saldo, pengiriman dan pemeriksaan referensi lama. Uji dua checkout serentak membuktikan hanya satu reservasi berhasil ketika saldo Nusa Demo terbatas tanpa mengurangi dana DigiFlazz. Sebelum integrasi nyata, verifikasi kontrak referensi, laporan saldo dan bukti status tiap supplier. F83 dan F86 tetap ditunda.
 
 ### Keputusan rilis Phase 6
 

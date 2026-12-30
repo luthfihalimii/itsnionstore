@@ -2,13 +2,32 @@
 
 ## F81 · Pilihan supplier dalam simulasi
 
-1. Gunakan PostgreSQL simulasi terisolasi dengan `SUPPLIER=fixture`, `DOKU_SANDBOX=false` dan satu API. Hentikan worker lama, jalankan `bun run db` untuk migrasi `202612300005_supplier_offers`, lalu `bun run dev`.
+1. Gunakan PostgreSQL simulasi terisolasi dengan `SUPPLIER=fixture`, `DOKU_SANDBOX=false`, satu API dan `WEB_ORIGIN` lokal (localhost, 127.0.0.1 atau [::1]). Origin VPS tidak dapat mengaktifkan fitur ini. Hentikan worker lama, jalankan `bun run db` untuk migrasi `202612300005_supplier_offers` dan `202612300006_supplier_deposits`, lalu `bun run dev`.
 2. Masuk sebagai admin terverifikasi. Di **Produk dan nominal**, klik **Sinkronkan**. Petakan `GAME170` ke produk Game Arena Demo, 170 koin Indonesia, dengan ID pemain dan zona (`ID_ZONE`). Matikan aturan otomatis untuk SKU ini. Atur markup, periksa margin dan aktifkan SKU seperti biasa.
 3. Di **Supplier GAME170 · Simulasi**, pilih DigiFlazz (`GAME170`, Rp33.000) atau Nusa Demo (`NUSA-170-ID`, Rp32.000). Hapus centang **Biarkan penawaran lain aktif** untuk menonaktifkan penawaran sebelumnya, lalu **Simpan pilihan supplier**. Tindakan ini mengaktifkan penawaran terpilih, memperbarui modal, menaikkan versi SKU dan mencatat perubahan di audit. Periksa kembali harga jual. Pembeli dengan versi lama harus memuat ulang harga.
 4. Pesan satu item dan simulasikan pembayaran. Di **Pesanan**, periksa supplier, kode penawaran dan referensi tersamar. Pergantian supplier hanya berlaku untuk pesanan baru. Untuk kembali ke DigiFlazz, pilih dan simpan kembali sebelum melepas pemetaan. Bila pengiriman belum pasti, gunakan pemeriksaan status dengan referensi awal. Jangan membuat pengiriman pengganti.
 5. Untuk rekonsiliasi F88 gunakan `nusademo,delivery,<referensi>,32000` untuk pengiriman Nusa Demo. Baris harus cocok dengan supplier asal dan referensi penuh dari laporan simulasi.
 
-Simulasi memakai satu saldo uji bersama dan satu reservasi per pesanan. Nusa Demo hanya untuk pesanan tunggal. Tidak ada akses ke supplier kedua di luar simulasi, pemilihan otomatis atau pengalihan setelah pengiriman.
+Untuk membuat baris laporan Nusa Demo, jalankan kueri baca-saja berikut di `psql` pada database simulasi terisolasi. Masukkan invoice saat diminta. Salin hasil hanya ke panel rekonsiliasi. API tetap menyamarkan referensi.
+
+```sql
+\prompt 'Invoice simulasi ' invoice
+SELECT concat_ws(',', o.supplier, 'delivery', d.ref, d."actualCost")
+FROM "Order" o JOIN "Delivery" d ON d."orderId" = o.id
+WHERE o.invoice = :'invoice' AND o.supplier = 'nusademo'
+  AND o."fulfillmentStatus" = 'SUCCESS' AND d."actualCost" IS NOT NULL;
+```
+
+### Deposit dan ketersediaan supplier
+
+Di **Produk dan nominal → Deposit supplier · Simulasi**, periksa deposit, reservasi aktif, debit tertunda, cadangan toko dan saldo efektif tiap supplier. Tombol **Nonaktifkan** menahan pesanan baru untuk semua SKU supplier itu. Untuk menjaga GAME170 tetap dijual, pilih terlebih dahulu penawaran lain yang aktif dan memiliki saldo cukup. Penawaran SKU dan ketersediaan seluruh supplier adalah dua pengaturan terpisah.
+
+- Saldo efektif setiap akun dihitung dari deposit dikurangi reservasi aktif, debit tertunda dan cadangan toko. Reservasi mengikuti supplier saat checkout. Saat pesanan berhasil, modal aktual menggantikan reservasi. Sinkronisasi berikutnya menyelesaikan debit akun itu sekali saja.
+- DigiFlazz membaca saldo dari simulator yang sudah ada. Nusa Demo mulai dengan Rp40.000 dan mempertahankan saldo setelah sinkronisasi. Tombol **Tambah Rp40.000 simulasi** hanya mengubah akun Nusa Demo lokal. Aksi admin dicatat di audit dan perubahan dengan versi lama ditolak.
+- Ringkasan saldo dan proyeksi kebutuhan deposit di dasbor utama tetap untuk DigiFlazz. Periksa kedua saldo di halaman produk. Jika satu saldo usang, pesanan baru di supplier itu ditahan. Sinkronisasi saldo berjalan setiap lima menit.
+- Migrasi mengaitkan reservasi lama dengan supplier pesanan dan memindahkan debit Nusa Demo yang masih tertunda. Jangan jalankan worker lama setelah migrasi. Verifikasi kedua saldo sebelum melanjutkan simulasi.
+
+Nusa Demo hanya melayani pesanan tunggal GAME170 dalam simulasi lokal. Tidak ada pemilihan atau pengalihan otomatis maupun pengiriman ke supplier kedua di jaringan.
 
 ## F87 dan F88 · Antrean dan rekonsiliasi
 

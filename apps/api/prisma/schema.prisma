@@ -108,6 +108,9 @@ model Sku {
 }
 
 model Account {
+  supplier String @unique @default("digiflazz")
+  enabled Boolean @default(true)
+  version Int @default(1)
   maintenance Boolean @default(false)
   source    String?
   id        Int       @id @default(1)
@@ -119,6 +122,8 @@ model Account {
 }
 
 model Reservation {
+  supplier String @default("digiflazz")
+  @@index([supplier, releasedAt])
   order      Order?
   orderId    String    @id
   skuId      String

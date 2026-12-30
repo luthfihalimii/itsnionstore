@@ -235,6 +235,10 @@ onUnmounted(() => clearInterval(timer))
   <section v-if="info" class="panel split">
     <div>
       <h2>Saldo efektif</h2>
+      <p>DigiFlazz {{ info.enabled ? '' : '· Nonaktif' }}</p>
+      <NuxtLink v-if="info.secondary" to="/admin/produk"
+        >Lihat kedua deposit dan kelola supplier</NuxtLink
+      >
       <NuxtLink class="amount" to="/admin/pesanan?filter=reserved">{{
         rp(info.effective)
       }}</NuxtLink>

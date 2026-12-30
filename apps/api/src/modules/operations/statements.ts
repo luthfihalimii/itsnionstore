@@ -6,7 +6,7 @@ import type { Prisma } from '@prisma/client'
 import { audit, db, type Tx } from '../../db'
 import type { AdminRequest } from '../auth/auth'
 import { hash } from '../auth/security'
-import { localPayments } from '../catalog/provider'
+import { localSuppliers } from '../catalog/provider'
 import { receiptReference } from '../payments/receipts'
 
 export class Statement {
@@ -20,7 +20,7 @@ function parse(line: string, index: number) {
     )
   if (
     !match ||
-    (match[1] === 'nusademo' && !localPayments()) ||
+    (match[1] === 'nusademo' && !localSuppliers()) ||
     ['digiflazz', 'nusademo'].includes(match[1]) !== (match[2] === 'delivery')
   )
     throw new BadRequestException(

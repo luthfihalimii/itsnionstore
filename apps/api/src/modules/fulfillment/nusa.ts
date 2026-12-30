@@ -1,11 +1,11 @@
 import type { Order } from '@prisma/client'
-import { localPayments } from '../catalog/provider'
-import { target, type Result } from './digiflazz'
+import { localSuppliers } from '../catalog/provider'
+import { target, type Result } from './contract'
 
 // Stateless fixture: checking an existing reference returns the same serial.
 export function supports(o: Order) {
   return (
-    localPayments() &&
+    localSuppliers() &&
     o.supplier === 'nusademo' &&
     o.offerCode === 'NUSA-170-ID' &&
     o.supplierCode === 'GAME170' &&

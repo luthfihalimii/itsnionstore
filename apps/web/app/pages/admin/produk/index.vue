@@ -105,11 +105,17 @@ onUnmounted(() => {
         >Sinkronkan</UButton
       >
     </section>
+    <SupplierDeposits
+      v-if="data.localPayments && data.balance.secondary"
+      :balance="data.balance"
+      @refresh="load"
+    />
     <SupplierOffers
       v-if="data.localPayments && pilot"
       :key="pilot.version"
       :sku="pilot"
       :offers="data.offers"
+      :balance="data.balance"
       :disabled="busy || running"
       @refresh="load"
     />

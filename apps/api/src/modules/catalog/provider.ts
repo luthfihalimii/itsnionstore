@@ -142,6 +142,18 @@ export function fixture() {
 export function localPayments() {
   return fixture() && process.env.DOKU_SANDBOX !== 'true'
 }
+// Private VPS staging also uses fixture payments. Only a loopback storefront
+// may manage or spend the second simulated deposit.
+export function localSuppliers() {
+  if (!localPayments()) return false
+  const origin = process.env.WEB_ORIGIN
+  if (!origin) return false
+  const url = new URL(origin)
+  return (
+    url.origin === origin &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  )
+}
 export async function read(kind: string) {
   const catalog = kind === 'catalog'
   if (fixture()) {
@@ -177,7 +189,12 @@ export async function read(kind: string) {
     if (process.env.FIXTURE_GAME85_COST)
       games[0].price = integer(process.env.FIXTURE_GAME85_COST)
     const codes = [
-      { ...demoWallet, category: 'E-wallet', name: 'Saldo 10.000', cost: 10000 },
+      {
+        ...demoWallet,
+        category: 'E-wallet',
+        name: 'Saldo 10.000',
+        cost: 10000,
+      },
       ...vouchers,
       ...bills,
     ].map((v) => ({

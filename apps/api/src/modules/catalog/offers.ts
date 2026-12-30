@@ -4,7 +4,7 @@ import { IsBoolean, IsIn } from 'class-validator'
 import type { Sku, SupplierOffer } from '@prisma/client'
 import { audit, db, type Tx } from '../../db'
 import { Version } from './dto'
-import { localPayments, type row } from './provider'
+import { localSuppliers, type row } from './provider'
 import { conflict, lock } from './rules'
 
 export const pilot = 'GAME170'
@@ -41,7 +41,7 @@ function matches(s: Pick<Sku, 'code' | 'brand' | 'name' | 'category'>) {
 // Keep the storefront price projection on the chosen offer across catalog syncs.
 export async function projectPilot(tx: Tx, rows: ReturnType<typeof row>[]) {
   const item = rows.find((r) => r.code === pilot)
-  if (!localPayments() || !item) return false
+  if (!localSuppliers() || !item) return false
   if (!matches(item) || item.cost !== primary.cost)
     throw Error('Spesifikasi GAME170 berubah')
   const sku = await tx.sku.findUnique({ where: { code: pilot } })
@@ -57,13 +57,37 @@ export async function seedOffers(tx: Tx) {
   })
 }
 
-export class PickOffer extends Version {
+class SupplierInput extends Version {
   @ApiProperty() @IsIn(['digiflazz', 'nusademo']) provider!: string
+}
+export class Availability extends SupplierInput {
+  @ApiProperty() @IsBoolean() enabled!: boolean
+}
+
+export async function setAvailability(actor: string, input: Availability) {
+  if (!localSuppliers()) throw new BadRequestException('Khusus simulasi lokal.')
+  return db.$transaction(async (tx) => {
+    await lock(tx)
+    const supplier = input.provider
+    const saved = await tx.account.updateMany({
+      where: { supplier, version: input.version },
+      data: { enabled: input.enabled, version: { increment: 1 } },
+    })
+    if (!saved.count) conflict()
+    await audit(tx, actor, 'SUPPLIER_AVAILABILITY', supplier, {
+      enabled: input.enabled,
+      version: input.version + 1,
+    })
+    return { version: input.version + 1 }
+  })
+}
+
+export class PickOffer extends SupplierInput {
   @ApiProperty() @IsBoolean() enableOther!: boolean
 }
 
 export async function choose(actor: string, input: PickOffer) {
-  if (!localPayments()) throw new BadRequestException('Khusus simulasi lokal.')
+  if (!localSuppliers()) throw new BadRequestException('Khusus simulasi lokal.')
   return db.$transaction(async (tx) => {
     await lock(tx)
     const sku = await tx.sku.findUniqueOrThrow({
@@ -71,6 +95,11 @@ export async function choose(actor: string, input: PickOffer) {
       include: { offers: true, product: true },
     })
     if (sku.version !== input.version) conflict()
+    const account = await tx.account.findUniqueOrThrow({
+      where: { supplier: input.provider },
+    })
+    if (!account.enabled)
+      throw new ConflictException('Aktifkan supplier terlebih dahulu.')
     const offer = sku.offers.find((o) => o.provider === input.provider)
     if (
       !offer ||
