@@ -1,3 +1,4 @@
+import { selection } from '../operations/suppliers'
 import {
   BadRequestException,
   Body,
@@ -216,6 +217,12 @@ export class Offers {
       promos.map((p) => p.code),
     )
     const byId = new Map(skus.map((s) => [s.id, s]))
+    for (const sku of skus) {
+      if (sku.routePriority === 'manual') continue
+      const chosen = await selection(db, sku, 'preview')
+      if (chosen) Object.assign(sku, chosen.projection)
+      else byId.delete(sku.id)
+    }
     const funds = await balance(db)
     return {
       now,

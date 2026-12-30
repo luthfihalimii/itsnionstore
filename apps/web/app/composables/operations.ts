@@ -32,6 +32,8 @@ export const labels: Record<string, string> = {
   SUPPLIER_FAILED: 'Gangguan supplier terkonfirmasi',
   INPUT_ERROR: 'Kesalahan input',
   FAILURE_UNREVIEWED: 'Penyebab belum ditinjau',
+  ROUTING_BLOCKED: 'Pemilihan supplier tertahan',
+  ROUTING_EXHAUSTED: 'Pengiriman simulasi ditolak tanpa debit',
   SUPPLIER_MISMATCH: 'Data supplier tidak cocok',
   BILL_SIMULATION_ONLY: 'Pelunasan diblokir. Tagihan hanya untuk simulasi.',
   WALLET_SIMULATION_ONLY: 'Pengiriman diblokir. E-wallet hanya untuk simulasi.',

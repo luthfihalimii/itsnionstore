@@ -96,6 +96,10 @@ export function deliverySamples(started: { gte: Date; lt: Date }) {
         CASE WHEN l.ref IS NULL THEN d.finished ELSE l.finished END AS finished,
         CASE WHEN l.ref IS NULL THEN d."supplierFailure" ELSE l."supplierFailure" END AS failure) s
       WHERE d.started>=${started.gte.toISOString()}::timestamp AND d.started<${started.lt.toISOString()}::timestamp
+      UNION ALL
+      SELECT initial, "switchedAt", "switchedAt", 'GAME170', 'FAILED', ARRAY['SUPPLIER_FAILED']
+      FROM "SupplierRoute" WHERE "rejectedRef" IS NOT NULL
+      AND "switchedAt">=${started.gte.toISOString()}::timestamp AND "switchedAt"<${started.lt.toISOString()}::timestamp
     `
 }
 

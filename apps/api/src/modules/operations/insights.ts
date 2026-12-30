@@ -1,4 +1,4 @@
-import { overview } from './suppliers'
+import { dashboard } from './suppliers'
 import { Controller, Get } from '@nestjs/common'
 import { db } from '../../db'
 import { balance } from '../catalog/rules'
@@ -83,7 +83,7 @@ export function forecast(rows: Usage[], at: Date, effective: bigint | null) {
 @Controller('admin/reports')
 export class Insights {
   @Get('supplier-overview') overview() {
-    return db.$transaction(overview, { isolationLevel: 'RepeatableRead' })
+    return db.$transaction(dashboard, { isolationLevel: 'RepeatableRead' })
   }
 
   @Get('customers') async cohorts() {

@@ -5,7 +5,15 @@ const doku = require('../dist/modules/payments/doku')
 const digi = require('../dist/modules/fulfillment/digiflazz')
 const { deliver } = require('../dist/modules/fulfillment/delivery')
 const { reconcile } = require('../dist/modules/payments/receipts')
-module.exports = async function payments(t, db, root, call, input, api) {
+module.exports = async function payments(
+  t,
+  db,
+  root,
+  call,
+  input,
+  api,
+  password,
+) {
   const worker = new Worker()
   const make = () => call('orders', 201, input, randomUUID())
   const pay = (invoice, key = randomUUID(), status = 200) =>
@@ -707,7 +715,190 @@ module.exports = async function payments(t, db, root, call, input, api) {
           randomUUID(),
         )
         assert.equal(report.matched, 1)
-        await pick('digiflazz', next.version, true)
+        const manual = await pick('digiflazz', next.version, true)
+        nusa.send = send
+        await ctx.test(
+          'F83 F86 keputusan, pengalihan tunggal dan referensi terpisah',
+          async () => {
+            const configure = (version, priority, failover, status = 200) =>
+              api('catalog/routing', { version, priority, failover }, status)
+            await configure(manual.version, 'manual', true, 400)
+            env.DOKU_SANDBOX = 'true'
+            try {
+              await configure(manual.version, 'cost', true, 400)
+            } finally {
+              env.DOKU_SANDBOX = 'false'
+            }
+            const enabled = await configure(manual.version, 'digiflazz', true)
+            await configure(manual.version, 'cost', false, 409)
+            const preview = await overview()
+            assert.equal(preview.preview.digiflazz, 'digiflazz')
+            const purchase = {
+              ...input170,
+              priceVersion: enabled.version,
+              expectedTotal: '35500',
+            }
+            const { Expiry } = require('../dist/modules/orders/expire')
+            const primary = { supplier: 'digiflazz' }
+            await db.account.update({
+              where: primary,
+              data: { enabled: false },
+            })
+            try {
+              const race = await Promise.all(
+                [1, 2].map(() => checkout([201, 409], purchase)),
+              )
+              assert.deepEqual(race.map((r) => r.status).sort(), [201, 409])
+              const winner = race.find((r) => r.status === 201)
+              assert.equal((await order(winner.invoice)).supplier, 'nusademo')
+              await db.order.update({
+                where: { invoice: winner.invoice },
+                data: { expiresAt: new Date(0) },
+              })
+              await new Expiry().release()
+            } finally {
+              await db.account.update({
+                where: primary,
+                data: { enabled: true },
+              })
+            }
+            const { invoice } = await checkout(201, purchase)
+            const first = await order(invoice)
+            assert.equal(first.supplier, 'digiflazz')
+            const job = { kind: 'send:' + first.id }
+            await pay(invoice)
+            await hook('doku', payment(invoice, '35500'))
+            await process()
+            await require('./routing.cjs')(db, first.id)
+            const receipt = await db.receipt.findFirstOrThrow({
+              where: { orderId: first.id, primary: true },
+            })
+            const { Actions } = require('../dist/modules/operations/actions')
+            const admin = await db.admin.findUniqueOrThrow({
+              where: { email: 'admin@example.test' },
+            })
+            const reviewer = await db.admin.create({
+              data: {
+                email: 'routing@example.test',
+                password: admin.password,
+                secret: admin.secret,
+              },
+            })
+            env.FIXTURE_GAME170_REJECT = 'digiflazz'
+            try {
+              await Promise.all([
+                process(),
+                assert.rejects(
+                  new Actions().request(
+                    { actor: reviewer.id },
+                    invoice,
+                    {
+                      password,
+                      verified: true,
+                      reason: 'Uji balapan pengalihan',
+                      channel: 'DOKU',
+                      receiptId: receipt.id,
+                    },
+                    randomUUID(),
+                  ),
+                  (e) =>
+                    e.getStatus() === 409 &&
+                    e.getResponse().code === 'REFUND_NOT_ELIGIBLE',
+                ),
+              ])
+            } finally {
+              delete env.FIXTURE_GAME170_REJECT
+            }
+            const route = await db.supplierRoute.findUniqueOrThrow({
+              where: { orderId: first.id },
+            })
+            assert(route.rejectedRef)
+            assert.equal(
+              (await db.job.findUniqueOrThrow({ where: job })).provider,
+              'nusademo',
+            )
+            const moved = await api('balance')
+            assert.equal(moved.secondary.reserved, '33500')
+            assert.equal(moved.reserved, toppedUp.reserved)
+            const original = await originalSend(first, route.rejectedRef)
+            await hook('digiflazz', {
+              data: { ...original, status: 'Gagal', rc: '02', sn: '' },
+            })
+            let sentRef
+            nusa.send = async (_, ref) => {
+              sentRef = ref
+              throw Error('timeout')
+            }
+            try {
+              await process()
+              await process()
+            } finally {
+              nusa.send = send
+            }
+            assert(sentRef)
+            const waiting = await db.delivery.findUniqueOrThrow({
+              where: { orderId: first.id },
+            })
+            assert.equal(waiting.ref, sentRef)
+            assert.equal(waiting.finished, null)
+            await db.delivery.update({
+              where: { orderId: first.id },
+              data: { lastSent: new Date(Date.now() - 61000) },
+            })
+            await db.job.update({
+              where: job,
+              data: {
+                state: 'RUNNING',
+                lease: randomUUID(),
+                until: new Date(0),
+                due: new Date(0),
+              },
+            })
+            env.FIXTURE_GAME170_REJECT = 'both'
+            try {
+              await process()
+            } finally {
+              delete env.FIXTURE_GAME170_REJECT
+            }
+            const final = await db.order.findUniqueOrThrow({
+              where: { invoice },
+              include: { delivery: true, reservation: true },
+            })
+            assert.equal(final.fulfillmentStatus, 'SUCCESS')
+            assert.equal(final.supplier, 'nusademo')
+            assert.notEqual(route.rejectedRef, final.delivery.ref)
+            assert.equal(final.delivery.ref, sentRef)
+            assert.equal(final.total, first.total)
+            assert(final.reservation.releasedAt)
+            await deliver(first.id)
+            const after = await api('balance')
+            assert.equal(after.secondary.debit, '32000')
+            assert.equal(after.debit, toppedUp.debit)
+            const history = await overview()
+            assert.equal(history.successes, 1)
+            assert.equal(history.attempts, 1)
+            assert(!JSON.stringify(history).includes(route.rejectedRef))
+            const rows =
+              'digiflazz,delivery,' +
+              route.rejectedRef +
+              ',0\nnusademo,delivery,' +
+              final.delivery.ref +
+              ',32000'
+            assert.equal(
+              (
+                await api(
+                  'reconciliation/import',
+                  { rows },
+                  201,
+                  'POST',
+                  randomUUID(),
+                )
+              ).matched,
+              2,
+            )
+            await configure(enabled.version, 'manual', false)
+          },
+        )
       } finally {
         nusa.send = send
         await db.sku.update({ where, data: { active: false, markup: 0 } })

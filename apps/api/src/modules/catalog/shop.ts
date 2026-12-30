@@ -16,6 +16,7 @@ import {
 } from 'class-validator'
 import { Type } from 'class-transformer'
 import type { Product, Sku, Prisma } from '@prisma/client'
+import { overview } from '../operations/suppliers'
 import { db } from '../../db'
 import { Storefront } from '../auth/auth'
 import { describe } from './categories'
@@ -44,6 +45,7 @@ const include = {
 function product(
   p: Product & { skus: Sku[] },
   funds: Awaited<ReturnType<typeof balance>>,
+  routable = false,
 ) {
   const choices = p.skus.map((s) => {
     const item = view(s, funds)
@@ -53,10 +55,12 @@ function product(
       ...(p.category === 'E-wallet' && item.available
         ? { walletFee: item.price.total - BigInt(s.label) }
         : {}),
-      ...(s.supplier === 'nusademo' ? { singleOnly: true } : {}),
+      ...(s.supplier === 'nusademo' || s.routePriority !== 'manual'
+        ? { singleOnly: true }
+        : {}),
       priceVersion: s.version,
       total: item.price.total,
-      available: item.available,
+      available: s.routePriority === 'manual' ? item.available : routable,
     }
   })
   const minimum = choices.reduce<bigint | null>(
@@ -108,6 +112,10 @@ export class Shop {
           orderBy: [{ sort: 'asc' }, { id: 'asc' }],
         })
         const funds = await balance(tx)
+        const routable =
+          products.some((p) =>
+            p.skus.some((s) => s.routePriority !== 'manual'),
+          ) && !!(await overview(tx, 'preview')).recommended
         return {
           categories: [
             ...groups.map((g) => g.name),
@@ -115,7 +123,11 @@ export class Shop {
           ],
           hasMore: matches.length > 24,
           products: products.map((p) => {
-            const { name, slug, category, icon, minimum } = product(p, funds)
+            const { name, slug, category, icon, minimum } = product(
+              p,
+              funds,
+              routable,
+            )
             return { name, slug, category, icon, minimum }
           }),
         }
@@ -144,7 +156,10 @@ export class Shop {
           include,
         })
         if (!p) throw new NotFoundException()
-        return product(p, await balance(tx))
+        const routable =
+          p.skus.some((s) => s.routePriority !== 'manual') &&
+          !!(await overview(tx, 'preview')).recommended
+        return product(p, await balance(tx), routable)
       },
       { isolationLevel: 'RepeatableRead' },
     )

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { Expiry } = require('../dist/modules/orders/expire')
 const { open, key } = require('../dist/modules/auth/security')
-module.exports = async function guestTests(t, db, root, sku, api) {
+module.exports = async function guestTests(t, db, root, sku, api, password) {
   const jar = {}
   async function call(
     path,
@@ -453,6 +453,6 @@ module.exports = async function guestTests(t, db, root, sku, api) {
       'EXPIRED',
     )
   })
-  await require('./payments.cjs')(t, db, root, call, input, api)
+  await require('./payments.cjs')(t, db, root, call, input, api, password)
   return { call, jar, input }
 }

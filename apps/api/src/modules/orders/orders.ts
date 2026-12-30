@@ -776,6 +776,7 @@ export class Orders {
         maxCost,
         discount,
         offerCode,
+        route,
         promoEnds,
         snapshot,
       } = await reserve(
@@ -939,6 +940,7 @@ export class Orders {
           customerId: accountId,
           attempt,
           fingerprint,
+          route: route ? { create: route } : undefined,
           supplier: sku.supplier,
           offerCode,
           ...main,

@@ -14,6 +14,7 @@ Object.assign(process.env, {
   DATABASE_URL: url.href,
   WEB_ORIGIN: 'http://127.0.0.1:3107',
   SUPPLIER: 'fixture',
+  FIXTURE_GAME170_REJECT: '',
   FIXTURE_GAME85_COST: '',
   FIXTURE_GAME85_FAILURE: 'false',
   DOKU_SANDBOX: 'false',
@@ -269,6 +270,11 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('reports/campaigns', undefined, 401)
     await api('reports/suppliers', undefined, 401)
     await api('reports/supplier-overview', undefined, 401)
+    await api(
+      'catalog/routing',
+      { version: 1, priority: 'cost', failover: true },
+      401,
+    )
     await api('skus/' + randomUUID() + '/automation', {}, 401)
     await api('reports/contribution', undefined, 401)
     await api('reconciliation/queue', undefined, 401)
@@ -500,7 +506,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     process.env.MIN_MARGIN = '1500'
     await patch({ version: 3, active: true })
   })
-  const guest = await require('./guest.cjs')(t, db, root, s, api)
+  const guest = await require('./guest.cjs')(t, db, root, s, api, password)
   await require('./operations.cjs')(t, db, api, password, guest)
   const buy = () =>
     db.$transaction((tx) => reserve(tx, randomUUID(), s.id, 4, 24500n))

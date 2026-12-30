@@ -54,6 +54,10 @@ async function loadMatches(tx: Tx, entries: Entry[]) {
     where: { ref: { in: refs } },
     select: { ref: true, orderId: true, status: true, actualCost: true },
   })
+  const rejected = await tx.supplierRoute.findMany({
+    where: { rejectedRef: { in: refs } },
+    select: { initial: true, rejectedRef: true, orderId: true },
+  })
   const deliveries = await tx.delivery.findMany({
     where: { ref: { in: refs } },
     select: {
@@ -89,6 +93,11 @@ async function loadMatches(tx: Tx, entries: Entry[]) {
     if (type === 'delivery') {
       const line = lines.find((l) => l.ref === reference)
       const delivery = deliveries.find((d) => d.ref === reference)
+      const old = rejected.find((r) => r.rejectedRef === reference)
+      if (old)
+        return !line && !delivery && provider === old.initial
+          ? { orderId: old.orderId, local: 0n }
+          : undefined
       // A bundle shares its parent reference with its first line.
       if (provider !== (line ? 'digiflazz' : delivery?.order.supplier)) return
       if (line && delivery && line.orderId !== delivery.orderId) return

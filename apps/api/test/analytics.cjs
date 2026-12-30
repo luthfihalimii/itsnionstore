@@ -73,9 +73,17 @@ module.exports = async (t, db, api) => {
         },
       })
       assert(deliveries.some((d) => d.order.supplierCode.startsWith('BILL-')))
+      const rejected = await db.supplierRoute.count({
+        where: {
+          initial: 'digiflazz',
+          rejectedRef: { not: null },
+          switchedAt: { gte: cutoff, lt: new Date(overview.at) },
+        },
+      })
       assert.equal(
         primary.count,
-        deliveries.reduce((n, d) => n + Math.max(1, d.order._count.lines), 0),
+        rejected +
+          deliveries.reduce((n, d) => n + Math.max(1, d.order._count.lines), 0),
       )
       assert(!JSON.stringify(report).includes('001234567'))
     },

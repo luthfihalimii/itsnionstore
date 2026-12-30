@@ -417,7 +417,7 @@ Kurangi dampak gangguan satu penyedia tanpa menambah risiko pengiriman atau peng
   - **Lingkup** — Pertahankan DOKU sebagai pilihan awal. Tambahkan satu adaptor pembayaran setelah kanal lain disetujui. Simpan setiap upaya pembayaran dan pilih kanal berdasarkan ketersediaan serta biaya.
   - **Uji penerimaan** — Saat sesi pertama belum pasti, jangan membuat sesi lain. Jika dua penerimaan sah terdeteksi, hanya satu pengisian dan satu kasus dana tambahan. Refund mengacu ke kanal penerimaan asal.
 
-- [ ] **F83 · Pemilihan supplier otomatis** · Sedang
+- [x] **F83 · Pemilihan supplier otomatis** · Sedang
   - **Prasyarat** — F81, F84, F85.
   - **Lingkup** — Singkirkan penawaran tidak cocok, saldo tidak cukup, gangguan dan modal melebihi batas. Urutkan sisanya menurut prioritas layanan lalu kontribusi. Simpan alasan pemilihan sebelum mengirim.
   - **Uji penerimaan** — Supplier termurah yang sedang gangguan tidak dipilih. Data masukan sama menghasilkan keputusan yang dapat dijelaskan. Jika semua opsi gagal, hentikan otomatisasi dan buka kasus untuk order terbayar.
@@ -432,7 +432,7 @@ Kurangi dampak gangguan satu penyedia tanpa menambah risiko pengiriman atau peng
   - **Lingkup** — Gabungkan hasil transaksi, waktu respons, usia sinkronisasi dan notifikasi gangguan per penyedia. Tetapkan status normal, terganggu, dihentikan sementara dan perlu verifikasi.
   - **Uji penerimaan** — Simulasikan gangguan satu supplier tanpa mengubah status supplier lain. Gunakan pemeriksaan yang tidak menimbulkan pembelian. Pemulihan perlu bukti dan tetap menghormati penutupan manual.
 
-- [ ] **F86 · Pengalihan supplier otomatis terbatas** · Rendah
+- [x] **F86 · Pengalihan supplier otomatis terbatas** · Rendah
   - **Prasyarat** — F83, F85, F87, F88.
   - **Lingkup** — Izinkan satu pengalihan hanya pada kegagalan final yang terbukti tidak mengirim produk dan aman dicoba ulang. Kunci order, simpan alasan serta referensi percobaan masing-masing, lalu validasi ulang batas modal dan saldo.
   - **Uji penerimaan** — Simulasikan timeout, pending, webhook terlambat, kegagalan ambigu dan kegagalan final yang memang boleh dialihkan. Hanya kasus terakhir boleh berpindah. Tidak ada percobaan baru setelah sukses, sengketa atau refund.
@@ -463,11 +463,15 @@ Kurangi dampak gangguan satu penyedia tanpa menambah risiko pengiriman atau peng
 
 ### Batch 3 · F81 dalam simulasi lokal
 
-[Pengaturan supplier GAME170](../README.md#f81--pilihan-supplier-dalam-simulasi) memisahkan SKU toko dari dua penawaran. Uji mencakup penolakan wilayah berbeda, versi lama, pemilihan manual dan pemeriksaan transaksi setelah timeout. Setiap supplier memiliki akun deposit, reservasi dan debit terpisah. Panel admin mengatur ketersediaan supplier untuk pesanan baru. Adapter menyediakan pemeriksaan dukungan, saldo, pengiriman dan pemeriksaan referensi lama. Uji dua checkout serentak membuktikan hanya satu reservasi berhasil ketika saldo Nusa Demo terbatas tanpa mengurangi dana DigiFlazz. Sebelum integrasi nyata, verifikasi kontrak referensi, laporan saldo dan bukti status tiap supplier. F83 dan F86 tetap ditunda.
+[Pengaturan supplier GAME170](../README.md#f81--pilihan-supplier-dalam-simulasi) memisahkan SKU toko dari dua penawaran. Uji mencakup penolakan wilayah berbeda, versi lama, pemilihan manual dan pemeriksaan transaksi setelah timeout. Setiap supplier memiliki akun deposit, reservasi dan debit terpisah. Panel admin mengatur ketersediaan supplier untuk pesanan baru. Adapter menyediakan pemeriksaan dukungan, saldo, pengiriman dan pemeriksaan referensi lama. Uji dua checkout serentak membuktikan hanya satu reservasi berhasil ketika saldo Nusa Demo terbatas tanpa mengurangi dana DigiFlazz. Sebelum integrasi nyata, verifikasi kontrak referensi, laporan saldo dan bukti status tiap supplier. Mode manual tetap tersedia.
 
 ### Batch 4 · F84 dan F85
 
-[Pantau supplier](../README.md#f84-dan-f85--pantau-supplier) menyatukan perbandingan GAME170 dalam simulasi lokal dan pemantauan pasif per supplier. Uji mencakup wilayah dan bonus berbeda, harga usang, lonjakan modal, gangguan terisolasi, kesalahan input dan penutupan manual. Validasi ambang gangguan dengan data staging sebelum mempertimbangkan F83 atau F86.
+[Pantau supplier](../README.md#f84-dan-f85--pantau-supplier) menyatukan perbandingan GAME170 dalam simulasi lokal dan pemantauan pasif per supplier. Uji mencakup wilayah dan bonus berbeda, harga usang, lonjakan modal, gangguan terisolasi, kesalahan input dan penutupan manual. Validasi ambang gangguan dengan data staging sebelum memperluas otomatisasi ke luar simulasi.
+
+### Batch 5 · F83 dan F86
+
+[Pemilihan otomatis dan failover GAME170](../README.md#f83-dan-f86--pemilihan-otomatis-dan-failover-game170) terbatas pada simulasi lokal penuh. Uji mencakup saldo terbatas, pilihan tanpa kandidat, penolakan sebelum debit, perpindahan reservasi, webhook terlambat, timeout, pemulihan lease dan refund bersamaan. Aktivasi nyata memerlukan bukti kontrak penolakan final serta pengujian ulang pada tiap supplier.
 
 ### Keputusan rilis Phase 6
 

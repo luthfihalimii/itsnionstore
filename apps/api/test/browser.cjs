@@ -106,6 +106,11 @@ module.exports = async function browserTest(t, root, mail) {
     await link('Pantau supplier')
     await text('Kesehatan supplier')
     await text('Perbandingan GAME170')
+    await text('Pemilihan supplier otomatis')
+    await page.getByLabel('Prioritas layanan').selectOption('cost')
+    await page.getByLabel('Izinkan satu failover').check()
+    await text('Pratinjau belum disimpan')
+    await click('Batalkan perubahan')
     const overviewUrl = '**/admin/reports/supplier-overview'
     await page.route(overviewUrl, () => {})
     await click('Muat ulang')

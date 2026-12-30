@@ -39,7 +39,8 @@ async function save() {
       <h2>Supplier GAME170 · Simulasi</h2>
       <p>
         Arena Demo · Pilihan berlaku untuk pesanan baru. Harga jual mengikuti
-        modal dan markup SKU. Pesanan lama tetap pada supplier asal.
+        modal dan markup SKU. Pengiriman yang sudah dimulai tetap diperiksa
+        dengan referensi asal.
       </p>
     </div>
     <fieldset :disabled="saving || disabled" class="grid gap-3 sm:grid-cols-2">
@@ -87,8 +88,8 @@ async function save() {
       Biarkan penawaran lain aktif</label
     >
     <p>
-      Penawaran yang dipilih akan diaktifkan. Tidak ada pengalihan otomatis.
-      Nusa Demo hanya melayani pesanan satu item.
+      Menyimpan pilihan mengembalikan GAME170 ke mode manual. Nusa Demo hanya
+      melayani pesanan satu item.
     </p>
     <p v-if="error" role="alert">{{ error }}</p>
     <div>

@@ -12,6 +12,8 @@ import {
 } from '@nestjs/common'
 import { ApiPropertyOptional, ApiCookieAuth } from '@nestjs/swagger'
 import {
+  Routing,
+  configureRouting,
   Availability,
   setAvailability,
   choose,
@@ -126,6 +128,12 @@ export class CatalogController {
   ) {
     return setAvailability(req.actor, input)
   }
+  @Post('catalog/routing') @HttpCode(200) routing(
+    @Req() req: AdminRequest,
+    @Body() input: Routing,
+  ) {
+    return configureRouting(req.actor, input)
+  }
   @Post('catalog/supplier') @HttpCode(200) supplier(
     @Req() req: AdminRequest,
     @Body() input: PickOffer,
@@ -200,7 +208,11 @@ export class CatalogController {
           throw new ConflictException(
             'Kembalikan supplier utama sebelum mengubah skema tujuan.',
           )
-        if (current.skus.some((s) => s.autoMargin || s.failRate))
+        if (
+          current.skus.some(
+            (s) => s.autoMargin || s.failRate || s.routePriority !== 'manual',
+          )
+        )
           throw new ConflictException(
             'Matikan aturan otomatis sebelum mengubah pemetaan.',
           )

@@ -1,3 +1,4 @@
+import { selection } from '../operations/suppliers'
 import { equivalent, pilot } from '../catalog/offers'
 import { billChanged, checkBill } from './bills'
 import { billCategories, localSuppliers } from '../catalog/provider'
@@ -45,7 +46,16 @@ export async function reserve(
   })
   if (!sku?.product) throw unavailable
   let offerCode: string | null = null
-  if (sku.code === pilot && localSuppliers()) {
+  let route
+  if (sku.routePriority !== 'manual') {
+    if (!localSuppliers() || sku.code !== pilot || input.extra)
+      throw unavailable
+    const chosen = await selection(tx, sku)
+    if (!chosen) throw unavailable
+    Object.assign(sku, chosen.projection)
+    route = chosen.route
+    offerCode = route.code
+  } else if (sku.code === pilot && localSuppliers()) {
     const offer = await tx.supplierOffer.findUnique({
       where: { skuId_provider: { skuId, provider: sku.supplier } },
     })
@@ -167,6 +177,7 @@ export async function reserve(
     },
   })
   return {
+    route,
     bill: bill?.snapshot,
     addon,
     total,

@@ -29,7 +29,7 @@ import { db, audit } from '../../db'
 import { locked, minute, protect, reveal } from '../../jobs/state'
 import type { AdminRequest } from '../auth/auth'
 import { deliveryDue } from '../fulfillment/delivery'
-import { fixture, isVoucher } from '../catalog/provider'
+import { fixture, isVoucher, localSuppliers } from '../catalog/provider'
 import { compareStatement, Statement } from './statements'
 import {
   today,
@@ -600,13 +600,14 @@ export class Operations {
       if (
         b.summary &&
         [
+          'ROUTING_BLOCKED',
           'WALLET_SIMULATION_ONLY',
           'VOUCHER_SIMULATION_ONLY',
           'BILL_SIMULATION_ONLY',
         ].includes(c.reason) &&
         o
       ) {
-        if (!fixture())
+        if (!fixture() || (c.reason === 'ROUTING_BLOCKED' && !localSuppliers()))
           throw new ConflictException(
             'Pulihkan mode simulasi sebelum menutup kasus.',
           )
