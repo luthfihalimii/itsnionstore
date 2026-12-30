@@ -101,6 +101,24 @@ module.exports = async function browserTest(t, root, mail) {
     )
     await page.getByRole('radio', { name: /DigiFlazz/ }).check()
     await widths()
+    const link = async (name) =>
+      page.getByRole('link', { name, exact: true }).first().click()
+    await link('Pantau supplier')
+    await text('Kesehatan supplier')
+    await text('Perbandingan GAME170')
+    const overviewUrl = '**/admin/reports/supplier-overview'
+    await page.route(overviewUrl, (route) => route.abort())
+    await click('Muat ulang')
+    await page.getByRole('alert').filter({ hasText: 'Data usang' }).waitFor()
+    await text('Kesehatan supplier')
+    await text('Rekomendasi ditunda sampai data diperbarui.')
+    await page.unroute(overviewUrl)
+    await click('Muat ulang')
+    await page
+      .getByText('Rekomendasi ditunda sampai data diperbarui.')
+      .waitFor({ state: 'hidden' })
+    await widths()
+    await link('Kembali ke produk')
     await page.getByRole('link', { name: 'Susun produk' }).click()
     await fill('Nama produk', 'Tes Browser')
     await fill('Slug halaman', 'tes-browser')
@@ -153,8 +171,6 @@ module.exports = async function browserTest(t, root, mail) {
         animations: 'disabled',
         path: '/tmp/g1panel.png',
       })
-    const link = async (name) =>
-      page.getByRole('link', { name, exact: true }).first().click()
     await text('Penjualan berhasil · 7 hari')
     await text('SKU tersedia')
     await text('Umur kasus terbuka terlama')

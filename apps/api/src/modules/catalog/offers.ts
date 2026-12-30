@@ -22,6 +22,7 @@ export function equivalent(offer: SupplierOffer) {
   return (
     offer.provider === source.provider &&
     offer.code === source.code &&
+    offer.bonus === 0 &&
     offer.nominal === spec.nominal &&
     offer.region === spec.region &&
     offer.mapping === spec.mapping &&
@@ -29,7 +30,7 @@ export function equivalent(offer: SupplierOffer) {
   )
 }
 
-function matches(s: Pick<Sku, 'code' | 'brand' | 'name' | 'category'>) {
+export function matches(s: Pick<Sku, 'code' | 'brand' | 'name' | 'category'>) {
   return (
     s.code === pilot &&
     s.brand === 'Arena Demo' &&
@@ -49,12 +50,27 @@ export async function projectPilot(tx: Tx, rows: ReturnType<typeof row>[]) {
   return true
 }
 
-export async function seedOffers(tx: Tx) {
+export async function seedOffers(tx: Tx, at: Date) {
   const sku = await tx.sku.findUniqueOrThrow({ where: { code: pilot } })
   await tx.supplierOffer.createMany({
     data: [primary, alternate].map((o) => ({ ...o, skuId: sku.id })),
     skipDuplicates: true,
   })
+  const offers = await tx.supplierOffer.findMany({ where: { skuId: sku.id } })
+  for (const offer of offers.filter(equivalent)) {
+    const { provider, code, cost } = offer
+    const last = await tx.supplierPrice.findFirst({
+      where: { provider, code },
+      orderBy: { id: 'desc' },
+    })
+    if (last?.cost !== cost)
+      await tx.supplierPrice.create({ data: { provider, code, cost, at } })
+    if (provider === alternate.provider)
+      await tx.account.update({
+        where: { supplier: provider },
+        data: { catalogAt: at },
+      })
+  }
 }
 
 class SupplierInput extends Version {

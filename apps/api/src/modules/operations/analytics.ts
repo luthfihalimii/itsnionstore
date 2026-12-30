@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, Get, Query } from '@nestjs/common'
-import { db } from '../../db'
+import { db, type Tx } from '../../db'
 import { Prisma } from '@prisma/client'
 import { bills, fixture } from '../catalog/provider'
 import {
@@ -22,11 +22,18 @@ export async function performanceRows(
   samples: Prisma.Sql,
   at: Date,
   byProvider = false,
-  includeSupplier = false,
+  includeSupplier: boolean | 'account' = false,
+  tx: Tx = db,
 ) {
   const providers = Object.fromEntries(bills.map((b) => [b.code, b.brand]))
   const simulation = fixture()
-  return db.$queryRaw<
+  const supplierGroup =
+    includeSupplier === 'account'
+      ? Prisma.sql`supplier`
+      : Prisma.sql`CASE WHEN ${includeSupplier ? Prisma.sql`supplier='nusademo'` : Prisma.sql`false`} THEN 'Nusa Demo'
+                  WHEN ${simulation} THEN coalesce(${JSON.stringify(providers)}::jsonb ->> sku, 'Simulasi')
+                  ELSE 'DigiFlazz' END`
+  return tx.$queryRaw<
     {
       supplier: string
       sku: string | null
@@ -36,15 +43,15 @@ export async function performanceRows(
       pending: number
       oldestMs: number
       p95Ms: number | null
+      avgMs: number | null
+      recent: boolean[]
       timed: number
       causes: Record<string, number>
       latest: Date
     }[]
   >(Prisma.sql`
     WITH samples AS (${samples}), grouped AS (
-      SELECT CASE WHEN ${includeSupplier ? Prisma.sql`supplier='nusademo'` : Prisma.sql`false`} THEN 'Nusa Demo'
-                  WHEN ${simulation} THEN coalesce(${JSON.stringify(providers)}::jsonb ->> sku, 'Simulasi')
-                  ELSE 'DigiFlazz' END AS supplier,
+      SELECT ${supplierGroup} AS supplier,
              CASE WHEN ${byProvider} THEN '' ELSE sku END AS code,
              started, finished, status, ARRAY(SELECT DISTINCT unnest(reasons)) AS reasons,
              CASE WHEN finished >= started THEN extract(epoch FROM finished-started)*1000 END AS duration
@@ -61,11 +68,35 @@ export async function performanceRows(
         count(*) FILTER (WHERE finished IS NULL)::int AS pending,
         greatest(0,extract(epoch FROM ${at.toISOString()}::timestamp - min(started) FILTER (WHERE finished IS NULL))*1000)::float8 AS "oldestMs",
         percentile_disc(0.95) WITHIN GROUP (ORDER BY duration)::float8 AS "p95Ms",
+        avg(duration)::float8 AS "avgMs",
+        coalesce((array_agg(status='SUCCESS' ORDER BY finished DESC, started DESC, status)
+          FILTER (WHERE finished IS NOT NULL AND (status='SUCCESS' OR 'SUPPLIER_FAILED'=ANY(reasons))))[1:5], '{}') AS recent,
         count(duration)::int AS timed FROM grouped GROUP BY 1,2
     )
-    SELECT supplier, latest, count, success, failed, pending, "oldestMs", "p95Ms", timed, nullif(code,'') AS sku, coalesce(reasons,'{}'::jsonb) AS causes
+    SELECT supplier, latest, count, success, failed, pending, "oldestMs", "p95Ms", "avgMs", recent, timed, nullif(code,'') AS sku, coalesce(reasons,'{}'::jsonb) AS causes
     FROM stats LEFT JOIN causes USING(supplier,code) ORDER BY latest DESC, supplier, code
   `)
+}
+
+export function deliverySamples(started: { gte: Date; lt: Date }) {
+  return Prisma.sql`
+      SELECT o.supplier, d.started, s.finished, s.sku, s.status,
+        ARRAY(SELECT r.reason FROM "Review" r WHERE r."orderId"=o.id
+          AND r.reason IN ('CHECK_BLOCKED','DELIVERY_PENDING','SUPPLIER_MISMATCH',
+            'CONFLICTING_RESULT','MISSING_RESULT','SUPPLIER_COST'))
+        || CASE WHEN s.status='FAILED' THEN ARRAY[CASE
+          WHEN s.sku IN (${Prisma.join(bills.map((b) => b.code))}) THEN 'BILL_CHANGED'
+          WHEN s.failure IS NULL THEN 'FAILURE_UNREVIEWED'
+          WHEN s.failure THEN 'SUPPLIER_FAILED' ELSE 'INPUT_ERROR' END]
+          ELSE ARRAY[]::text[] END AS reasons
+      FROM "Delivery" d JOIN "Order" o ON o.id=d."orderId"
+      LEFT JOIN "OrderLine" l ON l."orderId"=o.id
+      CROSS JOIN LATERAL (SELECT coalesce(l."supplierCode",o."supplierCode") AS sku,
+        coalesce(l.status,o."fulfillmentStatus") AS status,
+        CASE WHEN l.ref IS NULL THEN d.finished ELSE l.finished END AS finished,
+        CASE WHEN l.ref IS NULL THEN d."supplierFailure" ELSE l."supplierFailure" END AS failure) s
+      WHERE d.started>=${started.gte.toISOString()}::timestamp AND d.started<${started.lt.toISOString()}::timestamp
+    `
 }
 
 function totals() {
@@ -94,24 +125,7 @@ export class Analytics {
     const started = period(q, at)
     if (q.group && !['supplier', 'provider'].includes(q.group))
       throw new BadRequestException()
-    const samples = Prisma.sql`
-      SELECT o.supplier, d.started, s.finished, s.sku, s.status,
-        ARRAY(SELECT r.reason FROM "Review" r WHERE r."orderId"=o.id
-          AND r.reason IN ('CHECK_BLOCKED','DELIVERY_PENDING','SUPPLIER_MISMATCH',
-            'CONFLICTING_RESULT','MISSING_RESULT','SUPPLIER_COST'))
-        || CASE WHEN s.status='FAILED' THEN ARRAY[CASE
-          WHEN s.sku IN (${Prisma.join(bills.map((b) => b.code))}) THEN 'BILL_CHANGED'
-          WHEN s.failure IS NULL THEN 'FAILURE_UNREVIEWED'
-          WHEN s.failure THEN 'SUPPLIER_FAILED' ELSE 'INPUT_ERROR' END]
-          ELSE ARRAY[]::text[] END AS reasons
-      FROM "Delivery" d JOIN "Order" o ON o.id=d."orderId"
-      LEFT JOIN "OrderLine" l ON l."orderId"=o.id
-      CROSS JOIN LATERAL (SELECT coalesce(l."supplierCode",o."supplierCode") AS sku,
-        coalesce(l.status,o."fulfillmentStatus") AS status,
-        CASE WHEN l.ref IS NULL THEN d.finished ELSE l.finished END AS finished,
-        CASE WHEN l.ref IS NULL THEN d."supplierFailure" ELSE l."supplierFailure" END AS failure) s
-      WHERE d.started>=${started.gte.toISOString()}::timestamp AND d.started<${started.lt.toISOString()}::timestamp
-    `
+    const samples = deliverySamples(started)
     const rows = await performanceRows(
       samples,
       at,

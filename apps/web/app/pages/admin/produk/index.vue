@@ -77,6 +77,7 @@ onUnmounted(() => {
 <template>
   <div class="heading">
     <h1>Produk dan nominal</h1>
+    <NuxtLink to="/admin/supplier">Pantau supplier</NuxtLink>
     <UButton to="/admin/produk/baru">Susun produk</UButton>
   </div>
   <p v-if="error" role="alert">

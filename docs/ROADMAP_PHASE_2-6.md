@@ -422,12 +422,12 @@ Kurangi dampak gangguan satu penyedia tanpa menambah risiko pengiriman atau peng
   - **Lingkup** — Singkirkan penawaran tidak cocok, saldo tidak cukup, gangguan dan modal melebihi batas. Urutkan sisanya menurut prioritas layanan lalu kontribusi. Simpan alasan pemilihan sebelum mengirim.
   - **Uji penerimaan** — Supplier termurah yang sedang gangguan tidak dipilih. Data masukan sama menghasilkan keputusan yang dapat dijelaskan. Jika semua opsi gagal, hentikan otomatisasi dan buka kasus untuk order terbayar.
 
-- [ ] **F84 · Perbandingan harga supplier** · Tinggi
+- [x] **F84 · Perbandingan harga supplier** · Tinggi
   - **Prasyarat** — F81, F74.
   - **Lingkup** — Bandingkan modal efektif, biaya, kesegaran harga, saldo, batas nominal dan kontribusi per penawaran setara. Soroti ketidaksesuaian spesifikasi untuk ditinjau admin.
   - **Uji penerimaan** — Dua produk dengan nama mirip tetapi wilayah atau bonus berbeda tidak dibandingkan sebagai produk setara. Harga usang tidak menjadi rekomendasi termurah.
 
-- [ ] **F85 · Monitoring kesehatan supplier** · Tinggi
+- [x] **F85 · Monitoring kesehatan supplier** · Tinggi
   - **Prasyarat** — F73, F81.
   - **Lingkup** — Gabungkan hasil transaksi, waktu respons, usia sinkronisasi dan notifikasi gangguan per penyedia. Tetapkan status normal, terganggu, dihentikan sementara dan perlu verifikasi.
   - **Uji penerimaan** — Simulasikan gangguan satu supplier tanpa mengubah status supplier lain. Gunakan pemeriksaan yang tidak menimbulkan pembelian. Pemulihan perlu bukti dan tetap menghormati penutupan manual.
@@ -464,6 +464,10 @@ Kurangi dampak gangguan satu penyedia tanpa menambah risiko pengiriman atau peng
 ### Batch 3 · F81 dalam simulasi lokal
 
 [Pengaturan supplier GAME170](../README.md#f81--pilihan-supplier-dalam-simulasi) memisahkan SKU toko dari dua penawaran. Uji mencakup penolakan wilayah berbeda, versi lama, pemilihan manual dan pemeriksaan transaksi setelah timeout. Setiap supplier memiliki akun deposit, reservasi dan debit terpisah. Panel admin mengatur ketersediaan supplier untuk pesanan baru. Adapter menyediakan pemeriksaan dukungan, saldo, pengiriman dan pemeriksaan referensi lama. Uji dua checkout serentak membuktikan hanya satu reservasi berhasil ketika saldo Nusa Demo terbatas tanpa mengurangi dana DigiFlazz. Sebelum integrasi nyata, verifikasi kontrak referensi, laporan saldo dan bukti status tiap supplier. F83 dan F86 tetap ditunda.
+
+### Batch 4 · F84 dan F85
+
+[Pantau supplier](../README.md#f84-dan-f85--pantau-supplier) menyatukan perbandingan GAME170 dalam simulasi lokal dan pemantauan pasif per supplier. Uji mencakup wilayah dan bonus berbeda, harga usang, lonjakan modal, gangguan terisolasi, kesalahan input dan penutupan manual. Validasi ambang gangguan dengan data staging sebelum mempertimbangkan F83 atau F86.
 
 ### Keputusan rilis Phase 6
 

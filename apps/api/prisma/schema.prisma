@@ -56,6 +56,7 @@ model Product {
 }
 
 model SupplierOffer {
+  bonus Int @default(0)
   skuId String
   sku Sku @relation(fields: [skuId], references: [id], onDelete: Cascade)
   provider String
@@ -631,4 +632,13 @@ model StatementEntry {
   at       DateTime @default(now())
   reviewId String?  @unique
   review   Review?  @relation(fields: [reviewId], references: [id], onDelete: Restrict)
+}
+
+model SupplierPrice {
+  id Int @id @default(autoincrement())
+  provider String
+  code String
+  cost BigInt
+  at DateTime
+  @@index([provider, code, id])
 }

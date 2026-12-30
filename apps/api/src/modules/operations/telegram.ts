@@ -1,3 +1,4 @@
+import { providerStats, health } from './suppliers'
 import { Injectable } from '@nestjs/common'
 import { Interval } from '@nestjs/schedule'
 import { randomUUID } from 'node:crypto'
@@ -45,10 +46,13 @@ export class Telegram {
     let stage = 'pembacaan data'
     try {
       const cutoff = new Date(+now - 15 * minute)
-      const [funds, stuck] = await db.$transaction(
+      const [funds, stats, stuck] = await db.$transaction(
         async (tx) =>
           [
             await balance(tx),
+            (await providerStats(tx, now)).find(
+              (r) => r.supplier === 'digiflazz',
+            ),
             await tx.order.count({
               where: {
                 ...pending,
@@ -69,6 +73,16 @@ export class Telegram {
       )
 
       const problems = []
+      const status = health(funds, stats)
+      const previous = job.result as { state: string; sent: number } | null
+      if (status === 'Terganggu') problems.push('DigiFlazz terganggu')
+      else if (
+        funds.enabled &&
+        !stuck &&
+        stats &&
+        stats.oldestMs >= 15 * minute
+      )
+        problems.push('DigiFlazz perlu verifikasi')
       if (!funds.valid) problems.push('Saldo belum terverifikasi')
       if (funds.low)
         problems.push(
@@ -79,12 +93,15 @@ export class Telegram {
       if (!funds.catalogValid) problems.push('Katalog belum diperbarui')
       if (stuck) problems.push('Transaksi macet')
       const state = problems.join(', ')
-      const previous = job.result as { state: string; sent: number } | null
       const changed = state !== (previous?.state ?? '')
       const reminder = state && +now - (previous?.sent ?? 0) >= 15 * minute
       if (changed || reminder) {
+        const cleared =
+          previous?.state?.includes('DigiFlazz') && status !== 'Normal'
+            ? 'Status DigiFlazz · ' + status
+            : 'Layanan pulih'
         const text = [
-          'ItsNionStore · ' + (state || 'Layanan pulih'),
+          'ItsNionStore · ' + (state || cleared),
           stuck ? stuck + ' pesanan terbayar menunggu hasil ≥15 menit.' : '',
           changed && previous?.state && state
             ? 'Sebelumnya · ' + previous.state
