@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const { generateSync } = require('otplib')
+const { today } = require('../dist/modules/operations/reports')
 const { Worker } = require('../dist/jobs/worker')
 const digi = require('../dist/modules/fulfillment/digiflazz')
 const { deliver, result } = require('../dist/modules/fulfillment/delivery')
@@ -111,6 +112,17 @@ module.exports = async (t, db, api, call, password) => {
       const debit = async () =>
         (await db.account.findUniqueOrThrow({ where: { id: 1 } })).debit
       const before = await debit()
+      const resetEdition = () =>
+        db.job.updateMany({
+          where: { kind: 'edition:day:' + today() },
+          data: { state: 'DONE' },
+        })
+      const checkEdition = async (at) => {
+        const job = await db.job.findUniqueOrThrow({
+          where: { kind: 'edition:day:' + today(at) },
+        })
+        assert.equal(job.state, 'QUEUED')
+      }
       let request
       try {
         await pay(invoice)
@@ -137,7 +149,12 @@ module.exports = async (t, db, api, call, password) => {
           where: { kind: 'send:' + order.id },
           data: { due: new Date(0) },
         })
+        await resetEdition()
         await worker.run()
+        const delivery = await db.delivery.findUniqueOrThrow({
+          where: { orderId: order.id },
+        })
+        await checkEdition(delivery.finished)
         assert.deepEqual(refs, [a.ref, b.ref, b.ref])
         await deliver(order.id)
         assert.deepEqual(refs, [a.ref, b.ref, b.ref])
@@ -199,12 +216,17 @@ module.exports = async (t, db, api, call, password) => {
         proof: 'bukti-komponen-uji',
       }
       const key = randomUUID()
+      await resetEdition()
       for (let i = 0; i < 2; i++)
         assert.equal(
           (await post('refunds/' + refund.id + '/confirm', confirm, 201, key))
             .amount,
           '12500',
         )
+      const refunded = await db.refund.findUniqueOrThrow({
+        where: { id: refund.id },
+      })
+      await checkEdition(refunded.confirmed)
       const ticket = await visit(path)
       assert(!JSON.stringify(ticket).includes(extra.phone))
       assert.equal(ticket.refunds[0].amount, '12500')

@@ -15,7 +15,7 @@ import { report, range, today, type Filters } from './reports'
 
 const day = 86400000
 
-// Coalesce receipts and cost corrections by business day, including commits crossing midnight.
+// Coalesce financial events by business day, including commits crossing midnight.
 export async function refreshEdition(tx: Tx, date: Date) {
   const kind = 'edition:day:' + today(date)
   await tx.job.upsert({

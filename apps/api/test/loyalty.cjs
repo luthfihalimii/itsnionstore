@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
+const { today } = require('../dist/modules/operations/reports')
 const { Worker } = require('../dist/jobs/worker')
 const {
   RewardReview,
@@ -37,6 +38,8 @@ module.exports = async function loyalty(t, db, api, request, buyer, partner) {
   async function deliver(invoice, session = buyer) {
     await request(session, 'payments', { invoice }, 200, randomUUID())
     await request(session, 'payments/simulate', { invoice }, 200)
+    const where = { kind: 'edition:day:' + today() }
+    await db.job.updateMany({ where, data: { state: 'DONE' } })
     await worker.run()
     await worker.run()
     const row = await db.order.findUniqueOrThrow({
@@ -44,6 +47,14 @@ module.exports = async function loyalty(t, db, api, request, buyer, partner) {
       include: { delivery: true },
     })
     assert.equal(row.fulfillmentStatus, 'SUCCESS')
+    assert.equal(
+      (
+        await db.job.findUniqueOrThrow({
+          where: { kind: 'edition:day:' + today(row.delivery.finished) },
+        })
+      ).state,
+      'QUEUED',
+    )
     return row
   }
   let source
@@ -280,7 +291,29 @@ module.exports = async function loyalty(t, db, api, request, buyer, partner) {
         const pay = (status) => api('loyalty/paid', { orderId: row.id }, status)
         if (!early) {
           await pay(201)
+          const finished = new Date('2021-03-01T17:01:00Z')
+          await db.delivery.update({
+            where: { orderId: row.id },
+            data: { finished },
+          })
+          const where = { kind: 'edition:day:2021-03-02' }
           await claim()
+          const job = await db.job.findUniqueOrThrow({ where })
+          assert.equal(job.state, 'QUEUED')
+          assert.deepEqual(job.result, [finished.toISOString()])
+          await db.job.update({ where, data: { state: 'DONE' } })
+          const {
+            cancelCommission,
+          } = require('../dist/modules/loyalty/rewards')
+          await db.$transaction((tx) => cancelCommission(tx, row.id))
+          assert.equal(
+            (await db.job.findUniqueOrThrow({ where })).state,
+            'DONE',
+          )
+          await db.delivery.update({
+            where: { orderId: row.id },
+            data: { finished: row.delivery.finished },
+          })
         }
         await pay(409)
         const claimed = await db.order.findUniqueOrThrow({ where: { invoice } })

@@ -161,7 +161,12 @@ module.exports = async (t, db, api, password) => {
       assert.equal(risk.length, 1)
       assert.equal(risk[0].blocks, false)
       const path = 'cases/' + risk[0].id
-      const resolve = (version, summary, status = 200) =>
+      const resolve = (
+        version,
+        summary,
+        status = 200,
+        proof = 'Rujukan internal',
+      ) =>
         api(
           path,
           {
@@ -169,7 +174,7 @@ module.exports = async (t, db, api, password) => {
             summary,
             note: 'Pemeriksaan internal',
             assignee: 'Admin',
-            proof: 'Rujukan internal',
+            ...(proof !== null ? { proof } : {}),
           },
           status,
           'PATCH',
@@ -177,7 +182,13 @@ module.exports = async (t, db, api, password) => {
       await resolve(1, 'Tidak jelas', 400)
       await resolve(1, 'Aktivitas terkonfirmasi')
       await resolve(1, 'Salah deteksi', 409)
-      await resolve(2, 'Salah deteksi')
+      const review = () =>
+        db.review.findUniqueOrThrow({ where: { id: risk[0].id } })
+      const original = (await review()).proof
+      assert.ok(original)
+      await resolve(2, 'Salah deteksi', 400, 'Bukti pengganti')
+      await resolve(2, 'Salah deteksi', 200, null)
+      assert.equal((await review()).proof, original)
       await monitor.tick()
       assert.equal(
         (await api('cases?id=' + risk[0].id))[0].summary,

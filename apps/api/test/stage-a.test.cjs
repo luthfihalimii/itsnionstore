@@ -173,6 +173,25 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   assert.ok(trusts('127.0.0.1'))
   assert.ok(!trusts('192.0.2.1'))
   await app.listen(0, '127.0.0.1')
+  await t.test(
+    'Kesiapan API mengikuti koneksi database tanpa membuka detail',
+    async (t) => {
+      const url = (await app.getUrl()) + '/api/v1/health'
+      const ready = await fetch(url)
+      assert.equal(ready.status, 200)
+      assert.deepEqual(await ready.json(), { ok: true })
+      const query = db.$queryRaw
+      t.after(() => {
+        db.$queryRaw = query
+      })
+      db.$queryRaw = async () => {
+        throw Error('private-db-detail')
+      }
+      const down = await fetch(url)
+      assert.equal(down.status, 503)
+      assert.doesNotMatch(await down.text(), /private-db-detail/)
+    },
+  )
   const root = (await app.getUrl()) + '/api/v1/admin/'
   const cookies = {},
     headers = {

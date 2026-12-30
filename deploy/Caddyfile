@@ -1,0 +1,10 @@
+{$API_HOST} {
+	@allowed {
+		remote_ip {$STAGING_CIDR}
+		path /api/v1/*
+	}
+	handle @allowed {
+		reverse_proxy api:3001
+	}
+	respond 403
+}

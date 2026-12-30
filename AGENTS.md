@@ -24,6 +24,8 @@ Jangan menambah framework, dependensi besar, atau layanan baru tanpa bertanya. K
 
 ## Perintah
 
+Docker opsional untuk simulasi. Ikuti [docs/DOCKER.md](docs/DOCKER.md). Pertahankan pemisahan volume, rahasia dan port lokal dari staging. Jalankan satu API per database. Uji migrasi, kesehatan dan pemulihan pada volume terisolasi sebelum mengubah rollout.
+
 ```bash
 bun install --frozen-lockfile   # di root
 bun run db                      # validasi, Prisma Client, migrasi lokal

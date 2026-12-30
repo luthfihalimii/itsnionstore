@@ -1,4 +1,8 @@
-# ItsNionStore • Phase 5
+# ItsNionStore • Phase 5.5
+
+## Docker untuk simulasi lokal dan staging
+
+Ikuti [panduan Docker](docs/DOCKER.md) untuk menjalankan API dan PostgreSQL 17, migrasi, Caddy HTTPS serta uji pemulihan. Web tetap dijalankan terpisah. Pembayaran produksi masih dinonaktifkan.
 
 ## Batch 3–5 · Kesehatan toko dan laporan admin
 
@@ -8,7 +12,7 @@ Terapkan migrasi aditif `202612290005_report_editions` pada database simulasi da
 
 Buka **Kasus → Transaksi tidak wajar**. Setiap menit, sistem memeriksa interval sepuluh menit yang sedang berjalan dan interval sebelumnya. Contohnya, pukul 09.12 sistem memeriksa 09.00–09.09 dan 09.10–09.12 secara terpisah. Lima invoice atau tiga tujuan utama berbeda pada satu akun atau sesi tamu memicu satu kasus pada invoice pertama dalam interval. Hanya invoice yang berhasil dibuat yang dihitung. Permintaan ulang yang menghasilkan invoice yang sama tidak menambah jumlah.
 
-Tinjau catatan dan invoice terkait. Isi penanggung jawab, catatan dan referensi bukti, lalu pilih **Salah deteksi** atau **Aktivitas terkonfirmasi**. Untuk memperbaiki keputusan, buka **Selesai → Koreksi hasil**. Riwayat keputusan ada di jejak tindakan. Jangan menyalin data pribadi ke catatan. Peringatan tidak menahan pembayaran, mengirim ulang produk atau memulai refund. Kalibrasi ambang di staging sebelum mengandalkannya. Gangguan scheduler yang panjang bisa membuat interval terlewat.
+Tinjau catatan dan invoice terkait. Isi penanggung jawab, catatan dan referensi bukti, lalu pilih **Salah deteksi** atau **Aktivitas terkonfirmasi**. Untuk memperbaiki keputusan, buka **Selesai → Koreksi hasil**. Koreksi mempertahankan referensi bukti asli. Riwayat keputusan ada di jejak tindakan. Jangan menyalin data pribadi ke catatan. Peringatan tidak menahan pembayaran, mengirim ulang produk atau memulai refund. Kalibrasi ambang di staging sebelum mengandalkannya. Gangguan scheduler yang panjang bisa membuat interval terlewat.
 
 ### Analitik pelanggan dan kebutuhan deposit (F75–F76)
 
@@ -20,7 +24,7 @@ Tinjau catatan dan invoice terkait. Isi penanggung jawab, catatan dan referensi 
 
 Di **Laporan → Arsip keuangan**, buka rincian atau unduh CSV per revisi. Scheduler memeriksa setiap menit. Saat pertama berjalan, sistem menerbitkan ringkasan kemarin dan minggu terakhir yang sudah selesai (Senin–Minggu). Setelah itu, satu hari terlewat diproses per putaran. Ringkasan memakai aturan laporan keuangan. Selisih biaya adalah biaya aktual dikurangi estimasi untuk penerimaan dengan settlement dalam periode itu. Hanya penerimaan utama memakai estimasi biaya invoice. Biaya aktual penerimaan tambahan dihitung penuh.
 
-Settlement susulan atau koreksi menjadwalkan penghitungan ulang periode penerimaan, penyelesaian pengiriman, serta tanggal settlement lama dan baru. Perubahan angka menghasilkan revisi bernomor tanpa menghapus versi sebelumnya. Laporan tersedia di panel tanpa pengiriman eksternal. Penerimaan IDR yang terlambat dan biaya susulan pada bundel yang sudah selesai juga memicu penghitungan ulang hari dan minggu terkait. Cocokkan arsip dengan laporan langsung sebelum tutup buku.
+Pengiriman sukses atau sebagian dan koreksi komisi memicu penghitungan ulang periode penyelesaian pengiriman. Refund memakai tanggal konfirmasi. Settlement susulan atau koreksi memicu penghitungan ulang periode penerimaan, penyelesaian pengiriman, serta tanggal settlement lama dan baru. Perubahan angka menghasilkan revisi bernomor tanpa menghapus versi sebelumnya. Laporan tersedia di panel tanpa pengiriman eksternal. Penerimaan IDR yang terlambat dan biaya susulan pada bundel yang sudah selesai juga memicu penghitungan ulang hari dan minggu terkait. Cocokkan arsip dengan laporan langsung sebelum tutup buku.
 
 ### Dashboard dan kinerja supplier (F80 dan F73)
 

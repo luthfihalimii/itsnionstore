@@ -31,6 +31,47 @@ jobs:
       - run: bun run build:web
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:browser
-
-
-
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_ENV_FILES: .env.docker
+      COMPOSE_FILE: compose.yaml:compose.vps.yaml:compose.ci.yaml
+      WEB_ORIGIN: https://shop.example.test
+      API_HOST: localhost
+      STAGING_CIDR: 172.29.55.3/32
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start private staging
+        run: |
+          sh deploy/init-env.sh
+          sed -i '/^STORE_PASSWORD=/s/$/@:%25#/' .env.docker
+          docker compose config --quiet
+          docker compose build api
+          docker compose up -d --wait --wait-timeout 120
+      - name: Verify Caddy HTTPS from the allowed API container
+        run: |
+          docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt |
+            docker compose exec -T api node -e '
+              const ca = require("node:fs").readFileSync(0)
+              const options = { ca, host: "caddy", servername: "localhost", headers: { host: "localhost" } }
+              for (const [path, status] of [["/api/v1/health", 200], ["/docs", 403]]) {
+                require("node:https").get({ ...options, path }, res => {
+                  require("node:assert/strict").equal(res.statusCode, status, path)
+                  res.resume()
+                })
+              }'
+      - name: Verify backup
+        run: |
+          sh deploy/backup.sh "$RUNNER_TEMP/store.dump"
+          sh deploy/check-restore.sh "$RUNNER_TEMP/store.dump"
+      - if: always()
+        run: docker compose down
+      - name: Verify local override
+        env:
+          COMPOSE_FILE: compose.yaml:compose.override.yaml
+          COMPOSE_PROJECT_NAME: itsnion-local-test
+        run: |
+          trap 'docker compose down' EXIT
+          docker compose up -d --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:3001/api/v1/health | jq -e '.ok == true'

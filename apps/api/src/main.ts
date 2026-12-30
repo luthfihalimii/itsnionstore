@@ -23,7 +23,14 @@ import { client, configure } from './modules/payments/doku'
 import { Expiry } from './modules/orders/expire'
 import { Shop } from './modules/catalog/shop'
 import { Orders, checkOrderSettings } from './modules/orders/orders'
-import { Module, HttpException, ValidationPipe } from '@nestjs/common'
+import {
+  Controller,
+  Get,
+  Module,
+  HttpException,
+  ServiceUnavailableException,
+  ValidationPipe,
+} from '@nestjs/common'
 import { APP_GUARD, NestFactory } from '@nestjs/core'
 import { ScheduleModule } from '@nestjs/schedule'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
@@ -35,7 +42,7 @@ import {
 import type { Request, Response, NextFunction } from 'express'
 import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
-import { Auth, Guard } from './modules/auth/auth'
+import { Auth, Guard, Storefront } from './modules/auth/auth'
 import { hash, key } from './modules/auth/security'
 import { CatalogController } from './modules/catalog/catalog'
 import { Automation } from './modules/catalog/automation'
@@ -43,8 +50,23 @@ import { fixture, localPayments } from './modules/catalog/provider'
 import { Scheduler } from './modules/catalog/sync'
 import { db, amount, setting } from './db'
 
+@Storefront()
+@Controller('health')
+class Health {
+  @Get()
+  async ready() {
+    try {
+      await db.$queryRaw`SELECT 1`
+    } catch {
+      throw new ServiceUnavailableException()
+    }
+    return { ok: true }
+  }
+}
+
 @Module({
   controllers: [
+    Health,
     Auth,
     Customers,
     LoyaltyAdmin,

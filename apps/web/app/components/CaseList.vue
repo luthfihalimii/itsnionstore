@@ -70,7 +70,14 @@ async function save(close = false) {
     else
       await api(
         'cases/' + selected.value,
-        { assignee, note, version, ...(close ? { summary, proof } : {}) },
+        {
+          assignee,
+          note,
+          version,
+          ...(close
+            ? { summary, proof: current.value?.resolved ? undefined : proof }
+            : {}),
+        },
         'PATCH',
       )
     form.proof = ''
@@ -232,8 +239,10 @@ const path = computed(() =>
           </select></label
         >
         <label v-else
-          >Ringkasan hasil<UInput v-model.trim="form.summary" /></label
-        ><label
+          >Ringkasan hasil<UInput v-model.trim="form.summary"
+        /></label>
+        <p v-if="current.resolved">Koreksi mempertahankan bukti asli.</p>
+        <label v-else
           >Referensi bukti resmi<UInput
             v-model.trim="form.proof"
             autocomplete="off"
@@ -241,7 +250,7 @@ const path = computed(() =>
         <UButton
           :loading="saving"
           :disabled="
-            form.proof.length < 3 ||
+            (!current.resolved && form.proof.length < 3) ||
             form.summary.length < 3 ||
             form.version !== current.version
           "

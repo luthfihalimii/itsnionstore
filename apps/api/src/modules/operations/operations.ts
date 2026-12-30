@@ -412,11 +412,18 @@ export class Operations {
     @Body() b: UpdateCase,
     @Req() req: AdminRequest,
   ) {
-    if (!!b.summary !== !!b.proof)
-      throw new BadRequestException('Ringkasan dan bukti harus diisi bersama.')
     return db.$transaction(async (tx) => {
       const c = await tx.review.findUniqueOrThrow({ where: { id } })
       const risk = c.reason === 'UNUSUAL_ACTIVITY'
+      if (c.version !== b.version)
+        throw new ConflictException('VERSION_CONFLICT')
+      if (risk && c.resolved) {
+        if (b.proof !== undefined)
+          throw new BadRequestException('Bukti asli tidak dapat diganti.')
+      } else if (!!b.summary !== !!b.proof)
+        throw new BadRequestException(
+          'Ringkasan dan bukti harus diisi bersama.',
+        )
       if (
         risk &&
         (b.summary || c.resolved) &&

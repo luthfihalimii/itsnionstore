@@ -2,6 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common'
 import { Interval } from '@nestjs/schedule'
 import type { Order, RewardLot } from '@prisma/client'
 import { db, type Tx } from '../../db'
+import { refreshEdition } from '../operations/editions'
 import { lock } from '../catalog/rules'
 
 export const day = 86400000
@@ -154,7 +155,7 @@ export async function cancelBenefits(tx: Tx, orderId: string) {
 
 export async function cancelCommission(tx: Tx, orderId: string) {
   const cancelledCommissionAt = new Date()
-  await tx.order.updateMany({
+  const cancelled = await tx.order.updateMany({
     where: {
       id: orderId,
       commission: { gt: 0 },
@@ -165,10 +166,17 @@ export async function cancelCommission(tx: Tx, orderId: string) {
     },
     data: { commissionState: 'CANCELLED', cancelledCommissionAt },
   })
-  await tx.order.updateMany({
+  const corrected = await tx.order.updateMany({
     where: { id: orderId, commissionState: 'PAID' },
     data: { commissionState: 'CORRECTED', cancelledCommissionAt },
   })
+  if (cancelled.count || corrected.count) {
+    const delivery = await tx.delivery.findUnique({
+      where: { orderId },
+      select: { finished: true },
+    })
+    if (delivery?.finished) await refreshEdition(tx, delivery.finished)
+  }
 }
 
 const eligible = {

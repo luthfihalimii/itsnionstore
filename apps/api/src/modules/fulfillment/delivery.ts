@@ -159,6 +159,7 @@ async function finishSingle(
         data: { debit: { increment: actual } },
       })
   }
+  if (success) await refreshEdition(tx, now)
   if (success && (!actual || actual > o.maxCost))
     await review(tx, 'SUPPLIER_COST', o, eventId, undefined, false)
   if (success && !serial && !['Pulsa', 'Paket data'].includes(o.category))
@@ -212,6 +213,7 @@ async function finishLine(
       where: { orderId: o.id },
       data: { state: 'CANCELLED' },
     })
+  if (final !== 'FAILED') await refreshEdition(tx, now)
   await queueEmail(tx, o, final)
 }
 

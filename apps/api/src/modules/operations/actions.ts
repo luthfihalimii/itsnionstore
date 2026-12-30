@@ -1,3 +1,4 @@
+import { refreshEdition } from './editions'
 import { cancelBenefits } from '../loyalty/rewards'
 import {
   BadRequestException,
@@ -322,7 +323,10 @@ export class Actions {
         o.lines[0]?.status !== 'SUCCESS'
       )
         await cancelBenefits(tx, o.id)
-      if (status === 'REFUNDED') await queueEmail(tx, o, refund.id)
+      if (refund.confirmed) {
+        await refreshEdition(tx, refund.confirmed)
+        await queueEmail(tx, o, refund.id)
+      }
       await tx.refundAttempt.create({
         data: { key, fingerprint, refundId: refund.id, status },
       })
