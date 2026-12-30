@@ -29,10 +29,23 @@ function sandbox() {
   )
     throw Error('Sandbox Mayar tidak aktif')
 }
-async function request(path: string, body?: object) {
+// The global exception filter logs only the name. Keep provider data out of it.
+function rejected(reason: string) {
+  return Object.assign(new Error(reason), { name: 'Mayar: ' + reason })
+}
+async function request(
+  route: 'payments' | 'transactions',
+  input: string | object,
+) {
   sandbox()
   // Mayar V2 sandbox is api.mayar.io. Production uses api.mayar.id.
-  const response = await fetch('https://api.mayar.io/hl/v2/' + path, {
+  const url = new URL('https://api.mayar.io/hl/v2/payments/create')
+  if (typeof input === 'string') {
+    if (!isUUID(input)) throw rejected('Referensi Mayar')
+    url.pathname = '/hl/v2/' + route + '/' + encodeURIComponent(input)
+  }
+  const body = typeof input === 'string' ? undefined : input
+  const response = await fetch(url.href, {
     method: body ? 'POST' : 'GET',
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
@@ -42,10 +55,10 @@ async function request(path: string, body?: object) {
     },
     body: body && JSON.stringify(body),
   })
-  if (!response.ok) throw Error('Permintaan Mayar gagal')
+  if (!response.ok) throw rejected('Permintaan Mayar gagal')
   const result = await response.json()
   if (result?.statusCode !== 200 || !result.data)
-    throw Error('Respons Mayar tidak valid')
+    throw rejected('Respons Mayar tidak valid')
   return result.data
 }
 export function safeUrl(value: string, invoice: string) {
@@ -72,7 +85,7 @@ export async function createSession(o: Order, id: string) {
     o.expiresAt <= new Date()
   )
     throw Error('Parameter Mayar')
-  const data = await request('payments/create', {
+  const data = await request('payments', {
     name: 'ItsNionStore',
     description: id,
     amount: Number(o.total),
@@ -80,7 +93,7 @@ export async function createSession(o: Order, id: string) {
     paymentMethod: 'qris',
   })
   if (!isUUID(data.id) || !isUUID(data.transactionId))
-    throw Error('Referensi Mayar')
+    throw rejected('Referensi Mayar')
   return {
     url: safeUrl(data.link, o.invoice),
     expiresAt: o.expiresAt,
@@ -96,15 +109,15 @@ export async function check(
 ): Promise<doku.Notification> {
   if (localPayments()) return doku.check(o, '')
   if (o.billId || simulationCase(o) || !linkId || !transactionId)
-    throw Error('Referensi Mayar')
+    throw rejected('Referensi Mayar')
   const result = await transaction(transactionId)
-  if (result.linkId !== linkId) throw Error('Transaksi Mayar tidak cocok')
+  if (result.linkId !== linkId) throw rejected('Transaksi Mayar tidak cocok')
   return notification(o, result)
 }
 
 async function transaction(transactionId: string) {
-  if (!isUUID(transactionId)) throw Error('Referensi Mayar')
-  const data = await request('transactions/' + transactionId)
+  if (!isUUID(transactionId)) throw rejected('Referensi Mayar')
+  const data = await request('transactions', transactionId)
   if (
     data.id !== transactionId ||
     !isUUID(data.paymentLink?.id) ||
@@ -113,7 +126,7 @@ async function transaction(transactionId: string) {
     data.amount < 1 ||
     (data.currency !== undefined && data.currency !== 'IDR')
   )
-    throw Error('Transaksi Mayar tidak cocok')
+    throw rejected('Transaksi Mayar tidak cocok')
   const status =
     data.status === 'paid'
       ? 'SUCCESS'
@@ -122,7 +135,7 @@ async function transaction(transactionId: string) {
         : 'PENDING'
   // Mayar exposes the last update, not a dedicated paid timestamp. Late updates require review.
   if (status === 'SUCCESS' && !Number.isSafeInteger(data.updatedAt))
-    throw Error('Waktu Mayar')
+    throw rejected('Waktu Mayar')
   return {
     transactionId,
     linkId: data.paymentLink.id as string,
@@ -148,44 +161,88 @@ function notification(
   }
 }
 
-export async function callback(transactionId: string) {
-  const result = await transaction(transactionId)
-  if (result.status !== 'SUCCESS') return
-  const { linkId } = result
-  let payment = await db.payment.findUnique({
-    where: { linkId },
-    include: { order: true },
-  })
-  if (!payment) {
-    // A timeout can hide both provider IDs. Recover only via our precommitted request UUID.
-    const link = await request('payments/' + linkId)
-    if (
-      link.id !== linkId ||
-      link.type !== 'payment_request' ||
-      link.userId !== setting('MAYAR_MERCHANT_ID') ||
-      !isUUID(link.description, '4')
-    )
-      throw Error('Referensi Mayar tidak cocok')
-    payment = await db.payment.findUnique({
-      where: { requestId: link.description },
-      include: { order: true },
-    })
-    if (
-      !payment ||
-      payment.gateway !== 'mayar' ||
-      String(link.amount) !== String(payment.order.total)
-    )
-      throw Error('Pesanan Mayar tidak cocok')
-    await db.payment.updateMany({
-      where: { orderId: payment.orderId, linkId: null, transactionId: null },
-      data: { linkId, transactionId },
-    })
-    payment = await db.payment.findUnique({
-      where: { linkId },
-      include: { order: true },
-    })
+async function paymentDetails(linkId: string) {
+  const link = await request('payments', linkId)
+  if (
+    link.id !== linkId ||
+    link.type !== 'payment_request' ||
+    link.userId !== setting('MAYAR_MERCHANT_ID')
+  )
+    throw rejected('Referensi Mayar tidak cocok')
+  return link
+}
+
+export async function* callback(
+  transactionId: string | undefined,
+  productId: string | undefined,
+) {
+  // data.id identifies the webhook. Only Mayar can supply the linked transaction IDs.
+  const details =
+    !transactionId && productId ? await paymentDetails(productId) : undefined
+  const ids = new Set<string>()
+  let failure: unknown
+  if (transactionId) ids.add(transactionId)
+  else if (Array.isArray(details?.transactions)) {
+    for (const item of details.transactions) {
+      if (!isUUID(item?.id))
+        failure = rejected('Referensi transaksi Mayar tidak cocok')
+      else ids.add(item.id)
+    }
   }
-  if (!payment || payment.gateway !== 'mayar')
-    throw Error('Tautan Mayar tidak cocok')
-  return notification(payment.order, result)
+  if (!transactionId && productId) {
+    const saved = await db.payment.findUnique({
+      where: { linkId: productId },
+      select: { gateway: true, transactionId: true },
+    })
+    if (saved?.gateway === 'mayar' && saved.transactionId)
+      ids.add(saved.transactionId)
+  }
+  // Record each verified receipt before requesting a retry for any failed lookup.
+  for (const id of ids) {
+    try {
+      const result = await transaction(id)
+      if (productId && result.linkId !== productId)
+        throw rejected('Tautan Mayar tidak cocok')
+      if (result.status !== 'SUCCESS') continue
+      const { linkId } = result
+      let payment = await db.payment.findUnique({
+        where: { linkId },
+        include: { order: true },
+      })
+      if (!payment) {
+        // Recover a lost creation response through the precommitted request UUID.
+        const link = details ?? (await paymentDetails(linkId))
+        if (!isUUID(link.description, '4'))
+          throw rejected('Referensi Mayar tidak cocok')
+        payment = await db.payment.findUnique({
+          where: { requestId: link.description },
+          include: { order: true },
+        })
+        if (
+          !payment ||
+          payment.gateway !== 'mayar' ||
+          String(link.amount) !== String(payment.order.total)
+        )
+          throw rejected('Pesanan Mayar tidak cocok')
+        await db.payment.updateMany({
+          where: {
+            orderId: payment.orderId,
+            linkId: null,
+            transactionId: null,
+          },
+          data: { linkId, transactionId: result.transactionId },
+        })
+        payment = await db.payment.findUnique({
+          where: { linkId },
+          include: { order: true },
+        })
+      }
+      if (!payment || payment.gateway !== 'mayar')
+        throw rejected('Tautan Mayar tidak cocok')
+      yield notification(payment.order, result)
+    } catch (error) {
+      failure = error
+    }
+  }
+  if (failure) throw failure
 }

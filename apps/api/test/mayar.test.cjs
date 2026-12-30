@@ -36,6 +36,8 @@ test('F82 sandbox Mayar, verifikasi token dan transaksi, domain, isolasi data', 
     amount: 24500,
     status: 'paid',
   }
+  const pending = randomUUID()
+  const unavailable = randomUUID()
   const requestId = randomUUID()
   const paymentRequest = {
     id: linkId,
@@ -64,6 +66,13 @@ test('F82 sandbox Mayar, verifikasi token dan transaksi, domain, isolasi data', 
     }
     if (url === 'https://api.mayar.io/hl/v2/payments/' + linkId)
       return Response.json({ statusCode: 200, data: paymentRequest })
+    if (url === 'https://api.mayar.io/hl/v2/transactions/' + pending)
+      return Response.json({
+        statusCode: 200,
+        data: { ...detail, id: pending, status: 'unpaid' },
+      })
+    if (url === 'https://api.mayar.io/hl/v2/transactions/' + unavailable)
+      return new Response(null, { status: 503 })
     assert.equal(
       url,
       'https://api.mayar.io/hl/v2/transactions/' + transactionId,
@@ -85,12 +94,32 @@ test('F82 sandbox Mayar, verifikasi token dan transaksi, domain, isolasi data', 
   const hook = new Webhooks()
   const body = {
     event: 'payment.received',
-    data: { merchantId: detail.user.id, id: transactionId, amount: 1 },
+    data: {
+      merchantId: detail.user.id,
+      id: randomUUID(),
+      transactionId,
+      amount: 1,
+    },
   }
   await assert.rejects(
     hook.mayar({ body, get: () => randomUUID() }),
     /Forbidden/,
   )
+  assert.equal(fetchMock.mock.callCount(), 3)
+  const notify = (data) =>
+    hook.mayar({
+      body: { ...body, data },
+      get: () => process.env.MAYAR_WEBHOOK_TOKEN,
+    })
+  const { transactionId: _, ...event } = body.data
+  for (const invalid of [
+    event,
+    { ...event, productId: '../other' },
+    { ...body.data, transactionId: 'https://example.test/' },
+    { ...body.data, merchantId: randomUUID() },
+  ]) {
+    await assert.rejects(notify(invalid), (e) => e.getStatus() === 400)
+  }
   assert.equal(fetchMock.mock.callCount(), 3)
   const captured = []
   const payment = {
@@ -130,12 +159,44 @@ test('F82 sandbox Mayar, verifikasi token dan transaksi, domain, isolasi data', 
   )
   assert.equal(captured.length, 0)
   paymentRequest.description = requestId
-  await hook.mayar({ body, get: () => process.env.MAYAR_WEBHOOK_TOKEN })
+  const byProduct = { ...event, productId: linkId }
+  paymentRequest.transactions = []
+  await assert.rejects(notify(byProduct), (e) => e.getStatus() === 503)
+  paymentRequest.transactions = [{ id: 'invalid' }]
+  await assert.rejects(notify(byProduct), {
+    name: 'Mayar: Referensi transaksi Mayar tidak cocok',
+  })
+  paymentRequest.transactions = [{ id: transactionId }, { id: transactionId }]
+  detail.paymentLink.id = randomUUID()
+  await assert.rejects(notify(byProduct), /tidak cocok/)
+  assert.equal(captured.length, 0)
+  assert.equal(payment.transactionId, null)
+  detail.paymentLink.id = linkId
+  await notify(byProduct)
   assert.equal(payment.transactionId, transactionId)
   assert.equal(payment.linkId, linkId)
+  assert.equal(captured.length, 1)
   assert.equal(captured[0].provider, 'mayar')
   const { reveal } = require('../dist/jobs/state')
   assert.deepEqual(JSON.parse(reveal(captured[0].body)), verified)
+  await notify(body.data)
+  assert.equal(captured[1].id, captured[0].id)
+  paymentRequest.transactions = []
+  await notify(byProduct)
+  assert.equal(captured[2].id, captured[0].id)
+  paymentRequest.transactions = [{ id: pending }]
+  await notify(byProduct)
+  assert.equal(captured[3].id, captured[0].id)
+  for (const ids of [
+    [transactionId, unavailable],
+    [unavailable, transactionId],
+  ]) {
+    paymentRequest.transactions = ids.map((id) => ({ id }))
+    const before = captured.length
+    await assert.rejects(notify(byProduct), /Permintaan Mayar gagal/)
+    assert.equal(captured.length, before + 1)
+    assert.equal(captured[before].id, captured[0].id)
+  }
   process.env.MAYAR_SANDBOX = 'false'
   assert.throws(() => mayar.configureMayar())
   await assert.rejects(mayar.createSession(order, randomUUID()))

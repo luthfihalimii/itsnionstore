@@ -56,7 +56,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 ## Aturan keamanan
 
-- F82 memakai simulasi atau sandbox. Pisahkan skema per pasangan akun, simpan rahasia hanya di API, jangan kirim produk demo ke gateway eksternal. Tarif hanya diubah admin terverifikasi. Kunci pilihan dan estimasi di sesi pertama dalam batas biaya invoice. Jangan beralih saat hasil belum pasti. Verifikasi token webhook Mayar dan cek transaksi resmi sebelum mencatat penerimaan. Refund memakai kanal penerimaan asal.
+- F82 memakai simulasi atau sandbox. Pisahkan skema per pasangan akun, simpan rahasia hanya di API, jangan kirim produk demo ke gateway eksternal. Tarif hanya diubah admin terverifikasi. Kunci pilihan dan estimasi di sesi pertama dalam batas biaya invoice. Jangan beralih saat hasil belum pasti. Verifikasi token webhook Mayar dan cek transaksi resmi sebelum mencatat penerimaan. Jangan gunakan ID webhook sebagai ID transaksi. Jika ID transaksi absen, verifikasi tautan pembayaran dan referensi terkait melalui API sandbox. Refund memakai kanal penerimaan asal.
 
 - F75–F78 dan F80 hanya untuk admin terverifikasi. Pisahkan sesi tamu dari akun dalam agregat. Prediksi deposit tidak memindahkan dana. Kasus aktivitas tidak wajar tidak memblokir transaksi dan koreksi harus diaudit. Pertahankan setiap revisi laporan WIB. Jangan sertakan identitas atau tujuan dalam CSV. Tampilkan status usang ketika sumber dashboard gagal.
 

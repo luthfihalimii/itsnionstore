@@ -53,14 +53,22 @@ export class Webhooks {
       throw new ForbiddenException()
     const { event, data } = req.body ?? {}
     if (event !== 'payment.received') return { ok: true }
-    const id = data?.transactionId ?? data?.id
-    if (!isUUID(id) || data?.merchantId !== setting('MAYAR_MERCHANT_ID'))
+    const { transactionId, productId, merchantId } = data ?? {}
+    if (
+      merchantId !== setting('MAYAR_MERCHANT_ID') ||
+      (transactionId != null && !isUUID(transactionId)) ||
+      (productId != null && !isUUID(productId)) ||
+      (!transactionId && !productId)
+    )
       throw new BadRequestException()
     // Persist only the provider-verified receipt, never the callback's customer fields.
-    const result = await callback(id)
-    if (!result)
+    let recorded = false
+    for await (const receipt of callback(transactionId, productId)) {
+      await record('mayar', Buffer.from(JSON.stringify(receipt)))
+      recorded = true
+    }
+    if (!recorded)
       throw new ServiceUnavailableException('Status Mayar belum final.')
-    await record('mayar', Buffer.from(JSON.stringify(result)))
     return { ok: true }
   }
   @HttpCode(200)
