@@ -143,7 +143,11 @@ const path = computed(() =>
           {{ c.resolved ? 'Selesai' : 'Terbuka' }}
         </p>
         <p v-if="c.importId">
-          Impor #{{ c.importId }} · baris {{ c.rowNumber }}
+          <NuxtLink
+            :to="{ path: '/admin/audit', query: { importId: c.importId } }"
+            >Impor #{{ c.importId }}</NuxtLink
+          >
+          · baris {{ c.rowNumber }}
         </p>
         <p v-if="c.reference">
           {{ c.channel || 'Referensi' }} {{ c.reference }}

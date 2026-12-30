@@ -514,6 +514,12 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
       const edited = (await api('reconciliation?id=' + cases[0].id))[0]
       assert.equal(edited.importId, results[0].importId)
       assert.equal(edited.rowNumber, cases[0].rowNumber)
+      const records = await api('audit?importId=' + edited.importId)
+      assert.deepEqual(
+        records.map((a) => a.id),
+        [edited.importId],
+      )
+      await api('audit?importId=2147483648', undefined, 400)
       assert(cases.every((c) => c.reference === '…' + ref.slice(-8)))
       const bulk = Array.from(
         { length: 100 },

@@ -390,6 +390,12 @@ module.exports = async function browserTest(t, root, mail) {
       .waitFor()
     await text('Tanpa invoice')
     await widths()
+    const summary = await page
+      .getByText(/^Impor #\d+ · 0 cocok, 1 kasus baru, 0 duplikat\.$/)
+      .innerText()
+    await link(summary.split(' · ')[0])
+    await text('Jejak tindakan')
+    await text('STATEMENT_IMPORT')
     await click('Keluar')
     await text('Masuk sebagai admin')
     await page.goBack()

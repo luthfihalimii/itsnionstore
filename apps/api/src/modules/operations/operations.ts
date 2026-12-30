@@ -337,8 +337,19 @@ export class Operations {
   }
   @Get('audit') log(@Query() q: Filters) {
     const at = range(q)
+    if (
+      q.importId !== undefined &&
+      (!/^[1-9]\d{0,9}$/.test(q.importId) || Number(q.importId) > 2147483647)
+    )
+      throw new BadRequestException('Nomor impor tidak valid.')
     return db.audit.findMany({
-      where: { at, target: q.target || undefined },
+      where: {
+        at,
+        target: q.target || undefined,
+        ...(q.importId
+          ? { id: Number(q.importId), action: 'STATEMENT_IMPORT' }
+          : {}),
+      },
       orderBy: [...auditOrder],
       take: 200,
     })

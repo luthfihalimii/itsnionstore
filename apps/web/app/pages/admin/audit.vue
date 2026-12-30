@@ -8,10 +8,13 @@ const { data, error } = useList<HistoryRow[]>(
   <h1>Jejak tindakan</h1>
   <p v-if="error" role="alert">{{ error }}</p>
   <div class="panel">
-    <p>
+    <p v-if="route.query.importId">Impor #{{ route.query.importId }}</p>
+    <p v-else>
       Hingga 200 tindakan terbaru · {{ route.query.target || 'Semua objek' }}
     </p>
-    <NuxtLink v-if="route.query.target" to="/admin/audit"
+    <NuxtLink
+      v-if="route.query.target || route.query.importId"
+      to="/admin/audit"
       >Semua tindakan</NuxtLink
     ><AuditList v-if="data" :items="data" />
   </div>
