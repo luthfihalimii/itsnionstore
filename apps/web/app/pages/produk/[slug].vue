@@ -406,7 +406,7 @@ onUnmounted(() => {
           angka.
         </p>
         <div class="pay-method">
-          <span>Pembayaran</span><strong>QRIS · DOKU</strong>
+          <span>Pembayaran</span><strong>QRIS</strong>
         </div>
         <div class="bar">
           <strong

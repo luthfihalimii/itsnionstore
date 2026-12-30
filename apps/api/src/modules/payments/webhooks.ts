@@ -5,17 +5,24 @@ import {
   HttpCode,
   ForbiddenException,
   BadRequestException,
+  ServiceUnavailableException,
   SetMetadata,
   type RawBodyRequest,
 } from '@nestjs/common'
 import { createHmac } from 'node:crypto'
 import type { Request } from 'express'
-import { db } from '../../db'
+import { isUUID } from 'class-validator'
+import { localPayments } from '../catalog/provider'
+import { callback } from './mayar'
+import { db, setting } from '../../db'
 import { protect, queue } from '../../jobs/state'
 import { hash } from '../auth/security'
 import { client, equal, secret, signature } from './doku'
 
-export async function record(provider: 'doku' | 'digiflazz', raw: Buffer) {
+export async function record(
+  provider: 'doku' | 'mayar' | 'digiflazz',
+  raw: Buffer,
+) {
   const id = provider + '-' + hash(raw.toString())
   await db.$transaction(async (tx) => {
     const created = await tx.providerEvent.createMany({
@@ -35,6 +42,35 @@ export async function record(provider: 'doku' | 'digiflazz', raw: Buffer) {
 @SetMetadata('providerWebhook', true)
 @Controller('webhooks')
 export class Webhooks {
+  @HttpCode(200)
+  @Post('mayar')
+  async mayar(@Req() req: Request) {
+    if (
+      localPayments() ||
+      process.env.MAYAR_ENABLED !== 'true' ||
+      !equal(req.get('x-callback-token') || '', setting('MAYAR_WEBHOOK_TOKEN'))
+    )
+      throw new ForbiddenException()
+    const { event, data } = req.body ?? {}
+    if (event !== 'payment.received') return { ok: true }
+    const { transactionId, productId, merchantId } = data ?? {}
+    if (
+      merchantId !== setting('MAYAR_MERCHANT_ID') ||
+      (transactionId != null && !isUUID(transactionId)) ||
+      (productId != null && !isUUID(productId)) ||
+      (!transactionId && !productId)
+    )
+      throw new BadRequestException()
+    // Persist only the provider-verified receipt, never the callback's customer fields.
+    let recorded = false
+    for await (const receipt of callback(transactionId, productId)) {
+      await record('mayar', Buffer.from(JSON.stringify(receipt)))
+      recorded = true
+    }
+    if (!recorded)
+      throw new ServiceUnavailableException('Status Mayar belum final.')
+    return { ok: true }
+  }
   @HttpCode(200)
   @Post('doku')
   async doku(@Req() req: RawBodyRequest<Request>) {

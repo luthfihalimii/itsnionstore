@@ -14,31 +14,31 @@ async function processEvent(id: string) {
     const event = await tx.providerEvent.findUniqueOrThrow({ where: { id } })
     if (event.processed) return
     const data = JSON.parse(reveal(event.body))
-    if (event.provider === 'doku') await receive(tx, data, id)
+    const payment = event.provider === 'doku' || event.provider === 'mayar'
+    if (payment) await receive(tx, data, id, event.provider)
     else await result(tx, data.data, id)
     await tx.providerEvent.update({
       where: { id },
       data: {
         processed: new Date(),
-        orderId:
-          event.provider === 'doku'
-            ? typeof data.order?.invoice_number === 'string'
-              ? (
-                  await tx.order.findUnique({
-                    where: { invoice: data.order.invoice_number },
-                  })
-                )?.id
-              : null
-            : typeof data.data?.ref_id === 'string'
-              ? (
-                  (await tx.delivery.findUnique({
-                    where: { ref: data.data.ref_id },
-                  })) ??
-                  (await tx.orderLine.findUnique({
-                    where: { ref: data.data.ref_id },
-                  }))
-                )?.orderId
-              : null,
+        orderId: payment
+          ? typeof data.order?.invoice_number === 'string'
+            ? (
+                await tx.order.findUnique({
+                  where: { invoice: data.order.invoice_number },
+                })
+              )?.id
+            : null
+          : typeof data.data?.ref_id === 'string'
+            ? (
+                (await tx.delivery.findUnique({
+                  where: { ref: data.data.ref_id },
+                })) ??
+                (await tx.orderLine.findUnique({
+                  where: { ref: data.data.ref_id },
+                }))
+              )?.orderId
+            : null,
       },
     })
   })

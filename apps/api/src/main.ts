@@ -17,6 +17,8 @@ import { Actions } from './modules/operations/actions'
 import { Reports } from './modules/operations/reports'
 import { Reconciliation } from './modules/operations/reconciliation'
 import { Worker } from './jobs/worker'
+import { configureMayar } from './modules/payments/mayar'
+import { Gateways } from './modules/payments/gateways'
 import { Payments } from './modules/payments/payments'
 import { Webhooks } from './modules/payments/webhooks'
 import { client, configure } from './modules/payments/doku'
@@ -82,6 +84,7 @@ class Health {
     Shop,
     Orders,
     Payments,
+    Gateways,
     Webhooks,
     Operations,
     Actions,
@@ -124,11 +127,14 @@ export async function createApp(jobs = true) {
   key()
   checkOrderSettings()
   configure()
+  configureMayar()
   let source = 'fixture'
   if (!fixture()) {
     source = 'digiflazz:' + setting('DIGIFLAZZ_USERNAME')
     setting('DIGIFLAZZ_KEY')
   } else if (!localPayments()) source = 'fixture:doku:' + hash(client())
+  if (process.env.MAYAR_ENABLED === 'true')
+    source += ':mayar:' + hash(client() + ':' + setting('MAYAR_MERCHANT_ID'))
   for (const k of [
     'CHANNEL_FEE',
     'MIN_MARGIN',

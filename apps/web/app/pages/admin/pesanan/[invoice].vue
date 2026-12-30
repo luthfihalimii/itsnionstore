@@ -38,6 +38,10 @@ interface Detail {
   cost: string
   fee: string
   actualCost: string | null
+  gateway?: string
+  estimatedFee?: string | null
+  policyVersion?: number
+  paymentAttempts: { createdAt: string | null; reference: string }[]
   request: string | null
   supplier: string | null
   paymentStatus: string
@@ -182,8 +186,8 @@ async function submit() {
     <BundleLines v-if="data.lines.length" :lines="data.lines" class="panel">
       <template #default="{ line }"
         ><p>
-          Biaya kanal {{ rp(data.lines[line.position - 1]!.fee) }} · Modal
-          aktual {{ rp(data.lines[line.position - 1]!.actualCost) }}
+          Alokasi batas biaya {{ rp(data.lines[line.position - 1]!.fee) }} ·
+          Modal aktual {{ rp(data.lines[line.position - 1]!.actualCost) }}
           {{
             data.lines[line.position - 1]!.refundId
               ? '· Tercatat dalam refund'
@@ -201,8 +205,25 @@ async function submit() {
           {{ labels[data.fulfillmentStatus] }}</strong
         >
         <p>
-          DOKU {{ data.request || '—' }} · DigiFlazz {{ data.supplier || '—' }}
+          {{
+            data.gateway === 'mayar'
+              ? 'Mayar'
+              : data.gateway === 'doku'
+                ? 'DOKU'
+                : 'Pembayaran'
+          }}
+          {{ data.request || '—' }} · DigiFlazz {{ data.supplier || '—' }}
         </p>
+        <p v-if="data.estimatedFee">
+          Estimasi biaya {{ rp(data.estimatedFee) }} · Tarif versi
+          {{ data.policyVersion }}
+        </p>
+        <details v-if="data.paymentAttempts.length">
+          <summary>Upaya pembayaran · 20 terakhir</summary>
+          <p v-for="(attempt, i) in data.paymentAttempts" :key="i">
+            {{ attempt.reference }} · {{ wib(attempt.createdAt) }}
+          </p>
+        </details>
         <div class="pair">
           <NuxtLink :to="'/admin/kasus?invoice=' + data.invoice"
             >Buka kasus</NuxtLink
@@ -228,7 +249,7 @@ async function submit() {
           <dd>{{ rp(data.actualCost ?? null) }}</dd>
         </div>
         <div>
-          <dt>Estimasi biaya kanal</dt>
+          <dt>Batas biaya kanal</dt>
           <dd>{{ rp(data.fee) }}</dd>
         </div>
       </dl>
@@ -376,7 +397,7 @@ async function submit() {
           <p v-if="selected.refund">{{ selected.refund.reason }}</p></template
         >
         <label v-if="action === 'request'"
-          >Kanal refund<UInput v-model.trim="form.channel" required
+          >Kanal refund<UInput v-model.trim="form.channel" readonly required
         /></label>
         <template v-if="action === 'issue' || action === 'request'"
           ><label

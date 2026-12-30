@@ -167,6 +167,37 @@ module.exports = async function browserTest(t, root, mail) {
     await fill('Batas tukar per invoice (Rp)', '200')
     await click('Simpan program')
     await text('Perubahan tersimpan.')
+    await link('Pembayaran')
+    await text('Simulasi biaya')
+    await click('Bandingkan biaya')
+    await text('DOKU dipilih')
+    await page
+      .getByRole('group', { name: 'Mayar' })
+      .getByRole('checkbox')
+      .check()
+    await click('Bandingkan biaya')
+    await text('Mayar dipilih')
+    await widths()
+    await page.route(
+      '**/admin/gateways',
+      async (route) => {
+        const response = await route.fetch()
+        const json = await response.json()
+        json.available = false
+        json.policy.mayarEnabled = true
+        await route.fulfill({ response, json })
+      },
+      { times: 1 },
+    )
+    await click('Muat ulang')
+    await text('Nonaktifkan Mayar sebelum menyimpan tarif.')
+    const mayar = page
+      .getByRole('group', { name: 'Mayar' })
+      .getByRole('checkbox')
+    await mayar.uncheck()
+    assert.equal(await mayar.isDisabled(), true)
+    await click('Simpan tarif')
+    await text('Tarif disimpan untuk sesi pembayaran baru.')
     await link('Pengaturan toko')
     await text('Kategori etalase')
     await page.getByLabel('Flash sale publik').check()

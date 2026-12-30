@@ -365,10 +365,15 @@ onUnmounted(() => {
         <div class="pair countdown">
           Sisa waktu <strong>{{ countdown }}</strong>
         </div>
-        <UButton block :loading="paying" @click="checkout"
+        <p v-if="data.actions.includes('PAY') && !data.gateway" role="status">
+          Kanal pembayaran belum tersedia. Periksa kembali sebelum waktu habis.
+        </p>
+        <UButton v-else block :loading="paying" @click="checkout"
           >{{
             data.actions.includes('PAY')
-              ? 'Lanjut ke DOKU'
+              ? data.gateway === 'mayar'
+                ? 'Lanjut ke Mayar'
+                : 'Lanjut ke DOKU'
               : 'Lanjutkan pembayaran'
           }}
           · {{ rp(data.total) }}</UButton
