@@ -38,9 +38,9 @@ module.exports = async function loyalty(t, db, api, request, buyer, partner) {
   async function deliver(invoice, session = buyer) {
     await request(session, 'payments', { invoice }, 200, randomUUID())
     await request(session, 'payments/simulate', { invoice }, 200)
+    await worker.run()
     const where = { kind: 'edition:day:' + today() }
     await db.job.updateMany({ where, data: { state: 'DONE' } })
-    await worker.run()
     await worker.run()
     const row = await db.order.findUniqueOrThrow({
       where: { invoice },
