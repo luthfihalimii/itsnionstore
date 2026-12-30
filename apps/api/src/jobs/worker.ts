@@ -62,10 +62,13 @@ export class Worker {
  WHERE CASE WHEN ${mail} THEN kind LIKE 'mail:%'
  ELSE (kind LIKE 'event:%' OR (kind LIKE 'send:%' AND ${process.env.DELIVERY_PAUSED !== 'true'}) OR kind LIKE 'pay:%') END
  AND state IN ('QUEUED','RUNNING') AND due<=timezone('UTC',statement_timestamp())
- AND (until IS NULL OR until<timezone('UTC',statement_timestamp()))
+ AND (until IS NULL OR until<=timezone('UTC',statement_timestamp()))
  AND (SELECT count(*) FROM "Job" active
       WHERE active.state='RUNNING' AND active.provider=j.provider
       AND active.until>timezone('UTC',statement_timestamp())) < CASE WHEN ${mail} THEN 1 ELSE 2 END
+ AND (j.kind NOT LIKE 'pay:%' OR NOT EXISTS (
+   SELECT 1 FROM "Job" poll WHERE poll.provider=j.provider AND poll.kind LIKE 'pay:%'
+   AND poll.state='RUNNING' AND poll.until>timezone('UTC',statement_timestamp())))
  ORDER BY due,kind FOR UPDATE SKIP LOCKED LIMIT 1`
       if (!row) return
       return tx.job.update({

@@ -385,7 +385,9 @@ module.exports = async function browserTest(t, root, mail) {
     await page.getByText('Bandingkan laporan provider').click()
     await page.locator('#statement').fill('mayar,receipt,BROWSER001,25000')
     await click('Bandingkan')
-    await text('0 cocok, 1 kasus baru, 0 duplikat.')
+    await page
+      .getByText(/^Impor #\d+ · 0 cocok, 1 kasus baru, 0 duplikat\.$/)
+      .waitFor()
     await text('Tanpa invoice')
     await widths()
     await click('Keluar')

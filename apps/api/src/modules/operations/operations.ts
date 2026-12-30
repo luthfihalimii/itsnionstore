@@ -402,8 +402,8 @@ export class Operations {
   queue() {
     return db.$queryRaw`
       SELECT split_part(kind,':',1) AS task, provider,
-        count(*) FILTER (WHERE state='QUEUED' AND due<=timezone('UTC',now()))::int AS waiting,
-        count(*) FILTER (WHERE state='RUNNING')::int AS running,
+        count(*) FILTER (WHERE (state='QUEUED' OR (state='RUNNING' AND (until IS NULL OR until<=timezone('UTC',now())))) AND due<=timezone('UTC',now()))::int AS waiting,
+        count(*) FILTER (WHERE state='RUNNING' AND until>timezone('UTC',now()))::int AS running,
         count(*) FILTER (WHERE state='FAILED')::int AS failed,
         jsonb_agg(jsonb_build_object('kind',kind,'run',run) ORDER BY kind)
           FILTER (WHERE state='FAILED' AND kind LIKE 'edition:%') AS archives,
@@ -441,6 +441,8 @@ export class Operations {
             amount: true,
             source: true,
             referenceHint: true,
+            importId: true,
+            rowNumber: true,
           },
         },
         order: {
@@ -481,25 +483,32 @@ export class Operations {
           ) ?? r?.settlements[0],
         fee = c.reason === 'FEE_DIFFERENCE',
         cost = c.reason === 'SUPPLIER_COST'
-      const local = statement
-          ? statement.local
-          : fee
-            ? r?.primary
-              ? (o?.payment?.estimatedFee ?? o?.fee)
-              : 0n
-            : cost
-              ? o?.cost
-              : o?.total,
-        provider = statement
-          ? statement.amount
-          : fee
-            ? s?.fee
-            : cost
-              ? o?.delivery?.actualCost
-              : r?.amount
+      const late = c.reason === 'SETTLEMENT_LATE'
+      const local = late
+          ? null
+          : statement
+            ? statement.local
+            : fee
+              ? r?.primary
+                ? (o?.payment?.estimatedFee ?? o?.fee)
+                : 0n
+              : cost
+                ? o?.cost
+                : o?.total,
+        provider = late
+          ? null
+          : statement
+            ? statement.amount
+            : fee
+              ? s?.fee
+              : cost
+                ? o?.delivery?.actualCost
+                : r?.amount
       return {
         ...c,
         invoice: o?.invoice,
+        importId: statement?.importId,
+        rowNumber: statement?.rowNumber,
         proof: proofLabel(proof),
         reference: statement
           ? statement.referenceHint

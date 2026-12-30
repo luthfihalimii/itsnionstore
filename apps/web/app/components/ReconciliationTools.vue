@@ -52,11 +52,12 @@ async function compare() {
   message.value = problem.value = ''
   try {
     const result = await api<{
+      importId: number
       matched: number
       discrepancies: number
       duplicates: number
     }>('reconciliation/import', { rows: rows.value })
-    message.value = `${result.matched} cocok, ${result.discrepancies} kasus baru, ${result.duplicates} duplikat.`
+    message.value = `Impor #${result.importId} · ${result.matched} cocok, ${result.discrepancies} kasus baru, ${result.duplicates} duplikat.`
     rows.value = ''
     emit('imported')
   } catch (e) {

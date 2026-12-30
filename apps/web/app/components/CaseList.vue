@@ -17,6 +17,8 @@ interface CaseRow {
   channel?: string
   currency?: string
   reference?: string
+  importId?: number
+  rowNumber?: number
   paidAt?: string
   local?: string
   provider?: string
@@ -139,6 +141,9 @@ const path = computed(() =>
         <p>
           {{ wib(c.opened) }} · {{ c.assignee || 'Belum ditugaskan' }} ·
           {{ c.resolved ? 'Selesai' : 'Terbuka' }}
+        </p>
+        <p v-if="c.importId">
+          Impor #{{ c.importId }} · baris {{ c.rowNumber }}
         </p>
         <p v-if="c.reference">
           {{ c.channel || 'Referensi' }} {{ c.reference }}

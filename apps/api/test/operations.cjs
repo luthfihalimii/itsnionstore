@@ -232,6 +232,38 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
     },
   )
   await t.test(
+    'F87 kegagalan tutup buku tidak mengarantina arsip sehat',
+    async (ctx) => {
+      const reports = require('../dist/modules/operations/reports')
+      const { Editions } = require('../dist/modules/operations/editions')
+      const kind = 'edition:' + randomUUID()
+      await db.job.create({
+        data: {
+          kind,
+          attempts: 4,
+          due: new Date(0),
+          result: ['2017-06-01T01:00:00Z'],
+        },
+      })
+      ctx.mock.method(
+        reports,
+        'report',
+        async () => {
+          throw Error('close failed')
+        },
+        { times: 1 },
+      )
+      try {
+        await assert.rejects(new Editions().tick(), /close failed/)
+        const job = await db.job.findUniqueOrThrow({ where: { kind } })
+        assert.equal(job.state, 'DONE')
+        assert.equal(job.attempts, 0)
+      } finally {
+        await db.job.delete({ where: { kind } })
+      }
+    },
+  )
+  await t.test(
     'F27–F28 P11 lintas hari WIB, koreksi biaya dan dana tanpa pasangan',
     async () => {
       const r = success.payment.receipts.find((r) => r.primary)
@@ -291,6 +323,11 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         where: { id: foreign.id },
         data: { paidAt: past, currency: 'USD' },
       })
+      const historical = failed.payment.receipts.find((r) => r.primary)
+      await db.receipt.update({
+        where: { id: historical.id },
+        data: { paidAt: past, monitorSettlement: false },
+      })
       const late = old.payment.receipts.find((x) => x.primary)
       await db.receipt.update({
         where: { id: late.id },
@@ -303,11 +340,14 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
           where: { reason: 'SETTLEMENT_LATE', receiptId: late.id },
         })
         assert.equal(delayed.length, 1)
+        const item = (await api('reconciliation?id=' + delayed[0].id))[0]
+        assert.equal(item.difference, null)
+        assert.equal(item.provider, null)
         assert.equal(
           await db.review.count({
             where: {
               reason: 'SETTLEMENT_LATE',
-              receiptId: { in: [excluded.id, foreign.id] },
+              receiptId: { in: [excluded.id, foreign.id, historical.id] },
             },
           }),
           0,
@@ -325,6 +365,10 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
           0,
         )
       } finally {
+        await db.receipt.update({
+          where: { id: historical.id },
+          data: { paidAt: historical.paidAt, monitorSettlement: true },
+        })
         for (const r of [excluded, foreign])
           await db.receipt.update({
             where: { id: r.id },
@@ -427,28 +471,60 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         post(path, { rows }),
         post(path, { rows }),
       ])
-      assert.deepEqual(
-        results.sort((a, b) => a.duplicates - b.duplicates),
-        [
-          { matched: 4, discrepancies: 2, duplicates: 0 },
-          { matched: 0, discrepancies: 0, duplicates: 6 },
-        ],
-      )
+      results.sort((a, b) => a.duplicates - b.duplicates)
+      const counts = ({ matched, discrepancies, duplicates }) => ({
+        matched,
+        discrepancies,
+        duplicates,
+      })
+      assert.deepEqual(results.map(counts), [
+        { matched: 4, discrepancies: 2, duplicates: 0 },
+        { matched: 0, discrepancies: 0, duplicates: 6 },
+      ])
       const cases = (await api('reconciliation')).filter((c) =>
         c.reason.startsWith('STATEMENT_'),
       )
       assert.equal(cases.length, 2)
+      assert(
+        cases.every(
+          (c) =>
+            c.importId === results[0].importId &&
+            c.rowNumber === (c.invoice ? 6 : 5),
+        ),
+      )
+      assert.notEqual(results[0].importId, results[1].importId)
+      assert.equal(
+        (
+          await db.audit.findUniqueOrThrow({
+            where: { id: results[0].importId },
+          })
+        ).action,
+        'STATEMENT_IMPORT',
+      )
+      await api(
+        'cases/' + cases[0].id,
+        {
+          version: cases[0].version,
+          assignee: 'Admin',
+          note: 'Catatan disunting',
+        },
+        200,
+        'PATCH',
+      )
+      const edited = (await api('reconciliation?id=' + cases[0].id))[0]
+      assert.equal(edited.importId, results[0].importId)
+      assert.equal(edited.rowNumber, cases[0].rowNumber)
       assert(cases.every((c) => c.reference === '…' + ref.slice(-8)))
       const bulk = Array.from(
         { length: 100 },
         () => 'digiflazz,delivery,' + randomUUID() + ',123',
       ).join('\n')
-      assert.deepEqual(await post(path, { rows: bulk }), {
+      assert.deepEqual(counts(await post(path, { rows: bulk })), {
         matched: 0,
         discrepancies: 100,
         duplicates: 0,
       })
-      assert.deepEqual(await post(path, { rows: bulk }), {
+      assert.deepEqual(counts(await post(path, { rows: bulk })), {
         matched: 0,
         discrepancies: 0,
         duplicates: 100,
@@ -525,6 +601,15 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
           'DONE',
         )
         await assert.rejects(editions.tick(), RangeError)
+        const bad = await db.job.findUniqueOrThrow({ where: { kind } })
+        assert.equal(
+          (
+            await db.audit.findFirstOrThrow({
+              where: { action: 'EDITION_FAILED', target: bad.run },
+            })
+          ).changes.cause,
+          'INVALID_PERIOD',
+        )
         await editions.tick()
         assert.equal(
           (await db.job.findUnique({ where: { kind } })).state,
@@ -607,6 +692,98 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         await db.job.deleteMany({
           where: { kind: { in: [kind, pay, ...jobs.map((j) => j.kind)] } },
         })
+      }
+    },
+  )
+  await t.test(
+    'F87 slot webhook tetap tersedia saat polling lambat',
+    async () => {
+      const { Worker } = require('../dist/jobs/worker')
+      const { protect } = require('../dist/jobs/state')
+      const id = 'doku-' + randomUUID()
+      const kinds = [
+        'pay:' + randomUUID(),
+        'pay:' + randomUUID(),
+        'event:' + id,
+      ]
+      await db.providerEvent.create({
+        data: {
+          id,
+          provider: 'doku',
+          body: protect(JSON.stringify({ transaction: { status: 'PENDING' } })),
+          received: new Date(),
+        },
+      })
+      await db.job.createMany({
+        data: kinds.map((kind, i) => ({
+          kind,
+          provider: 'doku',
+          due: new Date(i),
+          ...(i
+            ? {}
+            : {
+                state: 'RUNNING',
+                lease: randomUUID(),
+                until: new Date(Date.now() + 60000),
+              }),
+        })),
+      })
+      try {
+        await new Worker().run()
+        assert(
+          (await db.providerEvent.findUniqueOrThrow({ where: { id } }))
+            .processed,
+        )
+        assert.equal(
+          (await db.job.findUniqueOrThrow({ where: { kind: kinds[1] } })).state,
+          'QUEUED',
+        )
+      } finally {
+        await db.job.deleteMany({ where: { kind: { in: kinds } } })
+        await db.providerEvent.delete({ where: { id } })
+      }
+    },
+  )
+  await t.test(
+    'F87 lease kelima kedaluwarsa dan antrean tanpa lease',
+    async () => {
+      const { Editions } = require('../dist/modules/operations/editions')
+      const kinds = ['edition:' + randomUUID(), 'edition:' + randomUUID()]
+      await db.job.createMany({
+        data: kinds.map((kind, i) => ({
+          kind,
+          state: 'RUNNING',
+          attempts: 4,
+          due: new Date(i),
+          result: [new Date().toISOString()],
+          ...(i ? {} : { lease: randomUUID(), until: new Date(0) }),
+        })),
+      })
+      try {
+        const q = (await api('reconciliation/queue')).find(
+          (q) => q.task === 'edition',
+        )
+        assert(q.waiting >= 2 && !q.running)
+        await new Editions().tick()
+        const failed = await db.job.findUniqueOrThrow({
+          where: { kind: kinds[0] },
+        })
+        assert.equal(failed.state, 'FAILED')
+        assert.equal(
+          (
+            await db.audit.findFirstOrThrow({
+              where: { action: 'EDITION_FAILED', target: failed.run },
+            })
+          ).changes.cause,
+          'LEASE_EXPIRED',
+        )
+        await new Editions().tick()
+        assert.equal(
+          (await db.job.findUniqueOrThrow({ where: { kind: kinds[1] } })).state,
+          'DONE',
+        )
+      } finally {
+        await db.job.deleteMany({ where: { kind: { in: kinds } } })
       }
     },
   )

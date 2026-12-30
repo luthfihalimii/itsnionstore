@@ -92,8 +92,10 @@ export class Reconciliation {
         WITH opened AS (
         INSERT INTO "Review" (id,identity,reason,"orderId","receiptId",blocks,opened,assignee)
         SELECT gen_random_uuid()::text,'SETTLEMENT_LATE:' || r.id,'SETTLEMENT_LATE',r."orderId",r.id,false,${now},'Admin keuangan'
-        FROM "Receipt" r WHERE r."orderId" IS NOT NULL AND r.currency='IDR' AND r."paidAt" <= ${new Date(+now - 48 * 60 * minute)}
+        FROM "Receipt" r WHERE r."monitorSettlement" AND r."orderId" IS NOT NULL AND r.currency='IDR' AND r."paidAt" <= ${new Date(+now - 48 * 60 * minute)}
         AND NOT EXISTS (SELECT 1 FROM "Settlement" s WHERE s."receiptId"=r.id)
+        AND NOT EXISTS (SELECT 1 FROM "Review" c WHERE c.identity='SETTLEMENT_LATE:' || r.id)
+        ORDER BY r."paidAt", r.id LIMIT 50
         ON CONFLICT (identity) DO NOTHING
         RETURNING id,"orderId","receiptId",assignee
         )

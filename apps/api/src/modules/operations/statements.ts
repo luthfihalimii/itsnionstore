@@ -153,6 +153,7 @@ export function compareStatement(b: Statement, req: AdminRequest) {
         id,
         source,
         referenceHint,
+        rowNumber: entry.index + 1,
         amount,
         local,
         reviewId,
@@ -160,19 +161,22 @@ export function compareStatement(b: Statement, req: AdminRequest) {
       })
     }
     if (reviews.length) await tx.review.createMany({ data: reviews })
-    if (rows.length) await tx.statementEntry.createMany({ data: rows })
     const counts = {
       matched: rows.length - reviews.length,
       discrepancies: reviews.length,
       duplicates: entries.length - rows.length,
     }
-    await audit(
+    const { id: importId } = await audit(
       tx,
       req.actor,
       'STATEMENT_IMPORT',
       hash(entries.map((e) => e.id).join()),
       counts,
     )
-    return counts
+    if (rows.length)
+      await tx.statementEntry.createMany({
+        data: rows.map((row) => ({ ...row, importId })),
+      })
+    return { ...counts, importId }
   })
 }
