@@ -17,6 +17,8 @@ interface CaseRow {
   channel?: string
   currency?: string
   reference?: string
+  importId?: number
+  rowNumber?: number
   paidAt?: string
   local?: string
   provider?: string
@@ -101,6 +103,7 @@ const path = computed(() =>
     <UButton v-if="!reconcile" @click="edit()">Buka kasus</UButton
     ><NuxtLink v-else to="/admin/laporan">Laporan</NuxtLink>
   </div>
+  <ReconciliationTools v-if="reconcile" @imported="load" />
   <div class="heading">
     <NuxtLink :to="path">Terbuka</NuxtLink
     ><NuxtLink :to="path + '?state=aged'">Lebih dari 15 menit</NuxtLink
@@ -138,6 +141,13 @@ const path = computed(() =>
         <p>
           {{ wib(c.opened) }} · {{ c.assignee || 'Belum ditugaskan' }} ·
           {{ c.resolved ? 'Selesai' : 'Terbuka' }}
+        </p>
+        <p v-if="c.importId">
+          <NuxtLink
+            :to="{ path: '/admin/audit', query: { importId: c.importId } }"
+            >Impor #{{ c.importId }}</NuxtLink
+          >
+          · baris {{ c.rowNumber }}
         </p>
         <p v-if="c.reference">
           {{ c.channel || 'Referensi' }} {{ c.reference }}

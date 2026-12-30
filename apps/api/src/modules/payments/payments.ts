@@ -134,7 +134,7 @@ export class Payments {
         },
       })
       await change(tx, o, 'CHECKOUT_STARTED', { paymentStartedAt: new Date() })
-      await queue(tx, 'pay:' + o.id, new Date(Date.now() + minute))
+      await queue(tx, 'pay:' + o.id, gateway, new Date(Date.now() + minute))
       return { o, requestId, gateway }
     })
     if (start.invalidBill) throw billChanged()

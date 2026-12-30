@@ -28,6 +28,7 @@ model Session {
 }
 
 model Audit {
+  entries StatementEntry[]
   id      Int      @id @default(autoincrement())
   actor   String
   action  String
@@ -111,6 +112,7 @@ model Reservation {
 }
 
 model Job {
+  provider String?
   manual   Boolean   @default(false)
   attempts Int       @default(0)
   kind     String    @id
@@ -280,6 +282,8 @@ model PaymentAttempt {
 }
 
 model Receipt {
+  monitorSettlement Boolean @default(true)
+  @@index([monitorSettlement,paidAt,id])
   gateway String @default("doku")
   refund      Refund?
   reviews     Review[]
@@ -316,6 +320,7 @@ model Delivery {
 }
 
 model Review {
+  statement StatementEntry?
   version   Int       @default(1)
   assignee  String?
   editor    String?
@@ -587,4 +592,20 @@ model ReportEdition {
   summary  Json
 
   @@unique([startDay, endDay, revision])
+}
+
+model StatementEntry {
+  importId Int?
+  importAudit Audit? @relation(fields:[importId], references:[id], onDelete:Restrict)
+  rowNumber Int?
+  @@index([importId])
+  referenceHint String?
+  id       String   @id
+  source   String
+  amount   BigInt
+  local    BigInt?
+  actor    String
+  at       DateTime @default(now())
+  reviewId String?  @unique
+  review   Review?  @relation(fields: [reviewId], references: [id], onDelete: Restrict)
 }

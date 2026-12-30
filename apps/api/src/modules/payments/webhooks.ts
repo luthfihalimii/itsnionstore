@@ -31,7 +31,7 @@ export async function record(
       ],
       skipDuplicates: true,
     })
-    if (created.count) await queue(tx, 'event:' + id)
+    if (created.count) await queue(tx, 'event:' + id, provider)
     else
       await tx.providerEvent.update({
         where: { id },

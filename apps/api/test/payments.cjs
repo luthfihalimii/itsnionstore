@@ -352,6 +352,32 @@ module.exports = async function payments(t, db, root, call, input, api) {
       } finally {
         digi.send = originalSend
       }
+      // F87: the first worker disappeared after sending, before releasing its lease.
+      const expired = new Date(Date.now() - 91000)
+      const initial = await db.delivery.update({
+        where: { orderId: o.id },
+        data: { lastSent: expired },
+      })
+      await db.job.update({
+        where: { kind: 'send:' + o.id },
+        data: {
+          state: 'RUNNING',
+          lease: randomUUID(),
+          due: expired,
+          until: expired,
+        },
+      })
+      const refs = []
+      digi.send = async (_, ref) => {
+        refs.push(ref)
+        return null
+      }
+      try {
+        await new Worker().run()
+      } finally {
+        digi.send = originalSend
+      }
+      assert.deepEqual(refs, [initial.ref])
       const delivery = await db.delivery.update({
         where: { orderId: o.id },
         data: { started: new Date(Date.now() - 901000) },
@@ -367,7 +393,7 @@ module.exports = async function payments(t, db, root, call, input, api) {
       await check(429)
       await db.delivery.update({
         where: { orderId: o.id },
-        data: { lastSent: new Date(Date.now() - 61000) },
+        data: { lastSent: new Date(Date.now() - 121000) },
       })
       await db.job.update({
         where: { kind: 'send:' + o.id },

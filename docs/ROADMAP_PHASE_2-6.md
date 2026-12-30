@@ -457,6 +457,10 @@ Kurangi dampak gangguan satu penyedia tanpa menambah risiko pengiriman atau peng
   - **Lingkup** — Aktifkan per kanal setelah kemampuan refund dan pemeriksaan status disetujui. Terapkan limit per transaksi dan harian. Verifikasi penerimaan, bukti gagal final serta ketiadaan pengiriman aktif. Sediakan jalur persetujuan manual.
   - **Uji penerimaan** — Dua permintaan bersamaan atau respons timeout tidak menghasilkan dua pengembalian. Tahan kasus tidak pasti dan cek referensi lama. Tampilkan dana kembali setelah provider mengonfirmasi penyelesaian.
 
+### Batch 2 · F87 dan F88 dalam simulasi lokal
+
+[Antrean dan rekonsiliasi](../README.md#f87-dan-f88--antrean-dan-rekonsiliasi) tersedia di panel admin. Uji pemulihan memakai referensi pengiriman lama. Dua impor serentak atas enam baris menghasilkan empat kecocokan, dua kasus dan enam duplikat yang diabaikan. Laporan resmi perlu dinormalisasi sebelum diimpor. Verifikasi pemetaan kolom per merchant, ambang 48 jam dan kapasitas antrean di staging sebelum rilis.
+
 ### Keputusan rilis Phase 6
 
 Simulasikan koneksi putus sesudah permintaan diterima, callback ganda dan hasil terlambat. Jika ada duplikasi atau bukti tidak cukup, hentikan tindakan otomatis, teruskan penerimaan notifikasi dan serahkan kasus ke admin.
