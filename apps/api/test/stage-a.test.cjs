@@ -268,6 +268,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
       await api('reports/' + path, undefined, 401)
     await api('reports/campaigns', undefined, 401)
     await api('reports/suppliers', undefined, 401)
+    await api('reports/supplier-overview', undefined, 401)
     await api('skus/' + randomUUID() + '/automation', {}, 401)
     await api('reports/contribution', undefined, 401)
     await api('reconciliation/queue', undefined, 401)

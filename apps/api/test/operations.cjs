@@ -52,6 +52,16 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         await new Telegram().tick()
         assert.equal(sent.length, 1)
         assert.match(sent[0], /Transaksi macet\n[1-9]\d* pesanan terbayar/)
+        await db.delivery.update({
+          where: delivery,
+          data: { started: new Date(Date.now() - 16 * 60000) },
+        })
+        await db.job.update({
+          where: { kind: 'telegram' },
+          data: { due: new Date(0) },
+        })
+        await new Telegram().tick()
+        assert.equal(sent.length, 1)
         assert(!sent[0].includes(old.invoice))
         assert(!sent[0].includes(old.destinationMasked))
         assert.deepEqual(

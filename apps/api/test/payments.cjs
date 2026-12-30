@@ -464,7 +464,7 @@ module.exports = async function payments(t, db, root, call, input, api) {
   )
   await t.test(
     'F81 pilihan manual, versi, isolasi supplier dan cek referensi lama',
-    async () => {
+    async (ctx) => {
       const nusa = require('../dist/modules/fulfillment/nusa')
       const where = { code: 'GAME170' }
       const sku = await db.sku.update({
@@ -481,15 +481,81 @@ module.exports = async function payments(t, db, root, call, input, api) {
         env.DOKU_SANDBOX = 'false'
       }
       const offer = { skuId_provider: { skuId: sku.id, provider: 'nusademo' } }
-      await db.supplierOffer.update({ where: offer, data: { region: 'SG' } })
+      const overview = () => api('reports/supplier-overview')
+      const aged = await db.delivery.findFirstOrThrow({
+        where: {
+          finished: null,
+          started: { lt: new Date(Date.now() - 86400000) },
+          order: { supplier: 'digiflazz' },
+        },
+      })
+      const before = (await overview()).providers.find(
+        (p) => p.provider === 'digiflazz',
+      )
+      assert.equal(before.status, 'Perlu verifikasi')
+      // Isolate the offer tests from F18's unresolved delivery.
+      const setStart = (started) =>
+        db.delivery.update({
+          where: { orderId: aged.orderId },
+          data: { started },
+        })
+      ctx.after(() => setStart(aged.started))
+      await setStart(new Date(Date.now() - 60000))
+      const summary = await overview()
+      assert.equal(
+        summary.providers.find((p) => p.provider === 'digiflazz').stats.pending,
+        (before.stats?.pending ?? 0) + 1,
+      )
+      assert.equal(summary.recommended, 'nusademo')
+      const alternate = summary.offers.find((o) => o.provider === 'nusademo')
+      assert.equal(alternate.contribution, '3000')
+      assert.equal(alternate.history[0].cost, '32000')
+      const account = await db.account.findUniqueOrThrow({
+        where: { supplier: 'nusademo' },
+      })
+      const updateWallet = (data) =>
+        db.account.update({ where: { supplier: 'nusademo' }, data })
+      await updateWallet({ catalogAt: new Date(0) })
+      assert.equal((await overview()).recommended, 'digiflazz')
+      await updateWallet({ catalogAt: account.catalogAt, enabled: false })
+      assert.equal(
+        (await overview()).providers.find((p) => p.provider === 'nusademo')
+          .status,
+        'Dihentikan sementara',
+      )
+      await updateWallet({ enabled: true })
+      await db.supplierOffer.update({ where: offer, data: { bonus: 1 } })
+      assert.equal((await overview()).recommended, null)
+      await db.supplierOffer.update({
+        where: offer,
+        data: { bonus: 0, region: 'SG' },
+      })
+      assert.equal((await overview()).recommended, null)
       await pick('nusademo', sku.version, false, 409)
       await db.supplierOffer.update({ where: offer, data: { region: 'ID' } })
+      await db.supplierPrice.create({
+        data: {
+          provider: 'nusademo',
+          code: 'NUSA-170-ID',
+          cost: 28000,
+          at: new Date(),
+        },
+      })
+      assert.equal((await overview()).recommended, 'digiflazz')
       const { version } = await pick('nusademo', sku.version)
       await pick('digiflazz', sku.version, false, 409)
       const { Scheduler } = require('../dist/modules/catalog/sync')
       const sync = await api('catalog/sync', {}, 202)
       await new Scheduler().work('catalog')
       assert.equal((await api('catalog/sync/' + sync.id)).state, 'DONE')
+      const updated = (await overview()).offers.find(
+        (o) => o.provider === 'nusademo',
+      )
+      assert.equal(updated.spike, true)
+      assert.deepEqual(
+        updated.history.map((h) => h.cost),
+        ['32000', '28000', '32000'],
+      )
       const catalog = await api('skus')
       const publicProduct = await call('products/arena')
       const publicChoice = publicProduct.choices.find((c) => c.skuId === sku.id)

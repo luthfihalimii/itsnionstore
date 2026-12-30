@@ -26,7 +26,7 @@ async function publish(tx: Tx, rows: ReturnType<typeof row>[], at: Date) {
  IS DISTINCT FROM (excluded.name,excluded.brand,excluded.category,excluded.cost,excluded.buyer,excluded.seller,excluded.stock,excluded.start,excluded."end",true)
  RETURNING version)
  SELECT count(*) FILTER (WHERE version=1)::int AS added,count(*) FILTER (WHERE version>1)::int AS changed FROM updated`
-  if (pilot) await seedOffers(tx)
+  if (pilot) await seedOffers(tx, at)
   const missing =
     await tx.$executeRaw`UPDATE "Sku" SET present=false,version=version+1 WHERE present AND code NOT IN (SELECT jsonb_array_elements_text(${JSON.stringify(rows.map((r) => r.code))}::jsonb))`
   await tx.sku.updateMany({ where: { present: true }, data: { synced: at } })

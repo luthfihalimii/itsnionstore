@@ -56,7 +56,57 @@ module.exports = async (t, db, api) => {
             rows.reduce((sum, r) => sum + r[key], 0),
           )
       }
+      const overview = await api('reports/supplier-overview')
+      const primary = overview.providers.find(
+        (p) => p.provider === 'digiflazz',
+      ).stats
+      const cutoff = new Date(Date.parse(overview.at) - 86400000)
+      const deliveries = await db.delivery.findMany({
+        where: {
+          started: { gte: cutoff, lt: new Date(overview.at) },
+          order: { supplier: 'digiflazz' },
+        },
+        select: {
+          order: {
+            select: { supplierCode: true, _count: { select: { lines: true } } },
+          },
+        },
+      })
+      assert(deliveries.some((d) => d.order.supplierCode.startsWith('BILL-')))
+      assert.equal(
+        primary.count,
+        deliveries.reduce((n, d) => n + Math.max(1, d.order._count.lines), 0),
+      )
       assert(!JSON.stringify(report).includes('001234567'))
+    },
+  )
+  await t.test(
+    'F85 gangguan terisolasi dan kesalahan input tidak memengaruhi bukti',
+    async () => {
+      const { health } = require('../dist/modules/operations/suppliers')
+      const rows = await performanceRows(
+        Prisma.sql`
+      SELECT supplier, 'GAME170' AS sku, timestamp '2026-01-01' AS started,
+        timestamp '2026-01-01' + i * interval '1 second' AS finished,
+        CASE WHEN i=6 OR (supplier='nusademo' AND i>2) THEN 'FAILED' ELSE 'SUCCESS' END AS status,
+        CASE WHEN i=6 THEN ARRAY['INPUT_ERROR'] WHEN supplier='nusademo' AND i>2 THEN ARRAY['SUPPLIER_FAILED'] ELSE ARRAY[]::text[] END AS reasons
+      FROM generate_series(1,6) i CROSS JOIN (VALUES ('digiflazz'),('nusademo')) s(supplier)
+    `,
+        new Date(),
+        true,
+        true,
+      )
+      const wallet = { enabled: true, valid: true, catalogValid: true }
+      const nusa = rows.find((r) => r.supplier === 'Nusa Demo')
+      assert.equal(nusa.avgMs, 3500)
+      assert.equal(health(wallet, nusa), 'Terganggu')
+      assert.equal(
+        health(
+          wallet,
+          rows.find((r) => r.supplier === 'Simulasi'),
+        ),
+        'Normal',
+      )
     },
   )
   await t.test(
@@ -201,10 +251,65 @@ module.exports.alerts = async (t, db) => {
         await bot.tick()
         assert.equal(messages.length, 5)
         assert.match(messages.at(-1).json.text, /Layanan pulih/)
+        for (const enabled of [false, true]) {
+          await db.account.update({ where, data: { enabled } })
+          await db.job.update({
+            where: job,
+            data: {
+              due: new Date(0),
+              result: { state: 'DigiFlazz terganggu', sent: 0 },
+            },
+          })
+          await bot.tick()
+          const cleared = await db.job.findUniqueOrThrow({ where: job })
+          assert.equal(cleared.result.state, '')
+          assert.doesNotMatch(
+            messages.at(-1).json.text,
+            /Layanan pulih|perlu verifikasi/,
+          )
+          const count = messages.length
+          await retry()
+          await bot.tick()
+          assert.equal(messages.length, count)
+        }
         assert.equal(
           (await db.job.findUniqueOrThrow({ where: job })).state,
           'DONE',
         )
+        let status = 'Terganggu'
+        ctx.mock.method(
+          require('../dist/modules/operations/suppliers'),
+          'health',
+          () => status,
+        )
+        const tick = async () => {
+          await retry()
+          await bot.tick()
+        }
+        await tick()
+        assert.match(messages.at(-1).json.text, /DigiFlazz terganggu/)
+        status = 'Perlu verifikasi'
+        await tick()
+        assert.match(
+          messages.at(-1).json.text,
+          /Status DigiFlazz · Perlu verifikasi/,
+        )
+        const count = messages.length
+        await tick()
+        assert.equal(messages.length, count)
+        status = 'Normal'
+        fail = true
+        await tick()
+        assert.equal(
+          (await db.job.findUniqueOrThrow({ where: job })).result
+            .recoveryPending,
+          true,
+        )
+        fail = false
+        await tick()
+        assert.match(messages.at(-1).json.text, /Layanan pulih/)
+        await tick()
+        assert.equal(messages.length, count + 2)
       } finally {
         process.env.SUPPLIER = 'fixture'
         delete process.env.TELEGRAM_BOT_TOKEN
