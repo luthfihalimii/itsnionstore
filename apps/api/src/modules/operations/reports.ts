@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, Get, Query } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { db, type Tx } from '../../db'
-import { balance } from '../catalog/rules'
+import { balance, view } from '../catalog/rules'
 import { fixture } from '../catalog/provider'
 import { minute } from '../../jobs/state'
 
@@ -52,12 +52,13 @@ type Entry = {
   estimated: boolean
   reference: string
 }
-const costs = {
+export const costs = {
   lines: {
     where: { status: 'SUCCESS' },
     orderBy: { position: 'asc' },
     select: {
       supplierCode: true,
+      category: true,
       actualCost: true,
       total: true,
       discount: true,
@@ -75,6 +76,7 @@ const costs = {
         where: { currency: 'IDR' },
         select: {
           primary: true,
+          channel: true,
           settlements: {
             orderBy: { id: 'desc' },
             take: 1,
@@ -86,35 +88,42 @@ const costs = {
   },
 } satisfies Prisma.OrderSelect
 type CostRow = Prisma.OrderGetPayload<{ select: typeof costs }>
-function sales(o: CostRow) {
+export function sales(o: CostRow) {
   return o.lines.length
     ? o.lines.reduce((sum, l) => sum + l.total, 0n)
     : o.total
 }
-function contribution(o: CostRow) {
+export function contribution(o: CostRow) {
   const cost = o.delivery?.actualCost
   const funds = o.payment?.receipts ?? []
-  const fee = funds.reduce(
-    (sum, r) => sum + (r.settlements[0]?.fee ?? (r.primary ? o.fee : 0n)),
+  const primary = funds.find((r) => r.primary)
+  const estimatedFee = primary && !primary.settlements.length ? o.fee : 0n
+  const actualFee = funds.reduce(
+    (sum, r) => sum + (r.settlements[0]?.fee ?? 0n),
     0n,
   )
+  const commission = ['PENDING', 'VALID', 'PAID'].includes(
+    o.commissionState ?? '',
+  )
+    ? o.commission
+    : 0n
   return {
+    actualFee,
+    estimatedFee,
+    channel: primary?.channel,
+    commission,
     estimated: funds.some((r) => !r.settlements.length),
     value:
-      cost == null || !funds.some((r) => r.primary)
+      cost == null || !primary
         ? null
-        : sales(o) -
-          cost -
-          fee -
-          (['PENDING', 'VALID', 'PAID'].includes(o.commissionState ?? '')
-            ? o.commission
-            : 0n),
+        : sales(o) - cost - actualFee - estimatedFee - commission,
   }
 }
-async function report(tx: Tx, q: Filters, at: Date) {
+export async function report(tx: Tx, q: Filters, at: Date) {
   const period = range(q, today(at))!
   const category = q.category || undefined
   const entries: Entry[] = []
+  let feeDifference = 0n
   const order = { invoice: true, supplierCode: true, fee: true } as const
   const receipts = await tx.receipt.findMany({
     where: {
@@ -163,7 +172,7 @@ async function report(tx: Tx, q: Filters, at: Date) {
         at: r.paidAt,
         value: r.amount,
       })
-      if (!s && o)
+      if (!s && o && r.primary)
         entries.push({
           ...base,
           metric: 'estimated',
@@ -172,8 +181,10 @@ async function report(tx: Tx, q: Filters, at: Date) {
           estimated: true,
         })
     }
-    if (s && within(s.settledAt))
+    if (s && within(s.settledAt)) {
+      feeDifference += s.fee - (r.primary && o ? o.fee : 0n)
       entries.push({ ...base, metric: 'fees', at: s.settledAt, value: s.fee })
+    }
     if (r.refund?.confirmed && within(r.refund.confirmed))
       entries.push({
         ...base,
@@ -213,13 +224,15 @@ async function report(tx: Tx, q: Filters, at: Date) {
         { ...base, sku: l.supplierCode, metric: 'sales', value: l.total },
         { ...base, sku: l.supplierCode, metric: 'cost', value: l.actualCost },
       )
+    const { value, estimated } = contribution(o)
     entries.push({
       ...base,
       metric: 'contribution',
       sku: o.lines.length
         ? o.lines.map((l) => l.supplierCode).join(' + ')
         : base.sku,
-      ...contribution(o),
+      value,
+      estimated,
     })
   }
   const cases = await tx.review.findMany({
@@ -254,6 +267,7 @@ async function report(tx: Tx, q: Filters, at: Date) {
   return {
     at,
     totals,
+    feeDifference,
     estimated: entries.some((e) => e.metric === 'contribution' && e.estimated),
     entries,
   }
@@ -340,6 +354,14 @@ export class Reports {
       async (tx) => {
         const at = new Date()
         const { totals, estimated } = await report(tx, {}, at)
+        const funds = await balance(tx)
+        const skus = await tx.sku.findMany({
+          where: { productId: { not: null } },
+        })
+        const available =
+          !funds.valid || !funds.catalogValid
+            ? null
+            : skus.filter((s) => view(s, funds).available).length
         const days = Array.from({ length: 7 }, (_, i) =>
           today(new Date(+at - (6 - i) * 86400000)),
         )
@@ -349,7 +371,7 @@ export class Reports {
         >`
         SELECT to_char(d.finished + interval '7 hours','YYYY-MM-DD') AS day,sum(CASE WHEN o."fulfillmentStatus"='PARTIAL' THEN (SELECT sum(l.total) FROM "OrderLine" l WHERE l."orderId"=o.id AND l.status='SUCCESS') ELSE o.total END)::bigint AS total,count(*)::int AS count
         FROM "Order" o JOIN "Delivery" d ON d."orderId"=o.id
-        WHERE o."fulfillmentStatus" IN ('SUCCESS','PARTIAL') AND d.finished>=${period.gte} AND d.finished<${period.lt} GROUP BY 1`
+        WHERE o."fulfillmentStatus" IN ('SUCCESS','PARTIAL') AND d.finished>=${period.gte.toISOString()}::timestamp AND d.finished<${period.lt.toISOString()}::timestamp GROUP BY 1`
         const chart = days.map(
           (day) =>
             sales.find((r) => r.day === day) ?? { day, total: 0n, count: 0 },
@@ -358,7 +380,10 @@ export class Reports {
           at,
           chart,
           day: today(at),
-          balance: { ...(await balance(tx)), fixture: fixture() },
+          balance: { ...funds, fixture: fixture() },
+          available,
+          mapped: skus.length,
+          cases: totals.cases,
           pending: await tx.order.count({ where: pending }),
           aged: await tx.review.count({ where: aged(at) }),
           refunds: await tx.refund.count({ where: openRefund }),

@@ -333,57 +333,65 @@ Bantu pemilik mengenali produk merugi, saldo hampir habis dan gangguan supplier 
 
 ### Daftar pekerjaan
 
-- [ ] **F71 · Harga jual dinamis** · Tinggi
+- [x] **F71 · Harga jual dinamis** · Tinggi
   - **Prasyarat** — F04, F27, F74.
   - **Lingkup** — Admin menetapkan batas perubahan, kontribusi minimum, pembulatan dan pengecualian. Jalankan simulasi pada data lama terlebih dahulu. Catat alasan dan harga sebelum serta sesudah setiap perubahan.
   - **Uji penerimaan** — Lonjakan modal di luar batas menahan SKU untuk pemeriksaan. Invoice lama tidak berubah. Mematikan aturan mengembalikan pengaturan manual tanpa mengabaikan perlindungan margin.
 
-- [ ] **F72 · Penonaktifan SKU otomatis** · Tinggi
+- [x] **F72 · Penonaktifan SKU otomatis** · Tinggi
   - **Prasyarat** — F06, F73.
   - **Lingkup** — Tetapkan ambang kegagalan per SKU, ukuran sampel minimum, waktu tunggu dan syarat pembukaan kembali. Bedakan gangguan supplier dari kesalahan input pelanggan.
   - **Uji penerimaan** — Satu kegagalan pada volume kecil tidak menutup produk. Lonjakan kegagalan terkonfirmasi menahan checkout baru. Pemulihan otomatis tidak mengaktifkan produk yang dimatikan admin.
 
-- [ ] **F73 · Kinerja supplier** · Tinggi
+- [x] **F73 · Kinerja supplier** · Tinggi
   - **Prasyarat** — F17, F18, F28.
   - **Lingkup** — Kelompokkan tingkat sukses, kegagalan, umur pending dan waktu pengiriman persentil ke-95 per supplier, SKU dan periode. Tampilkan jumlah sampel dan penyebab gangguan.
   - **Uji penerimaan** — Dari 100 order, 92 sukses, 3 gagal final dan 5 pending harus terlihat terpisah. Cek status berulang tidak menambah jumlah order. Durasi diukur dari pengiriman awal sampai hasil akhir.
 
-- [ ] **F74 · Analisis kontribusi per SKU** · Tinggi
+- [x] **F74 · Analisis kontribusi per SKU** · Tinggi
   - **Prasyarat** — F27, F28.
   - **Lingkup** — Perluas laporan MVP dengan perbandingan antarperiode, kanal, kategori, SKU dan kampanye. Bedakan biaya aktual dan estimasi. Identifikasi produk beromzet tinggi dengan kontribusi negatif.
   - **Uji penerimaan** — Tampilkan simulasi penjualan Rp24.500 dengan diskon toko Rp1.000, modal Rp22.000 dan biaya aktual Rp600. Kontribusi Rp900. Klik angka untuk menelusuri data sumber.
 
-- [ ] **F75 · Analitik pelanggan** · Sedang
+- [x] **F75 · Analitik pelanggan** · Sedang
   - **Prasyarat** — F35, F37, F60.
   - **Lingkup** — Kelompokkan pelanggan menurut bulan pembelian sukses pertama dan ukur pembelian kembali dalam 30 hari. Tampilkan kelompok tamu secara terpisah dan jelaskan keterbatasan identifikasi.
   - **Uji penerimaan** — Pembelian sukses kedua oleh akun sama dihitung satu pelanggan kembali. Order gagal tidak dihitung. Akun yang belum melewati 30 hari tidak masuk kelompok evaluasi lengkap.
 
-- [ ] **F76 · Perkiraan kebutuhan deposit** · Sedang
+- [x] **F76 · Perkiraan kebutuhan deposit** · Sedang
   - **Prasyarat** — F05, F27, F73.
   - **Lingkup** — Mulai dari rata-rata penggunaan saldo per hari dan jam, bedakan hari biasa dan akhir pekan bila cukup data. Tampilkan perkiraan waktu saldo habis, kisaran kebutuhan serta usia data.
   - **Uji penerimaan** — Uji ulang terhadap data historis dan tampilkan selisih prediksi. Jika riwayat minim atau saldo usang, tampilkan data belum cukup. Sistem tidak memindahkan dana otomatis.
 
-- [ ] **F77 · Deteksi transaksi tidak wajar** · Tinggi
+- [x] **F77 · Deteksi transaksi tidak wajar** · Tinggi
   - **Prasyarat** — F22, F23, F28.
   - **Lingkup** — Gunakan aturan yang bisa dijelaskan, misalnya frekuensi percobaan atau perubahan tujuan yang tidak wajar. Mulai dengan penandaan untuk ditinjau. Catat alasan, hasil dan koreksi admin.
   - **Uji penerimaan** — Skenario uji membuka satu kasus meski sinyal berulang. Admin bisa menandai salah deteksi. Peringatan tidak otomatis menyita dana, membuat refund atau mengirim ulang produk.
 
-- [ ] **F78 · Laporan keuangan terjadwal** · Sedang
+- [x] **F78 · Laporan keuangan terjadwal** · Sedang
   - **Prasyarat** — F27, F28, F74.
   - **Lingkup** — Buat ringkasan harian dan mingguan WIB dengan penerimaan, modal, biaya, refund dan selisih. Sediakan unduhan dengan kontrol akses dan riwayat revisi.
   - **Uji penerimaan** — Pekerjaan yang dijalankan ulang tidak menggandakan laporan atau notifikasi. Settlement terlambat menghasilkan revisi bernomor dan jejak perubahan.
 
-- [ ] **F79 · Bot Telegram untuk admin** · Tinggi
+- [x] **F79 · Bot Telegram untuk admin** · Tinggi
   - **Prasyarat** — F05, F21, F23.
   - **Lingkup** — Izinkan kanal admin terdaftar menerima peringatan saldo menipis, transaksi macet dan pemulihan layanan. Kelompokkan insiden serupa serta sediakan tautan ke panel yang memerlukan login.
   - **Uji penerimaan** — Sepuluh event dari insiden sama menghasilkan satu rangkuman sesuai masa jeda. Bot tidak menampilkan tujuan pembeli, kode voucher atau kemampuan mencairkan dana. Kegagalan bot tidak menghambat order.
 
-- [ ] **F80 · Dashboard kesehatan bisnis** · Sedang
+- [x] **F80 · Dashboard kesehatan bisnis** · Sedang
   - **Prasyarat** — F21, F73, F74.
   - **Lingkup** — Satukan ketersediaan produk, tingkat sukses, umur kasus tertua, saldo, kontribusi dan waktu terakhir data diperbarui. Setiap indikator membuka daftar sumber.
   - **Uji penerimaan** — Hentikan salah satu sumber data. Kartu menandai data usang dan mempertahankan nilai terakhir. Jumlah kasus dan kontribusi cocok dengan laporan pada rentang tanggal yang sama.
 
 ### Keputusan rilis Phase 5
+
+**[Batch 3–5 · F75–F78 dan F80](../README.md#batch-35--kesehatan-toko-dan-laporan-admin) · 29 Desember 2026** — Seluruh 84 tes lokal lulus dengan PostgreSQL dan Chromium. Uji mencakup pembelian ulang, prediksi deposit, koreksi salah deteksi, revisi settlement, unduhan CSV dan tampilan saat sumber data gagal. Agregasi F73 terhadap 100.000 sampel sintetis dengan 10 SKU mengembalikan 10 baris (1.811 byte JSON). Uji beban staging dan kalibrasi ambang aktivitas masih diperlukan.
+
+**[Batch 2 · F71 dan F72](../README.md#batch-2--harga-dinamis-dan-gangguan-sku) · 29 Desember 2026** — Hanya simulasi lokal penuh. Seluruh 81 tes lulus dengan PostgreSQL dan Chromium. Harga Rp24.500 berubah menjadi Rp25.000 setelah pratinjau, lalu kembali ke markup manual. Lonjakan modal menahan checkout tanpa mengubah invoice lama. Dua kegagalan terkonfirmasi memicu penahanan pada ambang uji, sementara kesalahan input dikecualikan. Pemulihan tidak menyalakan SKU yang dimatikan admin. Kalibrasi ambang dan validasi penyebab gangguan diperlukan sebelum perluasan ke penyedia eksternal.
+
+**[Batch 1 · F73, F74 dan F79](../README.md#batch-1--analitik-operasional-dan-peringatan-admin) · 29 Desember 2026** — Seluruh 77 tes lokal lulus dengan PostgreSQL dan Chromium. Dari 100 sampel pengiriman, laporan memisahkan 92 sukses, 3 gagal dan 5 pending. Contoh kontribusi menghasilkan Rp900. Total per SKU, kategori, kanal dan kampanye cocok dengan laporan keuangan pada data uji. Sepuluh pemeriksaan serentak untuk insiden yang sama menghasilkan satu pesan simulasi.
+
+Sebelum rilis, cocokkan laporan dengan catatan manual di staging dan uji pengiriman serta pemulihan pada kanal Telegram privat admin. Bot nonaktif secara bawaan dan selama simulasi supplier.
 
 Admin dapat menjelaskan dan membatalkan setiap perubahan otomatis. Ketika data usang, hentikan perubahan baru, pertahankan pengamanan saldo dan harga, serta beri tahu operator.
 

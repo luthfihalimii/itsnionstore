@@ -1,0 +1,13 @@
+**
+!package.json
+!deploy/entrypoint.sh
+!bun.lock
+!apps/api/package.json
+!apps/web/package.json
+!apps/api/tsconfig.json
+!apps/api/src/**
+!apps/api/prisma/schema.prisma
+!apps/api/prisma/migrations/**
+!packages/shared/package.json
+!packages/shared/index.ts
+**/.env*

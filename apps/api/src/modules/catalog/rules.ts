@@ -4,11 +4,17 @@ import type { Specification } from '@topup/shared'
 import type { Sku, Account } from '@prisma/client'
 import { ConflictException } from '@nestjs/common'
 import { amount, type Tx } from '../../db'
-export function price(s: Pick<Sku, 'cost' | 'markup' | 'mode'>) {
+export function price(
+  s: Pick<Sku, 'cost' | 'markup' | 'mode'> &
+    Partial<Pick<Sku, 'autoTotal' | 'autoMargin'>>,
+) {
   const total =
+    s.autoTotal ??
     s.cost + (s.mode === 'RP' ? s.markup : (s.cost * s.markup + 9999n) / 10000n)
   const fee = amount('CHANNEL_FEE'),
-    minimum = amount('MIN_MARGIN'),
+    floor = amount('MIN_MARGIN'),
+    margin = BigInt(s.autoMargin ?? 0),
+    minimum = margin > floor ? margin : floor,
     contribution = total - fee - s.cost
   return {
     total,
@@ -97,6 +103,11 @@ export function view(
     }
   }
   if (!s.active) reasons.push('Nonaktif di toko')
+  if (s.priceHeld)
+    reasons.push('Perubahan harga melewati batas. Periksa harga.')
+  else if (s.autoMargin && s.autoCost !== s.cost)
+    reasons.push('Harga menunggu perhitungan ulang')
+  if (s.heldUntil) reasons.push('Gangguan supplier terkonfirmasi')
   if (p.total > amount('MAX_TOTAL')) reasons.push('Melebihi batas transaksi')
   if (!s.productId || !s.label) reasons.push('Belum dipetakan')
   if (!s.present || !s.buyer || !s.seller)

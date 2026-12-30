@@ -14,6 +14,11 @@ Object.assign(process.env, {
   DATABASE_URL: url.href,
   WEB_ORIGIN: 'http://127.0.0.1:3107',
   SUPPLIER: 'fixture',
+  FIXTURE_GAME85_COST: '',
+  FIXTURE_GAME85_FAILURE: 'false',
+  DOKU_SANDBOX: 'false',
+  DOKU_CLIENT_ID: randomUUID(),
+  DOKU_SECRET: randomUUID(),
   TRUSTED_PROXY_IP: '127.0.0.1',
   NICKNAME_GAMES: 'tes-browser:demo:optional',
   GGAPI_KEY: randomUUID(),
@@ -145,10 +150,48 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await db.$executeRawUnsafe('DROP SCHEMA "' + schema + '" CASCADE')
     await db.$disconnect()
   })
+  await t.test(
+    'DOKU Sandbox menolak skema simulasi lokal dan rahasia kosong',
+    async () => {
+      const secret = process.env.DOKU_SECRET
+      try {
+        process.env.DOKU_SANDBOX = 'true'
+        process.env.DOKU_SECRET = ''
+        assert.throws(
+          require('../dist/modules/payments/doku').configure,
+          /DOKU_SECRET/,
+        )
+        process.env.DOKU_SECRET = secret
+        await assert.rejects(createApp(false), /database terpisah/)
+      } finally {
+        process.env.DOKU_SECRET = secret
+        process.env.DOKU_SANDBOX = 'false'
+      }
+    },
+  )
   const trusts = app.getHttpAdapter().getInstance().get('trust proxy fn')
   assert.ok(trusts('127.0.0.1'))
   assert.ok(!trusts('192.0.2.1'))
   await app.listen(0, '127.0.0.1')
+  await t.test(
+    'Kesiapan API mengikuti koneksi database tanpa membuka detail',
+    async (t) => {
+      const url = (await app.getUrl()) + '/api/v1/health'
+      const ready = await fetch(url)
+      assert.equal(ready.status, 200)
+      assert.deepEqual(await ready.json(), { ok: true })
+      const query = db.$queryRaw
+      t.after(() => {
+        db.$queryRaw = query
+      })
+      db.$queryRaw = async () => {
+        throw Error('private-db-detail')
+      }
+      const down = await fetch(url)
+      assert.equal(down.status, 503)
+      assert.doesNotMatch(await down.text(), /private-db-detail/)
+    },
+  )
   const root = (await app.getUrl()) + '/api/v1/admin/'
   const cookies = {},
     headers = {
@@ -220,11 +263,17 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('content/media', {}, 401)
     await api('loyalty', undefined, 401)
     await api('loyalty/policy', {}, 401)
+    for (const path of ['customers', 'deposit', 'editions', 'editions/1'])
+      await api('reports/' + path, undefined, 401)
     await api('reports/campaigns', undefined, 401)
+    await api('reports/suppliers', undefined, 401)
+    await api('skus/' + randomUUID() + '/automation', {}, 401)
+    await api('reports/contribution', undefined, 401)
     await api('store/campaigns', { code: 'promo-uji' }, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)
     assert.equal((await api('me')).email, email)
   })
+  await require('./analytics.cjs').alerts(t, db)
   await t.test('G.1 konten, versi, draf dan unggah R2', async () => {
     const article = {
       slug: 'contoh',
@@ -494,6 +543,9 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   })
   await require('./bundles.cjs')(t, db, api, guest.call, password)
   await require('./bills.cjs')(t, db, api, guest.call, password, mail)
+  await require('./analytics.cjs')(t, db, api)
+  await require('./automation.cjs')(t, db, api, worker)
+  await require('./insights.cjs')(t, db, api, password)
   await api('auth/logout', {}, 201)
   if (process.env.BROWSER_TEST) {
     await db.sku.updateMany({

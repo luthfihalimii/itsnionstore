@@ -1,27 +1,28 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import type { Order } from '@prisma/client'
 import { setting } from '../../db'
-import { fixture } from '../catalog/provider'
+import { fixture, localPayments } from '../catalog/provider'
+import { simulationCase } from '../fulfillment/digiflazz'
 import { key } from '../auth/security'
 
 export function configure() {
   const dataKey = key('PROVIDER_DATA_KEY')
   if (dataKey.equals(key()) || dataKey.equals(key('DESTINATION_KEY')))
     throw Error('Pisahkan kunci provider')
-  if (!fixture()) {
+  if (!['', 'true', 'false'].includes(process.env.DOKU_SANDBOX ?? ''))
+    throw Error('DOKU_SANDBOX')
+  if (!localPayments()) {
     if (process.env.NODE_ENV === 'production')
       throw Error('Integrasi Tahap C hanya untuk sandbox')
-    for (const k of [
-      'DOKU_CLIENT_ID',
-      'DOKU_SECRET',
-      'DIGIFLAZZ_WEBHOOK_SECRET',
-    ])
-      setting(k)
+    for (const name of ['DOKU_CLIENT_ID', 'DOKU_SECRET'])
+      if (!setting(name).trim()) throw Error(name)
   }
+  if (!fixture()) setting('DIGIFLAZZ_WEBHOOK_SECRET')
 }
-export const client = () => (fixture() ? 'fixture' : setting('DOKU_CLIENT_ID'))
+export const client = () =>
+  localPayments() ? 'fixture' : setting('DOKU_CLIENT_ID')
 export function secret(provider: 'doku' | 'digiflazz') {
-  return fixture()
+  return (provider === 'doku' ? localPayments() : fixture())
     ? createHmac('sha256', key('PROVIDER_DATA_KEY')).update(provider).digest()
     : setting(provider === 'doku' ? 'DOKU_SECRET' : 'DIGIFLAZZ_WEBHOOK_SECRET')
 }
@@ -94,7 +95,7 @@ export function safeUrl(value: string, invoice: string) {
   if (
     url.username ||
     url.password ||
-    !(fixture()
+    !(localPayments()
       ? url.href === setting('WEB_ORIGIN') + '/simulasi/' + invoice
       : url.origin === 'https://sandbox.doku.com' &&
         url.pathname.startsWith('/checkout-link-v2/'))
@@ -104,9 +105,9 @@ export function safeUrl(value: string, invoice: string) {
 }
 export async function createSession(o: Order, id: string) {
   const origin = setting('WEB_ORIGIN')
-  if (fixture())
+  if (localPayments())
     return { url: origin + '/simulasi/' + o.invoice, expiresAt: o.expiresAt }
-  if (o.billId) throw Error('Tagihan hanya untuk simulasi.')
+  if (o.billId || simulationCase(o)) throw Error('Produk hanya untuk simulasi.')
   const callback = origin + '/invoice/' + o.invoice
   const minutes = Math.ceil((+o.expiresAt - Date.now()) / 60000)
   if (minutes < 1 || !Number.isSafeInteger(Number(o.total)))
@@ -149,7 +150,7 @@ export interface Notification {
   emoney_payment?: { approval_code?: string }
 }
 export async function check(o: Order, id: string): Promise<Notification> {
-  if (fixture())
+  if (localPayments())
     return {
       order: {
         invoice_number: o.invoice,
@@ -160,6 +161,6 @@ export async function check(o: Order, id: string): Promise<Notification> {
         status: o.expiresAt <= new Date() ? 'EXPIRED' : 'PENDING',
       },
     }
-  if (o.billId) throw Error('Tagihan hanya untuk simulasi.')
+  if (o.billId || simulationCase(o)) throw Error('Produk hanya untuk simulasi.')
   return request('/orders/v1/status/' + encodeURIComponent(o.invoice), id)
 }

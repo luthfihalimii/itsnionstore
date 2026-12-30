@@ -1,3 +1,4 @@
+import { refreshEdition } from '../operations/editions'
 import { releaseDiscounts } from '../loyalty/rewards'
 import { randomUUID } from 'node:crypto'
 import { db, type Tx } from '../../db'
@@ -84,6 +85,7 @@ export async function receive(
       eventId,
     },
   })
+  if (currency === 'IDR') await refreshEdition(tx, paidAt)
   if (!o || !primary) {
     await review(
       tx,

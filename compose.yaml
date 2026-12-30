@@ -1,0 +1,79 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+x-api: &api
+  image: localhost/itsnion-api:${API_TAG:-local}
+  logging: *logging
+
+services:
+  db:
+    image: docker.io/library/postgres:17.12-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: store
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}"
+      STORE_PASSWORD: "${STORE_PASSWORD:?}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro,z
+    healthcheck:
+      test: ["CMD-SHELL", 'PGPASSWORD="$$STORE_PASSWORD" psql -h 127.0.0.1 -U store -d store -c "SELECT 1" >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  migrate:
+    pull_policy: never
+    <<: *api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      STORE_PASSWORD: "${STORE_PASSWORD:?}"
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
+
+  api:
+    <<: *api
+    build: .
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      STORE_PASSWORD: "${STORE_PASSWORD:?}"
+      NODE_ENV: development
+      SUPPLIER: fixture
+      DOKU_SANDBOX: "false"
+      WEB_ORIGIN: http://localhost:3000
+      MFA_KEY: ${MFA_KEY:?}
+      DESTINATION_KEY: ${DESTINATION_KEY:?}
+      PROVIDER_DATA_KEY: ${PROVIDER_DATA_KEY:?}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      SESSION_MINUTES: 10
+      CHALLENGE_MINUTES: 3
+      CUSTOMER_SESSION_MINUTES: 60
+      CUSTOMER_CODE_MINUTES: 10
+      GUEST_MINUTES: 60
+      RESERVATION_MINUTES: 15
+      OPEN_PER_GUEST: 3
+      OPEN_PER_DESTINATION: 2
+      MAX_TOTAL: 500000
+      CHANNEL_FEE: 500
+      MIN_MARGIN: 1500
+      BALANCE_BUFFER: 0
+      BALANCE_WARNING: 30000
+      CHECKOUT_PAUSED: "false"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/v1/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+
+volumes:
+  pgdata:

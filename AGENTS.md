@@ -24,6 +24,8 @@ Jangan menambah framework, dependensi besar, atau layanan baru tanpa bertanya. K
 
 ## Perintah
 
+Docker opsional untuk simulasi. Ikuti [docs/DOCKER.md](docs/DOCKER.md). Pertahankan pemisahan volume, rahasia dan port lokal dari staging. Jalankan satu API per database. Uji migrasi, kesehatan dan pemulihan pada volume terisolasi sebelum mengubah rollout.
+
 ```bash
 bun install --frozen-lockfile   # di root
 bun run db                      # validasi, Prisma Client, migrasi lokal
@@ -54,10 +56,15 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 ## Aturan keamanan
 
+- F75–F78 dan F80 hanya untuk admin terverifikasi. Pisahkan sesi tamu dari akun dalam agregat. Prediksi deposit tidak memindahkan dana. Kasus aktivitas tidak wajar tidak memblokir transaksi dan koreksi harus diaudit. Pertahankan setiap revisi laporan WIB. Jangan sertakan identitas atau tujuan dalam CSV. Tampilkan status usang ketika sumber dashboard gagal.
+
+- F71–F72 hanya untuk admin terverifikasi dan simulasi lokal penuh. Pratinjau berlaku lima menit dan terikat ke admin, versi SKU, parameter serta hasil. Batasi skenario uji GAME85 pada simulasi lokal penuh. Pertahankan markup manual, margin setelah potongan, status aktif manual dan snapshot invoice. Satu referensi final dihitung sekali. Hanya gangguan terkonfirmasi yang boleh memicu penahanan. Data usang tidak boleh memicu perubahan harga atau pemulihan.
+- F73 dan F74 hanya untuk admin terverifikasi. Hitung pengiriman per referensi awal dan alokasikan biaya invoice sekali ke komponen sukses. F79 memakai satu kanal admin dari lingkungan API. Jangan kirim identitas, invoice, tujuan, kode atau tautan pembayaran ke Telegram. Matikan pengiriman saat simulasi dan pisahkan kegagalan notifikasi dari pemrosesan order.
 - Otorisasi panel admin ditegakkan server-side, termasuk TOTP; menyembunyikan UI bukan kontrol akses.
 - Rahasia hanya dari variabel lingkungan. Jangan commit `.env`, jangan mencatat kunci API, kata sandi, URL pembayaran, isi webhook, atau tujuan pelanggan lengkap ke log/catatan kasus.
 - Kunci enkripsi (`MFA_KEY`, `DESTINATION_KEY`, `PROVIDER_DATA_KEY`) terpisah dari cadangan database; menggantinya tanpa migrasi membuat data lama tidak terbaca.
 - Mode simulasi (`SUPPLIER=fixture`) ditolak saat `NODE_ENV=production`.
+- Dengan `SUPPLIER=fixture`, `DOKU_SANDBOX=true` memakai skema terpisah per Client ID sandbox, menutup pembayaran simulasi lokal dan mempertahankan pengiriman simulasi. Jangan kirim e-wallet, voucher atau tagihan demo ke DOKU. Dengan `SUPPLIER=digiflazz`, DOKU selalu sandbox.
 - F66–F70 hanya untuk simulasi tagihan. Ikat hasil cek ke penyedia, tujuan, periode, nominal dan tenggat. Cegah duplikat lintas sesi. Pisahkan penerimaan dari bukti pelunasan. Setelah dana masuk, tahan perubahan atau gangguan untuk pemeriksaan dengan referensi lama. Jangan kirim ke jalur prabayar, masukkan ke bundel atau sertakan nomor lengkap dalam bukti.
 - F61 hanya untuk simulasi Dompet Demo Rp10.000. Jangan kirim pesanan e-wallet ke supplier nyata atau masukkan ke bundel.
 - F62–F65 hanya untuk simulasi voucher Arena Demo, Steam Wallet Demo, Google Play Demo dan Sinema Demo. Jangan minta tujuan pemain atau kata sandi layanan, kirim ke supplier nyata atau masukkan ke bundel. Simpan kode terenkripsi dan buka hanya untuk pemilik invoice. Jangan sertakan kode dalam log, daftar, analitik, notifikasi, PDF atau cache PWA. Sukses tanpa kode valid memerlukan pemeriksaan dengan referensi yang sama.

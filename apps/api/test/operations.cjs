@@ -18,6 +18,59 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
   const post = (path, b, status = 201, key = randomUUID()) =>
     api(path, b, status, 'POST', key)
   await t.test(
+    'F79 transaksi macet hanya mengirim ringkasan ke admin',
+    async (ctx) => {
+      const { Telegram } = require('../dist/modules/operations/telegram')
+      const sent = []
+      ctx.mock.method(global, 'fetch', async (_, options) => {
+        sent.push(JSON.parse(options.body).text)
+        return Response.json({ ok: true })
+      })
+      const before = await db.order.findUniqueOrThrow({ where: { id: old.id } })
+      const receipt = old.payment.receipts.find((r) => r.primary)
+      const payment = { id: receipt.id }
+      const delivery = { orderId: old.id }
+      await db.job.update({
+        where: { kind: 'telegram' },
+        data: { due: new Date(0) },
+      })
+      try {
+        process.env.TELEGRAM_BOT_TOKEN = '123:' + randomUUID()
+        process.env.TELEGRAM_ADMIN_CHAT_ID = '-100123'
+        process.env.SUPPLIER = 'digiflazz'
+        await db.receipt.update({
+          where: payment,
+          data: { paidAt: new Date(Date.now() - 16 * 60000) },
+        })
+        await db.delivery.update({
+          where: delivery,
+          data: { started: new Date(Date.now() - 2 * 60000) },
+        })
+        await new Telegram().tick()
+        assert.equal(sent.length, 1)
+        assert.match(sent[0], /Transaksi macet\n[1-9]\d* pesanan terbayar/)
+        assert(!sent[0].includes(old.invoice))
+        assert(!sent[0].includes(old.destinationMasked))
+        assert.deepEqual(
+          await db.order.findUniqueOrThrow({ where: { id: old.id } }),
+          before,
+        )
+      } finally {
+        process.env.SUPPLIER = 'fixture'
+        delete process.env.TELEGRAM_BOT_TOKEN
+        delete process.env.TELEGRAM_ADMIN_CHAT_ID
+        await db.receipt.update({
+          where: payment,
+          data: { paidAt: receipt.paidAt },
+        })
+        await db.delivery.update({
+          where: delivery,
+          data: { started: old.delivery.started },
+        })
+      }
+    },
+  )
+  await t.test(
     'F21–F23 P09 P10 antrean, versi, duplikat dan batas cek',
     async () => {
       const detail = await api('orders/' + success.invoice)
@@ -178,8 +231,29 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
           returned: '2020-12-27T00:00:00Z',
           proof: 'Bukti settlement',
         })
+      const { Editions } = require('../dist/modules/operations/editions')
+      const editions = new Editions()
       await fee('600')
+      await Promise.all([editions.tick(), editions.tick()])
+      const published = await api('reports/editions')
+      assert(
+        published.some(
+          (r) => r.startDay === '2020-12-21' && r.endDay === '2020-12-27',
+        ),
+      )
+      const first = published.find((r) => r.startDay === '2020-12-27')
+      assert.equal(first.summary.feeDifference, '100')
+      assert.equal(first.revision, 1)
       assert.equal((await day(27)).contribution, '1900')
+      const comparison = await api(
+        'reports/contribution?from=2020-12-28&detail=' +
+          encodeURIComponent(success.supplierCode),
+      )
+      assert.equal(comparison.previousFrom, '2020-12-27')
+      assert.equal(comparison.rows[0].previous.contribution, '1900')
+      assert.equal(comparison.rows[0].current.count, 0)
+      assert.equal(comparison.entries[0].invoice, success.invoice)
+      assert.equal(comparison.entries[0].actualFee, '600')
       const scan = new Reconciliation()
       await scan.tick()
       await scan.tick()
@@ -192,6 +266,20 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         1,
       )
       await fee('500')
+      await editions.tick()
+      await editions.tick()
+      const revisions = (await api('reports/editions')).filter(
+        (r) => r.startDay === '2020-12-27',
+      )
+      assert.deepEqual(
+        revisions.map((r) => [r.revision, r.summary.fees]),
+        [
+          [2, '500'],
+          [1, '600'],
+        ],
+      )
+      assert.deepEqual(await api('reports/editions/' + first.id), first)
+      await api('reports/editions?before=oops', undefined, 400)
       assert.equal((await day(27)).fees, '500')
       assert.equal(
         (await api('orders/' + success.invoice)).receipts.find((x) => x.primary)

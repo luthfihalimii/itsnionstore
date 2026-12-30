@@ -1,4 +1,89 @@
-# ItsNionStore • Phase 4
+# ItsNionStore • Phase 5.5
+
+## Docker untuk simulasi lokal dan staging
+
+Ikuti [panduan Docker](docs/DOCKER.md) untuk menjalankan API dan PostgreSQL 17, migrasi, Caddy HTTPS serta uji pemulihan. Web tetap dijalankan terpisah. Pembayaran produksi masih dinonaktifkan.
+
+## Batch 3–5 · Kesehatan toko dan laporan admin
+
+Terapkan migrasi aditif `202612290005_report_editions` pada database simulasi dan buat ulang Prisma Client sebelum menjalankan API. Gunakan admin terverifikasi. Semua tanggal mengikuti WIB.
+
+### Transaksi tidak wajar (F77)
+
+Buka **Kasus → Transaksi tidak wajar**. Setiap menit, sistem memeriksa interval sepuluh menit yang sedang berjalan dan interval sebelumnya. Contohnya, pukul 09.12 sistem memeriksa 09.00–09.09 dan 09.10–09.12 secara terpisah. Lima invoice atau tiga tujuan utama berbeda pada satu akun atau sesi tamu memicu satu kasus pada invoice pertama dalam interval. Hanya invoice yang berhasil dibuat yang dihitung. Permintaan ulang yang menghasilkan invoice yang sama tidak menambah jumlah.
+
+Tinjau catatan dan invoice terkait. Isi penanggung jawab, catatan dan referensi bukti, lalu pilih **Salah deteksi** atau **Aktivitas terkonfirmasi**. Untuk memperbaiki keputusan, buka **Selesai → Koreksi hasil**. Koreksi mempertahankan referensi bukti asli. Riwayat keputusan ada di jejak tindakan. Jangan menyalin data pribadi ke catatan. Peringatan tidak menahan pembayaran, mengirim ulang produk atau memulai refund. Kalibrasi ambang di staging sebelum mengandalkannya. Gangguan scheduler yang panjang bisa membuat interval terlewat.
+
+### Analitik pelanggan dan kebutuhan deposit (F75–F76)
+
+- **Laporan → Analitik pelanggan** mengelompokkan akun dan sesi tamu menurut bulan pertama pengiriman sukses penuh yang sudah dibayar. Persentase pembelian ulang memakai kelompok yang sudah melewati 30 hari. Satu pembeli dihitung paling banyak sekali. Pergantian sesi bisa memisahkan kunjungan orang yang sama. Klaim invoice dapat mengubah kelompok.
+- **Laporan → Kebutuhan deposit** memakai hingga 28 hari penuh sejak pemakaian pertama dalam rentang itu, termasuk hari dengan nol pemakaian. Biaya aktual dihitung per pengiriman sukses, termasuk per komponen bundel. Minimal delapan hari harus memiliki pemakaian. Jika ada empat hari pembanding sejenis, rata-rata memisahkan hari kerja dan akhir pekan. Kisaran menggunakan minimum dan maksimum harian.
+- Prediksi memakai saldo efektif dan penggunaan rata-rata tiap jam, dengan sisa waktu jam berjalan diperhitungkan. Uji balik membandingkan pemakaian kemarin dengan prediksi dari hari sebelumnya. Saldo usang atau modal kosong menghentikan prediksi. Pengisian deposit selalu manual.
+
+### Arsip keuangan (F78)
+
+Di **Laporan → Arsip keuangan**, buka rincian atau unduh CSV per revisi. Scheduler memeriksa setiap menit. Saat pertama berjalan, sistem menerbitkan ringkasan kemarin dan minggu terakhir yang sudah selesai (Senin–Minggu). Setelah itu, satu hari terlewat diproses per putaran. Ringkasan memakai aturan laporan keuangan. Selisih biaya adalah biaya aktual dikurangi estimasi untuk penerimaan dengan settlement dalam periode itu. Hanya penerimaan utama memakai estimasi biaya invoice. Biaya aktual penerimaan tambahan dihitung penuh.
+
+Pengiriman sukses atau sebagian dan koreksi komisi memicu penghitungan ulang periode penyelesaian pengiriman. Refund memakai tanggal konfirmasi. Antrean harian tetap terbuka sampai pergantian hari WIB. Jika transaksi masuk saat arsip dihitung, scheduler memeriksa kembali periode tersebut pada putaran berikutnya. Settlement susulan atau koreksi memicu penghitungan ulang periode penerimaan, penyelesaian pengiriman, serta tanggal settlement lama dan baru. Perubahan angka menghasilkan revisi bernomor tanpa menghapus versi sebelumnya. Laporan tersedia di panel tanpa pengiriman eksternal. Penerimaan IDR yang terlambat dan biaya susulan pada bundel yang sudah selesai juga memicu penghitungan ulang hari dan minggu terkait. Cocokkan arsip dengan laporan langsung sebelum tutup buku.
+
+### Dashboard dan kinerja supplier (F80 dan F73)
+
+Di **Operasional toko**, pilih indikator untuk melihat sumbernya. Persentase sukses mengikuti waktu mulai pengiriman dan mencakup pending dalam pembagi. Kasus hari ini mengikuti waktu pembukaan dan belum selesai. Umur kasus terlama meliputi semua kasus terbuka. Jika sumber gagal, nilai terakhir di halaman aktif ditandai usang. Setelah halaman dimuat ulang, nilai yang belum tersedia ditampilkan sebagai tanda pisah.
+
+PostgreSQL menghitung jumlah, umur pending, P95 dan penyebab per kelompok langsung dari referensi pengiriman. API menerima satu baris per SKU atau penyedia. Periode maksimum tetap 92 hari.
+
+
+## Batch 2 · Harga dinamis dan gangguan SKU
+
+Terapkan migrasi `202612290004_sku_automation` di database simulasi sebelum memulai API dan worker. Aturan awalnya mati dan terbatas pada `SUPPLIER=fixture` dengan `DOKU_SANDBOX=false`. Gunakan game, pulsa, paket data atau token PLN yang sudah dipetakan. Biarkan aturan mati pada SKU yang dikecualikan.
+
+Di **Admin → Produk → Edit produk dan harga**, buka **Aturan otomatis** untuk satu SKU. Pilih **Simulasikan aturan** untuk memeriksa pengiriman final 60 menit terakhir beserta harga usulan. Periksa jumlah sampel, waktu WIB dan alasan penahanan. Simulasi tidak mengubah transaksi. Pilih **Terapkan aturan** setelah meninjau hasilnya. Pratinjau berlaku lima menit. Jika waktu habis, versi berubah atau hasil berbeda, muat ulang dan simulasikan lagi.
+
+### F71 · Harga dinamis
+
+Isi kontribusi minimum, batas perubahan modal atau harga per pembaruan dan pembulatan rupiah. Server memakai minimum yang lebih tinggi antara pengaturan SKU dan `MIN_MARGIN`. Contohnya, modal Rp22.000, biaya kanal Rp500 dan kontribusi minimum Rp2.101 menghasilkan Rp25.000 setelah dibulatkan ke atas ke kelipatan Rp500. Diskon Rp500 akan melanggar minimum tersebut.
+
+Pratinjau membandingkan usulan dengan harga sebelum diskon pada setiap snapshot, termasuk per komponen bundel. Simulasi memakai modal saat pemesanan dan estimasi biaya kanal saat ini. Gunakan laporan kontribusi F74 untuk memeriksa hasil aktual. Perubahan di luar batas menahan checkout baru sampai admin meninjau ulang. Isi minimum nol dan terapkan kembali untuk memulihkan markup manual. Batas margin toko tetap berlaku dan invoice lama tetap memakai harga asal.
+
+### F72 · Gangguan supplier
+
+Isi persentase gagal, sampel minimum dan waktu tunggu. Periksa bukti di invoice sebelum menandai penyebab gagal. Penandaan langsung disimpan dan bisa dikoreksi. Hanya keberhasilan dan kegagalan supplier terkonfirmasi yang masuk pembagi. Hasil pending, kesalahan input dan kegagalan yang belum ditinjau tidak dihitung. Setiap referensi dihitung satu kali.
+
+Jika sedikitnya dua kegagalan supplier memenuhi ambang dan sampel minimum, checkout SKU ditahan. Pemulihan memerlukan waktu tunggu selesai, tidak ada kegagalan supplier terkonfirmasi dalam satu jam terakhir, serta sinkronisasi katalog setelah masa tunggu dengan SKU tersedia. Pemeriksaan berjalan setiap menit dan setelah sinkronisasi berhasil. Saldo atau katalog usang menghentikan penyesuaian dan pemulihan. SKU yang dimatikan admin tetap mati. Isi ambang nol untuk mematikan aturan. Lihat perubahan dan alasannya di **Jejak tindakan**.
+
+### Mencoba kedua penahanan pada GAME85
+
+Gunakan database simulasi terpisah dengan GAME85 aktif dan markup Rp2.500. Ubah variabel di `apps/api/.env` hanya saat antrean uji kosong. Setiap kali mengubahnya, mulai ulang API dan worker lalu sinkronkan katalog. Kedua opsi ini diabaikan saat memakai DOKU Sandbox.
+
+1. Aktifkan harga dinamis sesuai contoh F71 dengan batas perubahan Rp1.000. Atur `FIXTURE_GAME85_COST=22500` untuk melihat harga Rp25.500. Naikkan modal ke `25000` dan pastikan checkout tertahan. Kosongkan variabel, sinkronkan ulang dan terapkan kontribusi nol untuk kembali ke harga manual.
+2. Aktifkan F72 dengan ambang 50%, minimal dua sampel dan jeda satu menit di toko uji tanpa riwayat sukses satu jam terakhir. Atur `FIXTURE_GAME85_FAILURE=true`. Seluruh pengiriman GAME85 saat opsi aktif, termasuk komponen bundel, akan gagal. Buat dan bayar dua invoice simulasi satu per satu. Tunggu hasil final masing-masing. Di pratinjau, tandai kegagalan pertama sebagai gangguan supplier, simulasikan lagi, lalu tandai yang kedua. Pastikan pembelian baru tertahan.
+3. Kembalikan `FIXTURE_GAME85_FAILURE=false`. Untuk menguji pemulihan otomatis, tunggu kedua kegagalan keluar dari jendela satu jam dan sinkronkan kembali. Untuk mengakhiri uji lebih awal, terapkan ambang nol.
+
+## Batch 1 · Analitik operasional dan peringatan admin
+
+Buka **Admin → Laporan** dengan akun admin terverifikasi. Pilih tanggal WIB hingga 92 hari dan tekan **Tampilkan**. Gunakan **Perbarui data** untuk membaca ulang transaksi. Waktu penghitungan dan waktu transaksi terakhir ditampilkan terpisah. Migrasi `202612290002_delivery_dates` dan `202612290003_delivery_finished` menambahkan indeks waktu mulai dan selesai pada tabel `Delivery`. Jalankan melalui Prisma tanpa pembungkus transaksi agar setiap `CREATE INDEX CONCURRENTLY` berjalan terpisah.
+
+### Kinerja supplier (F73)
+
+Pilih **Kinerja supplier per SKU** atau **Kinerja per supplier**. Tanggal mengikuti pengiriman pertama. Satu referensi dihitung sekali, termasuk ketika operator memeriksa ulang. Setiap komponen bundel memiliki referensi sendiri. Sumber mengikuti database supplier yang terikat pada API. Dalam simulasi, tagihan dikelompokkan menurut penyedia demo.
+
+Persentase sukses, gagal dan pending memakai seluruh sampel sebagai pembagi. P95 memakai urutan ke-95 dari 100 durasi terurut, dibulatkan ke atas untuk jumlah sampel lain. Hanya durasi valid dari awal pengiriman sampai hasil final yang dihitung. Umur pending terlama dihitung sampai waktu laporan. Penyebab gagal mengikuti peninjauan admin per referensi, termasuk tiap komponen bundel. Kesalahan input dan kegagalan yang belum ditinjau tetap masuk jumlah gagal, tetapi dipisahkan dari gangguan supplier terkonfirmasi. Riwayat kasus pada invoice bisa berlaku untuk beberapa komponen. Pesanan yang belum mulai dikirim dapat diperiksa di **Operasional toko → Dibayar, belum ada hasil**.
+
+### Kontribusi (F74)
+
+Bandingkan SKU, kategori produk, kanal pembayaran utama atau kampanye dengan periode sebelumnya yang sama panjang. Tanggal mengikuti penyelesaian pengiriman. Pilih **Rincian** untuk membuka invoice dari kedua periode. Penjualan sudah dikurangi potongan. Untuk harga Rp24.500, potongan Rp1.000, modal Rp22.000, biaya aktual Rp600 dan komisi nol, kontribusi sebesar Rp900.
+
+Biaya mengikuti settlement terakhir per penerimaan. Selama menunggu settlement, gunakan estimasi biaya utama dan tandai kontribusi sementara. Modal yang belum diketahui membuat kontribusi terkait belum tersedia. Pada bundel, alokasikan biaya secara proporsional hanya ke komponen sukses. Sisa pembulatan masuk ke komponen sukses terakhir. Komisi aktif dibebankan ke produk utama. Bandingkan total semua kelompok dengan laporan keuangan tanpa filter kategori karena laporan keuangan mencatat bundel sebagai kategori tersendiri.
+
+### Telegram admin (F79)
+
+Peringatan nonaktif secara bawaan dan selalu nonaktif saat `SUPPLIER=fixture`. Untuk uji staging yang disetujui pemilik, gunakan bot khusus dan satu kanal privat yang hanya diikuti admin. Beri bot izin mengirim pesan. Atur `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_ADMIN_CHAT_ID` (ID numerik kanal) hanya di lingkungan API. Pastikan `WEB_ORIGIN` mengarah ke panel yang benar. Jangan mencatat URL permintaan Telegram karena memuat token. Kosongkan kedua variabel dan mulai ulang API untuk mematikan bot.
+
+Scheduler memeriksa setiap menit. Satu rangkuman memuat peringatan saldo efektif yang mencapai atau melewati batas bawah `BALANCE_WARNING`, saldo atau katalog usang, dan jumlah order terbayar yang tertahan minimal 15 menit. Waktu sejak pembayaran utama tetap dihitung saat pengiriman dimulai. Pesan memuat tautan ke `/admin` yang memerlukan login. Perubahan kondisi memicu pembaruan, insiden yang sama diingatkan setelah 15 menit, dan pemulihan dilaporkan saat kondisi kembali normal.
+
+Jika saldo usang dan nilai terakhir rendah, rangkuman menampilkan kedua kondisi. Log kegagalan mencatat tahap tanpa URL atau token. Kegagalan kirim dicoba ulang dengan jeda 1 hingga 15 menit terpisah dari transaksi. Jika respons hilang setelah pesan diterima, pesan dapat terduplikasi. Gunakan panel admin sebagai acuan. Tes lokal mengganti panggilan Telegram dengan respons simulasi.
+
+## Phase 4
 
 ## Batch 4 · Simulasi tagihan (F66–F70)
 
@@ -195,6 +280,17 @@ Mode simulasi menyediakan 21 SKU dan saldo Rp40.000 tanpa akses jaringan supplie
 2. Tekan Simulasikan bayar. Pekerja memproses event, mencatat dana, lalu menjalankan pengiriman uji. Tunggu pembaruan otomatis atau tekan Perbarui status. Buka Pesanan terakhir untuk melihat referensi toko. Tidak ada transfer dana atau pembelian produk nyata.
 3. Untuk menguji kedaluwarsa, biarkan sesi tanpa pembayaran. Jam perangkat hanya mengendalikan tampilan. Server melepaskan cadangan setelah status final terkonfirmasi. Pemeriksaan pembayaran dijadwalkan per menit.
 4. `POST /api/v1/payments` memerlukan sesi pemilik invoice (tamu atau pelanggan), CSRF, Origin, Idempotency-Key UUID dan body `{"invoice":"..."}`. Jika menerima 202 PAYMENT_VERIFYING, baca invoice yang sama. Hindari mencatat URL pembayaran atau isi webhook. Kasus pengecualian tersimpan di tabel Review.
+
+### DOKU Sandbox dengan supplier simulasi
+
+Untuk menguji QRIS tanpa akun DigiFlazz, gunakan `SUPPLIER=fixture` dan `DOKU_SANDBOX=true`. Jika opsi ini kosong atau `false`, supplier simulasi tetap memakai halaman pembayaran lokal. Dengan `SUPPLIER=digiflazz`, pembayaran selalu memakai DOKU Sandbox. Tidak ada mode pembayaran produksi.
+
+1. Masuk ke [DOKU Sandbox](https://sandbox.doku.com/bo/login). Di **Settings → API Keys**, salin **Client ID** ke `DOKU_CLIENT_ID` dan **Active Secret Key** ke `DOKU_SECRET` di `apps/api/.env`. Kolom **API Key**, kunci publik dan **SNAP Settings** tidak dipakai untuk Checkout Non-SNAP. Jangan gunakan kredensial produksi.
+2. Pakai database atau skema PostgreSQL kosong tersendiri di `DATABASE_URL`, misalnya dengan parameter `schema=doku_sandbox`. Skema ini terikat pada Client ID sandbox dan supplier simulasi. Simpan konfigurasi lokal sebelumnya untuk kembali ke simulasi. Jalankan `bun run db` dan `bun run build:api`, lalu siapkan admin dan SKU seperti pada panduan lokal.
+3. Pastikan QRIS tersedia di akun uji. Atur [Notification URL](https://developers.doku.com/get-started-with-doku-api/notification/setup-notification-url) ke `https://<host-api-uji>/api/v1/webhooks/doku` yang dapat dijangkau DOKU. Pertahankan path, header tanda tangan dan body asli. Atur `WEB_ORIGIN` ke origin web uji. Halaman kembali ke invoice tidak mengonfirmasi pembayaran.
+4. Jalankan `bun run dev`. Buat invoice GAME85 dan pilih **Lanjut ke DOKU**. Pastikan browser membuka `sandbox.doku.com`. Gunakan [simulator DOKU](https://developers.doku.com/accept-payments/doku-checkout/integration-guide/simulate-payment-and-notification) dan periksa satu penerimaan serta satu pengiriman simulasi. Jika notifikasi belum masuk, periksa invoice dan pengaturan webhook. Jangan membayar ulang.
+
+Dalam mode ini, API menolak `payments/simulate`. Katalog simulasi hanya menyediakan game, pulsa, paket data dan token PLN. E-wallet, voucher dan tagihan demo tetap khusus simulasi lokal.
 
 ### Staging dengan akun uji
 

@@ -1,4 +1,9 @@
+import { Archive, Editions } from './modules/operations/editions'
+import { Monitor } from './modules/operations/monitor'
+import { Insights } from './modules/operations/insights'
 import 'reflect-metadata'
+import { Telegram } from './modules/operations/telegram'
+import { Analytics } from './modules/operations/analytics'
 import { LoyaltyAdmin } from './modules/loyalty/admin'
 import { CustomerLoyalty } from './modules/loyalty/customer'
 import { RewardReview } from './modules/loyalty/rewards'
@@ -14,11 +19,18 @@ import { Reconciliation } from './modules/operations/reconciliation'
 import { Worker } from './jobs/worker'
 import { Payments } from './modules/payments/payments'
 import { Webhooks } from './modules/payments/webhooks'
-import { configure } from './modules/payments/doku'
+import { client, configure } from './modules/payments/doku'
 import { Expiry } from './modules/orders/expire'
 import { Shop } from './modules/catalog/shop'
 import { Orders, checkOrderSettings } from './modules/orders/orders'
-import { Module, HttpException, ValidationPipe } from '@nestjs/common'
+import {
+  Controller,
+  Get,
+  Module,
+  HttpException,
+  ServiceUnavailableException,
+  ValidationPipe,
+} from '@nestjs/common'
 import { APP_GUARD, NestFactory } from '@nestjs/core'
 import { ScheduleModule } from '@nestjs/schedule'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
@@ -30,15 +42,31 @@ import {
 import type { Request, Response, NextFunction } from 'express'
 import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
-import { Auth, Guard } from './modules/auth/auth'
-import { key } from './modules/auth/security'
+import { Auth, Guard, Storefront } from './modules/auth/auth'
+import { hash, key } from './modules/auth/security'
 import { CatalogController } from './modules/catalog/catalog'
-import { fixture } from './modules/catalog/provider'
+import { Automation } from './modules/catalog/automation'
+import { fixture, localPayments } from './modules/catalog/provider'
 import { Scheduler } from './modules/catalog/sync'
 import { db, amount, setting } from './db'
 
+@Storefront()
+@Controller('health')
+class Health {
+  @Get()
+  async ready() {
+    try {
+      await db.$queryRaw`SELECT 1`
+    } catch {
+      throw new ServiceUnavailableException()
+    }
+    return { ok: true }
+  }
+}
+
 @Module({
   controllers: [
+    Health,
     Auth,
     Customers,
     LoyaltyAdmin,
@@ -46,6 +74,7 @@ import { db, amount, setting } from './db'
     Google,
     Library,
     CatalogController,
+    Automation,
     ContentAdmin,
     StoreTools,
     Offers,
@@ -57,13 +86,25 @@ import { db, amount, setting } from './db'
     Operations,
     Actions,
     Reports,
+    Analytics,
+    Insights,
+    Archive,
   ],
   providers: [{ provide: APP_GUARD, useClass: Guard }],
 })
 class AdminModule {}
 @Module({
   imports: [AdminModule, ScheduleModule.forRoot()],
-  providers: [Scheduler, Expiry, Worker, Reconciliation, RewardReview],
+  providers: [
+    Scheduler,
+    Expiry,
+    Worker,
+    Reconciliation,
+    Monitor,
+    Editions,
+    RewardReview,
+    Telegram,
+  ],
 })
 class App {}
 export async function createApp(jobs = true) {
@@ -83,10 +124,11 @@ export async function createApp(jobs = true) {
   key()
   checkOrderSettings()
   configure()
-  const source = fixture()
-    ? 'fixture'
-    : 'digiflazz:' + setting('DIGIFLAZZ_USERNAME')
-  if (source !== 'fixture') setting('DIGIFLAZZ_KEY')
+  let source = 'fixture'
+  if (!fixture()) {
+    source = 'digiflazz:' + setting('DIGIFLAZZ_USERNAME')
+    setting('DIGIFLAZZ_KEY')
+  } else if (!localPayments()) source = 'fixture:doku:' + hash(client())
   for (const k of [
     'CHANNEL_FEE',
     'MIN_MARGIN',
@@ -102,7 +144,7 @@ export async function createApp(jobs = true) {
   })
   if (!bound.count)
     throw Error(
-      'Gunakan database terpisah untuk setiap akun supplier dan simulasi.',
+      'Gunakan database terpisah untuk setiap akun supplier, simulasi lokal dan DOKU Sandbox.',
     )
   const app = await NestFactory.create(jobs ? App : AdminModule, {
     rawBody: true,

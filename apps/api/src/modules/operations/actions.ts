@@ -1,3 +1,4 @@
+import { refreshEdition } from './editions'
 import { cancelBenefits } from '../loyalty/rewards'
 import {
   BadRequestException,
@@ -111,6 +112,7 @@ export class Actions {
         where: { receiptId },
         orderBy: { id: 'desc' },
       })
+      const estimate = r.primary ? o.fee : 0n
       const fee = BigInt(b.fee),
         settledAt = date(b.returned, r.paidAt)
       const row = await tx.settlement.create({
@@ -122,13 +124,24 @@ export class Actions {
           actor: req.actor,
         },
       })
+      await tx.job.create({
+        data: {
+          kind: 'edition:' + row.id,
+          result: [
+            r.paidAt,
+            settledAt,
+            prior?.settledAt,
+            o.delivery?.finished,
+          ].flatMap((d) => (d ? [d.toISOString()] : [])),
+        },
+      })
       await audit(tx, req.actor, 'SETTLEMENT', o.id, {
         receiptId,
-        from: String(prior?.fee ?? o.fee),
+        from: String(prior?.fee ?? estimate),
         fee: String(fee),
         entry: row.id,
       })
-      if (fee !== o.fee) {
+      if (fee !== estimate) {
         const open = await tx.review.findFirst({
           where: { receiptId, reason: 'FEE_DIFFERENCE', resolved: null },
         })
@@ -310,7 +323,10 @@ export class Actions {
         o.lines[0]?.status !== 'SUCCESS'
       )
         await cancelBenefits(tx, o.id)
-      if (status === 'REFUNDED') await queueEmail(tx, o, refund.id)
+      if (refund.confirmed) {
+        await refreshEdition(tx, refund.confirmed)
+        await queueEmail(tx, o, refund.id)
+      }
       await tx.refundAttempt.create({
         data: { key, fingerprint, refundId: refund.id, status },
       })

@@ -111,6 +111,12 @@ module.exports = async function payments(t, db, root, call, input, api) {
     assert.ok(a.url || b.url)
     assert.equal((await pay(first)).url, a.url || b.url)
     assert.equal(await db.payment.count(), 1)
+    try {
+      env.DOKU_SANDBOX = 'true'
+      await call('payments/simulate', 404, { invoice: first })
+    } finally {
+      env.DOKU_SANDBOX = 'false'
+    }
     assert.equal((await read(first)).url, undefined)
     assert.throws(() => doku.safeUrl('https://example.org/', first))
     const second = (await make()).invoice

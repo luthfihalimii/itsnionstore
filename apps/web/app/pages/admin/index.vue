@@ -6,6 +6,9 @@ interface Overview {
   at: string
   day: string
   balance: Balance
+  available: number | null
+  mapped: number
+  cases: string
   pending: number
   aged: number
   refunds: number
@@ -31,12 +34,41 @@ const peak = computed(() =>
 )
 const info = computed(() => overview.value?.balance)
 const error = ref('')
+const catalog = ref<{ available: number; mapped: number; at: string }>()
+const performance = ref<{ at: string; count: number; success: number }>()
+const stale = ref(false)
+const loading = ref(false)
 async function load() {
+  if (loading.value) return
+  loading.value = true
   try {
-    overview.value = await api<Overview>('overview')
+    const current = await api<Overview>('overview')
+    overview.value = current
+    if (current.available !== null)
+      catalog.value = {
+        available: current.available,
+        mapped: current.mapped,
+        at: current.at,
+      }
+    try {
+      const result = await api<{
+        at: string
+        rows: { success: number; count: number }[]
+      }>('reports/suppliers?group=provider&from=' + current.day)
+      performance.value = {
+        at: result.at,
+        count: result.rows.reduce((n, r) => n + r.count, 0),
+        success: result.rows.reduce((n, r) => n + r.success, 0),
+      }
+      stale.value = false
+    } catch {
+      stale.value = true
+    }
     error.value = ''
   } catch (e) {
     error.value = (e as Error).message
+  } finally {
+    loading.value = false
   }
 }
 let timer: ReturnType<typeof setInterval>
@@ -51,7 +83,9 @@ onUnmounted(() => clearInterval(timer))
     <h1>Operasional toko {{ info?.fixture ? '· Simulasi' : '' }}</h1>
     <UButton to="/admin/produk">Kelola produk</UButton>
   </div>
-  <p v-if="error" role="alert">{{ error }} Data belum diperbarui.</p>
+  <p v-if="error" role="alert">
+    {{ error }} Data usang. Nilai terakhir tetap ditampilkan.
+  </p>
   <USkeleton
     v-if="!overview && !error"
     class="h-52"
@@ -59,6 +93,65 @@ onUnmounted(() => clearInterval(timer))
   /><template v-if="overview">
     <p>Diperbarui {{ wib(overview.at) }}</p>
     <dl class="metrics">
+      <div>
+        <dt><NuxtLink to="/admin/produk">SKU tersedia</NuxtLink></dt>
+        <dd>
+          {{ catalog ? catalog.available + ' / ' + catalog.mapped : '—' }}
+        </dd>
+        <small v-if="overview.available === null || error"
+          >Data usang · {{ wib(catalog?.at ?? null) }}</small
+        >
+      </div>
+      <div>
+        <dt>
+          <NuxtLink
+            :to="'/admin/laporan/analitik?group=provider&from=' + overview.day"
+            >Sukses dari pengiriman hari ini</NuxtLink
+          >
+        </dt>
+        <dd>
+          {{
+            performance?.count
+              ? ((performance.success * 100) / performance.count).toFixed(1) +
+                '%'
+              : '—'
+          }}
+        </dd>
+        <small v-if="stale || error" role="status"
+          >Data usang · {{ wib(performance?.at ?? null) }}</small
+        >
+        <small v-else-if="performance"
+          >{{ performance.success }} dari
+          {{ performance.count }} pengiriman</small
+        >
+      </div>
+      <div>
+        <dt>
+          <NuxtLink :to="'/admin/laporan?metric=cases&from=' + overview.day"
+            >Kasus hari ini yang masih terbuka</NuxtLink
+          >
+        </dt>
+        <dd>{{ overview.cases }}</dd>
+      </div>
+      <div>
+        <dt>
+          <NuxtLink to="/admin/kasus">Umur kasus terbuka terlama</NuxtLink>
+        </dt>
+        <dd>
+          {{
+            overview.queue[0]
+              ? Math.max(
+                  0,
+                  Math.floor(
+                    (Date.parse(overview.at) -
+                      Date.parse(overview.queue[0].opened)) /
+                      60000,
+                  ),
+                ) + ' menit'
+              : '—'
+          }}
+        </dd>
+      </div>
       <div>
         <dt>
           <NuxtLink to="/admin/pesanan?filter=pending"

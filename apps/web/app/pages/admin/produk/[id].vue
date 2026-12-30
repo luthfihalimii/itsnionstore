@@ -28,6 +28,7 @@ const available = computed(() =>
   items.value.filter((s) => !choices.value.some((item) => item.id === s.id)),
 )
 const active = computed(() => prices.value.some((s) => s.active))
+const local = ref(false)
 const prices = computed(() => items.value.filter((s) => s.productId === id))
 const voucher = computed(() => isVoucher(form.category))
 const destination = computed(
@@ -67,7 +68,8 @@ function add() {
 }
 onMounted(async () => {
   try {
-    const { skus, products } = await api<Catalog>('skus')
+    const { skus, products, localPayments } = await api<Catalog>('skus')
+    local.value = localPayments
     items.value = skus.filter((s) => !s.productId || s.productId === id)
     if (existing) {
       const current = products.find((p) => p.id === id)
@@ -327,6 +329,10 @@ async function save() {
       v-for="sku in prices"
       :key="sku.id"
       :sku="sku"
+      :automation="
+        local &&
+        ['Game', 'Pulsa', 'Paket data', 'Token PLN'].includes(form.category)
+      "
       @saved="updatePrice(sku, $event)"
     />
   </template>

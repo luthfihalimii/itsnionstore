@@ -7,6 +7,8 @@ const privatePage = {
   },
 }
 export default defineNuxtConfig({
+  // Caddy admits only tester IPs on private staging, so fetch data in the browser.
+  ssr: process.env.PRIVATE_STAGING !== 'true',
   compatibilityDate: '2026-01-01',
   modules: ['@nuxt/ui'],
   css: ['~/assets/main.css'],

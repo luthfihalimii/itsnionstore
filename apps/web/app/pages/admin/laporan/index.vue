@@ -64,6 +64,13 @@ function amount(key: string, value: string | null) {
 <template>
   <div class="heading">
     <h1>Laporan</h1>
+    <NuxtLink to="/admin/laporan/pelanggan">Analitik pelanggan</NuxtLink>
+    <NuxtLink to="/admin/laporan/deposit">Kebutuhan deposit</NuxtLink>
+    <NuxtLink to="/admin/laporan/arsip">Arsip keuangan</NuxtLink>
+    <NuxtLink to="/admin/laporan/analitik">Kinerja supplier</NuxtLink>
+    <NuxtLink to="/admin/laporan/analitik?group=sku"
+      >Kontribusi per SKU</NuxtLink
+    >
     <NuxtLink to="/admin/laporan/kampanye">Analitik kampanye</NuxtLink>
     <NuxtLink to="/admin/laporan/selisih">Rekonsiliasi</NuxtLink
     ><NuxtLink to="/admin/audit">Jejak tindakan</NuxtLink>

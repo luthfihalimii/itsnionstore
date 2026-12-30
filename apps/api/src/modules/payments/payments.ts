@@ -26,7 +26,7 @@ import { Storefront, limit } from '../auth/auth'
 import { currentBill, billChanged } from '../orders/bills'
 import { target } from '../fulfillment/digiflazz'
 import { owned } from '../orders/orders'
-import { fixture } from '../catalog/provider'
+import { localPayments } from '../catalog/provider'
 import {
   canPay,
   locked,
@@ -91,7 +91,7 @@ export class Payments {
         })
       const url = ready(o)
       if (o.billId && !currentBill(o, target(o), 'pay')) {
-        if (fixture() && !o.payment)
+        if (localPayments() && !o.payment)
           await change(tx, o, 'BILL_QUOTE_INVALIDATED', {
             expiresAt: new Date(),
           })
@@ -147,7 +147,7 @@ export class Payments {
   @HttpCode(200)
   @Post('simulate')
   async simulate(@Req() req: Request, @Body() body: Pay) {
-    if (!fixture()) throw new NotFoundException()
+    if (!localPayments()) throw new NotFoundException()
     limit('simulation:' + req.ip, 30)
     const o = await db.order.findFirstOrThrow({
       where: { invoice: body.invoice, ...owned(req) },

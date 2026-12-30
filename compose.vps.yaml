@@ -1,0 +1,40 @@
+name: itsnion-staging
+services:
+  api:
+    environment:
+      WEB_ORIGIN: ${WEB_ORIGIN:?Set HTTPS frontend origin}
+      TRUSTED_PROXY_IP: 172.29.55.2
+    networks:
+      default: {}
+      edge:
+        ipv4_address: 172.29.55.3
+  caddy:
+    image: docker.io/library/caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      edge:
+        ipv4_address: 172.29.55.2
+    ports: ["80:80", "443:443"]
+    environment:
+      API_HOST: ${API_HOST:?Set API hostname}
+      STAGING_CIDR: ${STAGING_CIDR:?Set tester IP or CIDR}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro,z
+      - certificates:/data
+      - config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.29.55.0/24
+volumes:
+  certificates:
+  config:

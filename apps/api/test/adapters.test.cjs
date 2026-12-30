@@ -11,11 +11,14 @@ const doku = require('../dist/modules/payments/doku')
 const digi = require('../dist/modules/fulfillment/digiflazz')
 Object.assign(process.env, {
   SUPPLIER: 'digiflazz',
+  DOKU_SANDBOX: 'false',
   WEB_ORIGIN: 'https://shop.example.test',
   DOKU_SECRET: randomUUID(),
   DOKU_CLIENT_ID: randomUUID(),
   DIGIFLAZZ_USERNAME: randomUUID(),
   DIGIFLAZZ_KEY: randomUUID(),
+  MFA_KEY: randomBytes(32).toString('hex'),
+  PROVIDER_DATA_KEY: randomBytes(32).toString('hex'),
   DESTINATION_KEY: randomBytes(32).toString('hex'),
 })
 const order = {
@@ -89,6 +92,43 @@ test('F14 F16 P04 sandbox DOKU, tanda tangan, waktu WIB dan domain', async (t) =
     '2026-12-26T14:00:00.000Z',
   )
   await doku.check(order, id)
+  t.after(() => {
+    delete process.env.FIXTURE_GAME85_FAILURE
+    delete process.env.FIXTURE_GAME85_COST
+    process.env.SUPPLIER = 'digiflazz'
+    process.env.DOKU_SANDBOX = 'false'
+  })
+  process.env.SUPPLIER = 'fixture'
+  const supplierSecret = doku.secret('digiflazz')
+  assert.equal(
+    (await create()).url,
+    process.env.WEB_ORIGIN + '/simulasi/INV-DEMO',
+  )
+  process.env.FIXTURE_GAME85_FAILURE = 'true'
+  process.env.FIXTURE_GAME85_COST = '25000'
+  const failed = await digi.send(order, id)
+  assert.deepEqual([failed.status, failed.rc], ['Gagal', '02'])
+  assert.equal(
+    (await digi.send({ ...order, supplierCode: 'GAME170' }, id)).status,
+    'Sukses',
+  )
+  process.env.DOKU_SANDBOX = 'true'
+  doku.configure()
+  assert.equal((await create()).url, url)
+  await doku.check(order, id)
+  assert.deepEqual(doku.secret('digiflazz'), supplierSecret)
+  assert.throws(() =>
+    doku.safeUrl(process.env.WEB_ORIGIN + '/simulasi/INV-DEMO', order.invoice),
+  )
+  const { read } = require('../dist/modules/catalog/provider')
+  const skus = await read('catalog')
+  assert.equal(skus.find((s) => s.buyer_sku_code === 'GAME85').price, 22000)
+  assert.ok(
+    skus.every((s) => ['Games', 'Pulsa', 'Data', 'PLN'].includes(s.category)),
+  )
+  assert.equal((await digi.send(order, id)).status, 'Sukses')
+  process.env.SUPPLIER = 'digiflazz'
+  process.env.DOKU_SANDBOX = 'false'
   corrupt = true
   await assert.rejects(create(), /terverifikasi/)
   assert.throws(() =>

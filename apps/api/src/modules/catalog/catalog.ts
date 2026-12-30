@@ -33,7 +33,7 @@ import type { AdminRequest } from '../auth/auth'
 import { PriceInput, ProductInput, Version } from './dto'
 import { balance, price, view, lock, conflict } from './rules'
 import { enqueue } from './sync'
-import { billCategories, fixture, isVoucher } from './provider'
+import { billCategories, fixture, isVoucher, localPayments } from './provider'
 import type { Mode } from '@topup/shared'
 class Edit extends Version {
   @ApiPropertyOptional({ type: SpecInput })
@@ -91,6 +91,7 @@ export class CatalogController {
           balance: funds,
           products: await tx.product.findMany({ orderBy: { sort: 'asc' } }),
           fixture: fixture(),
+          localPayments: localPayments(),
           sync: await tx.job.findUnique({
             where: { kind: 'catalog' },
             select: { run: true, state: true, result: true },
@@ -135,6 +136,10 @@ export class CatalogController {
           include: { skus: true },
         })
         if (current.version !== version) conflict()
+        if (current.skus.some((s) => s.autoMargin || s.failRate))
+          throw new ConflictException(
+            'Matikan aturan otomatis sebelum mengubah pemetaan.',
+          )
         if (current.skus.some((s) => s.active))
           throw new ConflictException(
             'Nonaktifkan SKU sebelum mengubah tujuan atau pemetaan.',
@@ -221,7 +226,7 @@ export class CatalogController {
   ) {
     const s = await db.sku.findUniqueOrThrow({ where: { id } })
     if (s.version !== b.version) conflict()
-    return price({ ...s, mode: b.mode, markup: BigInt(b.markup) })
+    return price({ cost: s.cost, mode: b.mode, markup: BigInt(b.markup) })
   }
   @Patch('skus/:id') update(
     @Req() req: AdminRequest,
@@ -242,6 +247,10 @@ export class CatalogController {
       if ((b.active || b.spec) && product?.category !== category(s.category))
         throw new ConflictException('Periksa pemetaan kategori SKU.')
       if (s.version !== b.version) conflict()
+      if (s.autoMargin && b.mode !== undefined)
+        throw new ConflictException(
+          'Matikan harga dinamis sebelum mengubah markup.',
+        )
       if (b.spec) {
         if (s.active || !s.productId)
           throw new ConflictException(

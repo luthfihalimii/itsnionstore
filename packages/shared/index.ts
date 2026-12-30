@@ -43,7 +43,17 @@ export interface Specification {
   destination?: 'Nomor meter' | 'ID pelanggan'
   digits?: number
 }
-export interface Sku {
+export interface SkuRules {
+  autoMargin: number
+  autoLimit: number
+  autoStep: number
+  failRate: number
+  failSamples: number
+  waitMinutes: number
+}
+export interface Sku extends SkuRules {
+  priceHeld: boolean
+  heldUntil: string | null
   voucher?: { nominal: string; terms: string }
   spec: Specification | null
   id: string
@@ -94,6 +104,7 @@ export interface Sync {
   }
 }
 export interface Catalog {
+  localPayments: boolean
   skus: Sku[]
   products: Product[]
   balance: Balance

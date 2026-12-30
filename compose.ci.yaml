@@ -1,0 +1,8 @@
+services:
+  caddy:
+    ports: !reset []
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 3s
+      timeout: 2s
+      retries: 10

@@ -3,7 +3,8 @@ import { Interval } from '@nestjs/schedule'
 import { randomUUID } from 'node:crypto'
 import { db, audit, type Tx } from '../../db'
 import { lock } from './rules'
-import { read, row, integer } from './provider'
+import { read, row, integer, localPayments } from './provider'
+import { evaluateRules } from './automation'
 
 async function publish(tx: Tx, rows: ReturnType<typeof row>[], at: Date) {
   const [counts] = await tx.$queryRaw<{ added: number; changed: number }[]>`
@@ -44,6 +45,13 @@ export async function enqueue(actor: string) {
 }
 @Injectable()
 export class Scheduler {
+  @Interval(60000) async automation() {
+    if (!localPayments()) return
+    await db.$transaction(async (tx) => {
+      await lock(tx)
+      await evaluateRules(tx)
+    })
+  }
   @Interval(3000) async tick() {
     for (const kind of ['balance', 'catalog']) await this.work(kind)
     await db.session.deleteMany({ where: { expires: { lt: new Date() } } })
@@ -93,6 +101,7 @@ export class Scheduler {
           const result = apply
             ? await apply(tx)
             : { added: 0, changed: 0, missing: 0, problems: 1 }
+          if (ok) await evaluateRules(tx)
           if (!ok && kind === 'balance')
             await tx.account.update({
               where: { id: 1 },

@@ -316,7 +316,11 @@ export class Operations {
     const rows = await db.review.findMany({
       where: {
         id: q.id || undefined,
-        reason: discrepancies ? { not: 'MANUAL' } : undefined,
+        reason: discrepancies
+          ? { notIn: ['MANUAL', 'UNUSUAL_ACTIVITY'] }
+          : q.state === 'risk'
+            ? 'UNUSUAL_ACTIVITY'
+            : undefined,
         opened: period,
         resolved: q.id
           ? undefined
@@ -355,7 +359,13 @@ export class Operations {
           ) ?? r?.settlements[0],
         fee = c.reason === 'FEE_DIFFERENCE',
         cost = c.reason === 'SUPPLIER_COST'
-      const local = fee ? o?.fee : cost ? o?.cost : o?.total,
+      const local = fee
+          ? r?.primary
+            ? o?.fee
+            : 0n
+          : cost
+            ? o?.cost
+            : o?.total,
         provider = fee ? s?.fee : cost ? o?.delivery?.actualCost : r?.amount
       return {
         ...c,
@@ -402,11 +412,25 @@ export class Operations {
     @Body() b: UpdateCase,
     @Req() req: AdminRequest,
   ) {
-    if (!!b.summary !== !!b.proof)
-      throw new BadRequestException('Ringkasan dan bukti harus diisi bersama.')
     return db.$transaction(async (tx) => {
       const c = await tx.review.findUniqueOrThrow({ where: { id } })
-      const o = c.orderId ? await locked(tx, c.orderId) : null
+      const risk = c.reason === 'UNUSUAL_ACTIVITY'
+      if (c.version !== b.version)
+        throw new ConflictException('VERSION_CONFLICT')
+      if (risk && c.resolved) {
+        if (b.proof !== undefined)
+          throw new BadRequestException('Bukti asli tidak dapat diganti.')
+      } else if (!!b.summary !== !!b.proof)
+        throw new BadRequestException(
+          'Ringkasan dan bukti harus diisi bersama.',
+        )
+      if (
+        risk &&
+        (b.summary || c.resolved) &&
+        !['Salah deteksi', 'Aktivitas terkonfirmasi'].includes(b.summary ?? '')
+      )
+        throw new BadRequestException('Pilih hasil peninjauan.')
+      const o = c.orderId && !risk ? await locked(tx, c.orderId) : null
       if (b.summary && c.reason === 'WAITING_NOTIFICATION')
         throw new ConflictException('Tunggu notifikasi pembayaran yang cocok.')
       if (
@@ -454,7 +478,7 @@ export class Operations {
         throw new ConflictException('Tunggu hasil akhir supplier.')
       const now = new Date()
       const result = await tx.review.updateMany({
-        where: { id, version: b.version, resolved: null },
+        where: { id, version: b.version, resolved: risk ? c.resolved : null },
         data: {
           assignee: b.assignee,
           note: b.note,
@@ -474,7 +498,11 @@ export class Operations {
       await audit(
         tx,
         req.actor,
-        b.summary ? 'CASE_CLOSED' : 'CASE_UPDATED',
+        c.resolved
+          ? 'CASE_CORRECTED'
+          : b.summary
+            ? 'CASE_CLOSED'
+            : 'CASE_UPDATED',
         c.orderId ?? id,
         {
           id,
