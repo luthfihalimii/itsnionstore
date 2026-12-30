@@ -272,6 +272,11 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('skus/' + randomUUID() + '/automation', {}, 401)
     await api('reports/contribution', undefined, 401)
     await api('reconciliation/queue', undefined, 401)
+    await api(
+      'catalog/supplier',
+      { provider: 'nusademo', enableOther: false, version: 1 },
+      401,
+    )
     await api('reconciliation/import', { rows: 'doku,fee,TEST,500' }, 401)
     await api('store/campaigns', { code: 'promo-uji' }, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)

@@ -44,6 +44,8 @@ interface Detail {
   paymentAttempts: { createdAt: string | null; reference: string }[]
   request: string | null
   supplier: string | null
+  supplierName: string
+  offerCode: string
   paymentStatus: string
   fulfillmentStatus: string
   blocked: boolean
@@ -212,7 +214,9 @@ async function submit() {
                 ? 'DOKU'
                 : 'Pembayaran'
           }}
-          {{ data.request || '—' }} · DigiFlazz {{ data.supplier || '—' }}
+          {{ data.request || '—' }} · {{ data.supplierName }} ({{
+            data.offerCode
+          }}) {{ data.supplier || '—' }}
         </p>
         <p v-if="data.estimatedFee">
           Estimasi biaya {{ rp(data.estimatedFee) }} · Tarif versi

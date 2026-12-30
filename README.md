@@ -1,4 +1,14 @@
-# ItsNionStore • Phase 6 Batch 2
+# ItsNionStore • Phase 6 Batch 3
+
+## F81 · Pilihan supplier dalam simulasi
+
+1. Gunakan PostgreSQL simulasi terisolasi dengan `SUPPLIER=fixture`, `DOKU_SANDBOX=false` dan satu API. Hentikan worker lama, jalankan `bun run db` untuk migrasi `202612300005_supplier_offers`, lalu `bun run dev`.
+2. Masuk sebagai admin terverifikasi. Di **Produk dan nominal**, klik **Sinkronkan**. Petakan `GAME170` ke produk Game Arena Demo, 170 koin Indonesia, dengan ID pemain dan zona (`ID_ZONE`). Matikan aturan otomatis untuk SKU ini. Atur markup, periksa margin dan aktifkan SKU seperti biasa.
+3. Di **Supplier GAME170 · Simulasi**, pilih DigiFlazz (`GAME170`, Rp33.000) atau Nusa Demo (`NUSA-170-ID`, Rp32.000). Hapus centang **Biarkan penawaran lain aktif** untuk menonaktifkan penawaran sebelumnya, lalu **Simpan pilihan supplier**. Tindakan ini mengaktifkan penawaran terpilih, memperbarui modal, menaikkan versi SKU dan mencatat perubahan di audit. Periksa kembali harga jual. Pembeli dengan versi lama harus memuat ulang harga.
+4. Pesan satu item dan simulasikan pembayaran. Di **Pesanan**, periksa supplier, kode penawaran dan referensi tersamar. Pergantian supplier hanya berlaku untuk pesanan baru. Untuk kembali ke DigiFlazz, pilih dan simpan kembali sebelum melepas pemetaan. Bila pengiriman belum pasti, gunakan pemeriksaan status dengan referensi awal. Jangan membuat pengiriman pengganti.
+5. Untuk rekonsiliasi F88 gunakan `nusademo,delivery,<referensi>,32000` untuk pengiriman Nusa Demo. Baris harus cocok dengan supplier asal dan referensi penuh dari laporan simulasi.
+
+Simulasi memakai satu saldo uji bersama dan satu reservasi per pesanan. Nusa Demo hanya untuk pesanan tunggal. Tidak ada akses ke supplier kedua di luar simulasi, pemilihan otomatis atau pengalihan setelah pengiriman.
 
 ## F87 dan F88 · Antrean dan rekonsiliasi
 

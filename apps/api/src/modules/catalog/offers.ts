@@ -1,0 +1,115 @@
+import { BadRequestException, ConflictException } from '@nestjs/common'
+import { ApiProperty } from '@nestjs/swagger'
+import { IsBoolean, IsIn } from 'class-validator'
+import type { Sku, SupplierOffer } from '@prisma/client'
+import { audit, db, type Tx } from '../../db'
+import { Version } from './dto'
+import { localPayments, type row } from './provider'
+import { conflict, lock } from './rules'
+
+export const pilot = 'GAME170'
+const spec = { nominal: 170, region: 'ID', mapping: 'ID_ZONE' }
+const alternate = {
+  ...spec,
+  provider: 'nusademo',
+  code: 'NUSA-170-ID',
+  cost: 32000,
+}
+const primary = { ...spec, provider: 'digiflazz', code: pilot, cost: 33000 }
+
+export function equivalent(offer: SupplierOffer) {
+  const source = offer.provider === alternate.provider ? alternate : primary
+  return (
+    offer.provider === source.provider &&
+    offer.code === source.code &&
+    offer.nominal === spec.nominal &&
+    offer.region === spec.region &&
+    offer.mapping === spec.mapping &&
+    offer.cost === BigInt(source.cost)
+  )
+}
+
+function matches(s: Pick<Sku, 'code' | 'brand' | 'name' | 'category'>) {
+  return (
+    s.code === pilot &&
+    s.brand === 'Arena Demo' &&
+    s.name === 'Arena Demo 170 Koin' &&
+    s.category === 'Games'
+  )
+}
+
+// Keep the storefront price projection on the chosen offer across catalog syncs.
+export async function projectPilot(tx: Tx, rows: ReturnType<typeof row>[]) {
+  const item = rows.find((r) => r.code === pilot)
+  if (!localPayments() || !item) return false
+  if (!matches(item) || item.cost !== primary.cost)
+    throw Error('Spesifikasi GAME170 berubah')
+  const sku = await tx.sku.findUnique({ where: { code: pilot } })
+  if (sku?.supplier === alternate.provider) item.cost = alternate.cost
+  return true
+}
+
+export async function seedOffers(tx: Tx) {
+  const sku = await tx.sku.findUniqueOrThrow({ where: { code: pilot } })
+  await tx.supplierOffer.createMany({
+    data: [primary, alternate].map((o) => ({ ...o, skuId: sku.id })),
+    skipDuplicates: true,
+  })
+}
+
+export class PickOffer extends Version {
+  @ApiProperty() @IsIn(['digiflazz', 'nusademo']) provider!: string
+  @ApiProperty() @IsBoolean() enableOther!: boolean
+}
+
+export async function choose(actor: string, input: PickOffer) {
+  if (!localPayments()) throw new BadRequestException('Khusus simulasi lokal.')
+  return db.$transaction(async (tx) => {
+    await lock(tx)
+    const sku = await tx.sku.findUniqueOrThrow({
+      where: { code: pilot },
+      include: { offers: true, product: true },
+    })
+    if (sku.version !== input.version) conflict()
+    const offer = sku.offers.find((o) => o.provider === input.provider)
+    if (
+      !offer ||
+      sku.offers.length !== 2 ||
+      !sku.offers.every(equivalent) ||
+      !matches(sku) ||
+      !sku.present ||
+      sku.product?.mapping !== spec.mapping ||
+      sku.product.category !== 'Game' ||
+      sku.autoMargin ||
+      sku.failRate
+    )
+      throw new ConflictException(
+        'Sinkronkan GAME170 dan petakan ID pemain + zona tanpa aturan otomatis.',
+      )
+    for (const item of sku.offers) {
+      await tx.supplierOffer.update({
+        where: { skuId_provider: { skuId: sku.id, provider: item.provider } },
+        data: {
+          enabled: item.provider === offer.provider || input.enableOther,
+        },
+      })
+    }
+    const updated = await tx.sku.update({
+      where: { id: sku.id },
+      data: {
+        supplier: offer.provider,
+        cost: offer.cost,
+        version: { increment: 1 },
+      },
+    })
+    await audit(tx, actor, 'SUPPLIER_SELECTED', sku.id, {
+      previous: sku.supplier,
+      provider: offer.provider,
+      code: offer.code,
+      cost: String(offer.cost),
+      enableOther: input.enableOther,
+      version: updated.version,
+    })
+    return { version: updated.version }
+  })
+}

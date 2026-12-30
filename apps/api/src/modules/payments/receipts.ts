@@ -130,7 +130,7 @@ export async function receive(
   })
   await queueEmail(tx, o, 'PAID')
   if (blocked) return review(tx, 'DELIVERY_HELD', o, eventId)
-  await queue(tx, 'send:' + o.id, 'digiflazz')
+  await queue(tx, 'send:' + o.id, o.supplier)
 }
 
 export async function reconcile(id: string) {

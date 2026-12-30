@@ -1,3 +1,4 @@
+import { projectPilot, seedOffers } from './offers'
 import { Injectable } from '@nestjs/common'
 import { Interval } from '@nestjs/schedule'
 import { randomUUID } from 'node:crypto'
@@ -7,6 +8,7 @@ import { read, row, integer, localPayments } from './provider'
 import { evaluateRules } from './automation'
 
 async function publish(tx: Tx, rows: ReturnType<typeof row>[], at: Date) {
+  const pilot = await projectPilot(tx, rows)
   const [counts] = await tx.$queryRaw<{ added: number; changed: number }[]>`
  WITH updated AS (
  INSERT INTO "Sku" (id,code,name,brand,category,cost,buyer,seller,stock,start,"end",synced)
@@ -23,6 +25,7 @@ async function publish(tx: Tx, rows: ReturnType<typeof row>[], at: Date) {
  IS DISTINCT FROM (excluded.name,excluded.brand,excluded.category,excluded.cost,excluded.buyer,excluded.seller,excluded.stock,excluded.start,excluded."end",true)
  RETURNING version)
  SELECT count(*) FILTER (WHERE version=1)::int AS added,count(*) FILTER (WHERE version>1)::int AS changed FROM updated`
+  if (pilot) await seedOffers(tx)
   const missing =
     await tx.$executeRaw`UPDATE "Sku" SET present=false,version=version+1 WHERE present AND code NOT IN (SELECT jsonb_array_elements_text(${JSON.stringify(rows.map((r) => r.code))}::jsonb))`
   await tx.sku.updateMany({ where: { present: true }, data: { synced: at } })

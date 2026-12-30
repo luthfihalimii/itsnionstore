@@ -11,6 +11,7 @@ import {
   Req,
 } from '@nestjs/common'
 import { ApiPropertyOptional, ApiCookieAuth } from '@nestjs/swagger'
+import { choose, PickOffer, pilot } from './offers'
 import { Prisma } from '@prisma/client'
 import { Type } from 'class-transformer'
 import {
@@ -81,12 +82,24 @@ export class CatalogController {
       select: { run: true, state: true, result: true },
     })
   }
+  @Post('catalog/supplier') @HttpCode(200) supplier(
+    @Req() req: AdminRequest,
+    @Body() input: PickOffer,
+  ) {
+    return choose(req.actor, input)
+  }
   @Get('skus') list() {
     return db.$transaction(
       async (tx) => {
         const funds = await balance(tx)
         const rows = await tx.sku.findMany({ orderBy: { code: 'asc' } })
         return {
+          offers: localPayments()
+            ? await tx.supplierOffer.findMany({
+                where: { sku: { code: pilot } },
+                orderBy: { provider: 'asc' },
+              })
+            : [],
           skus: rows.map((s) => view(s, funds)),
           balance: funds,
           products: await tx.product.findMany({ orderBy: { sort: 'asc' } }),
@@ -136,6 +149,13 @@ export class CatalogController {
           include: { skus: true },
         })
         if (current.version !== version) conflict()
+        if (
+          current.skus.some((s) => s.supplier !== 'digiflazz') &&
+          data.mapping !== 'ID_ZONE'
+        )
+          throw new ConflictException(
+            'Kembalikan supplier utama sebelum mengubah skema tujuan.',
+          )
         if (current.skus.some((s) => s.autoMargin || s.failRate))
           throw new ConflictException(
             'Matikan aturan otomatis sebelum mengubah pemetaan.',
@@ -165,6 +185,14 @@ export class CatalogController {
       })
       for (const [sort, choice] of choices.entries()) {
         const source = sources.find((s) => s.id === choice.id)
+        if (
+          source &&
+          source.supplier !== 'digiflazz' &&
+          data.mapping !== 'ID_ZONE'
+        )
+          throw new BadRequestException(
+            'Nusa Demo memerlukan ID pemain dan zona.',
+          )
         if (!source || category(source.category) !== data.category)
           throw new BadRequestException('Kategori SKU dan produk harus sama.')
         if (

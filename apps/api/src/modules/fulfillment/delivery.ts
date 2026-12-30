@@ -15,6 +15,7 @@ import {
 import { lock } from '../catalog/rules'
 import { fixture, integer, isVoucher } from '../catalog/provider'
 import { queueEmail } from '../customers/mailketing'
+import * as nusa from './nusa'
 import * as digi from './digiflazz'
 
 export async function result(
@@ -22,6 +23,7 @@ export async function result(
   r: digi.Result,
   eventId?: string,
   expected?: string,
+  provider = 'digiflazz',
 ) {
   const ref = typeof r?.ref_id === 'string' ? r.ref_id : ''
   const match = await tx.orderLine.findUnique({
@@ -42,7 +44,9 @@ export async function result(
   const line = o.lines.find((l) => l.ref === (expected || ref))
   if (
     ref !== (line?.ref ?? delivery.ref) ||
-    r.buyer_sku_code !== (line ?? o).supplierCode ||
+    provider !== o.supplier ||
+    r.buyer_sku_code !==
+      (line?.supplierCode ?? o.offerCode ?? o.supplierCode) ||
     r.customer_no !== digi.target(line ?? o)
   )
     return review(tx, 'SUPPLIER_MISMATCH', o, eventId)
@@ -283,6 +287,8 @@ export async function deliver(id: string, manual = false) {
       where: { orderId: id, primary: true, amount: o.total, currency: 'IDR' },
     })
     if (!receipt) return review(tx, 'PAYMENT_NOT_MATCHED', o)
+    if (o.supplier !== 'digiflazz' && (!nusa.supports(o) || o.lines.length))
+      return review(tx, 'SUPPLIER_MISMATCH', o)
     const simulation = digi.simulationCase(o)
     if (simulation && !fixture()) return review(tx, simulation, o)
     const now = new Date()
@@ -352,16 +358,19 @@ export async function deliver(id: string, manual = false) {
   const pending = o.lines.length
     ? o.lines.filter((l) => !l.finished)
     : [{ ...o, ref: delivery.ref }]
+  const adapter = o.supplier === 'nusademo' ? nusa : digi
   const responses = await Promise.all(
     pending.map(async (item) => ({
       ref: item.ref,
-      response: await digi.send({ ...o, ...item }, item.ref).catch(() => null),
+      response: await adapter
+        .send({ ...o, ...item }, item.ref)
+        .catch(() => null),
     })),
   )
   return db.$transaction(async (tx) => {
     await lock(tx)
     for (const { response, ref } of responses)
-      if (response) await result(tx, response, undefined, ref)
+      if (response) await result(tx, response, undefined, ref, o.supplier)
     const current = await locked(tx, id)
     if (
       current.delivery?.finished ||

@@ -463,6 +463,113 @@ module.exports = async function payments(t, db, root, call, input, api) {
     },
   )
   await t.test(
+    'F81 pilihan manual, versi, isolasi supplier dan cek referensi lama',
+    async () => {
+      const nusa = require('../dist/modules/fulfillment/nusa')
+      const where = { code: 'GAME170' }
+      const sku = await db.sku.update({
+        where,
+        data: { active: true, markup: 2500 },
+      })
+      const pick = (provider, version, enableOther = false, status = 200) =>
+        api('catalog/supplier', { provider, version, enableOther }, status)
+      await pick('unknown', sku.version, false, 400)
+      env.DOKU_SANDBOX = 'true'
+      try {
+        await pick('nusademo', sku.version, false, 400)
+      } finally {
+        env.DOKU_SANDBOX = 'false'
+      }
+      const offer = { skuId_provider: { skuId: sku.id, provider: 'nusademo' } }
+      await db.supplierOffer.update({ where: offer, data: { region: 'SG' } })
+      await pick('nusademo', sku.version, false, 409)
+      await db.supplierOffer.update({ where: offer, data: { region: 'ID' } })
+      const { version } = await pick('nusademo', sku.version)
+      await pick('digiflazz', sku.version, false, 409)
+      const { Scheduler } = require('../dist/modules/catalog/sync')
+      const sync = await api('catalog/sync', {}, 202)
+      await new Scheduler().work('catalog')
+      assert.equal((await api('catalog/sync/' + sync.id)).state, 'DONE')
+      const catalog = await api('skus')
+      const publicProduct = await call('products/arena')
+      const publicChoice = publicProduct.choices.find((c) => c.skuId === sku.id)
+      assert.equal(publicChoice.singleOnly, true)
+      assert.equal(publicChoice.total, '34500')
+      assert.ok(!JSON.stringify(publicProduct).includes('nusademo'))
+      assert.equal(
+        catalog.offers.find((o) => o.provider === 'digiflazz').enabled,
+        false,
+      )
+      assert.equal(catalog.skus.find((o) => o.id === sku.id).available, true)
+      const input170 = {
+        ...input,
+        skuId: sku.id,
+        priceVersion: version,
+        expectedTotal: '34500',
+      }
+      await call(
+        'orders',
+        409,
+        { ...input170, priceVersion: sku.version },
+        randomUUID(),
+      )
+      const { invoice } = await call('orders', 201, input170, randomUUID())
+      const o = await order(invoice)
+      assert.equal(o.supplier, 'nusademo')
+      assert.equal(o.offerCode, 'NUSA-170-ID')
+      await pay(invoice)
+      await hook('doku', payment(invoice, '34500'))
+      await process()
+      assert.equal(
+        (await db.job.findUniqueOrThrow({ where: { kind: 'send:' + o.id } }))
+          .provider,
+        'nusademo',
+      )
+      const send = nusa.send
+      let ref
+      try {
+        nusa.send = async (_, id) => {
+          ref = id
+          throw Error('timeout')
+        }
+        await process()
+        assert.ok(ref)
+        assert.equal((await read(invoice)).fulfillmentStatus, 'PROCESSING')
+        const next = await pick('digiflazz', version)
+        await db.delivery.update({
+          where: { orderId: o.id },
+          data: { lastSent: new Date(Date.now() - 61000) },
+        })
+        nusa.send = async (snapshot, id) => {
+          assert.equal(id, ref)
+          return send(snapshot, id)
+        }
+        await deliver(o.id)
+        const detail = await api('orders/' + invoice)
+        assert.equal(detail.supplierName, 'Nusa Demo')
+        assert.equal(detail.actualCost, '32000')
+        assert.equal(detail.fulfillmentStatus, 'SUCCESS')
+        assert.equal(
+          (await db.delivery.findUniqueOrThrow({ where: { orderId: o.id } }))
+            .ref,
+          ref,
+        )
+        const report = await api(
+          'reconciliation/import',
+          { rows: 'nusademo,delivery,' + ref + ',32000' },
+          201,
+          'POST',
+          randomUUID(),
+        )
+        assert.equal(report.matched, 1)
+        await pick('digiflazz', next.version, true)
+      } finally {
+        nusa.send = send
+        await db.sku.update({ where, data: { active: false, markup: 0 } })
+      }
+    },
+  )
+  await t.test(
     'F82 biaya, batas margin, sesi terkunci dan dua penerimaan lintas kanal',
     async () => {
       const { policy, stats } = await api('gateways')

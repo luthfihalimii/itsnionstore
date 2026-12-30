@@ -74,6 +74,7 @@ async function recent(tx: Tx, s: Sku, now: Date) {
     where: {
       finished,
       order: {
+        supplier: s.supplier,
         supplierCode: s.code,
         lines: { none: {} },
         fulfillmentStatus: { in: ['SUCCESS', 'FAILED'] },
@@ -236,6 +237,7 @@ async function withSku<T>(
     const s = await tx.sku.findUniqueOrThrow({ where: { id } })
     if (s.version !== version) conflict()
     if (
+      s.supplier !== 'digiflazz' ||
       !s.productId ||
       !['Game', 'Pulsa', 'Paket data', 'Token PLN'].includes(
         category(s.category) ?? '',

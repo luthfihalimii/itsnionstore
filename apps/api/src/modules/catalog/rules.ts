@@ -1,5 +1,11 @@
 import { category, voucherInfo, validWallet } from './categories'
-import { billCategories, demoBill, fixture, isVoucher } from './provider'
+import {
+  billCategories,
+  demoBill,
+  fixture,
+  localPayments,
+  isVoucher,
+} from './provider'
 import type { Specification } from '@topup/shared'
 import type { Sku, Account } from '@prisma/client'
 import { ConflictException } from '@nestjs/common'
@@ -102,6 +108,8 @@ export function view(
         reasons.push('Verifikasi ulang distribusi voucher setiap 24 jam')
     }
   }
+  if (s.supplier === 'nusademo' && (!localPayments() || s.code !== 'GAME170'))
+    reasons.push('Nusa Demo hanya tersedia dalam simulasi lokal')
   if (!s.active) reasons.push('Nonaktif di toko')
   if (s.priceHeld)
     reasons.push('Perubahan harga melewati batas. Periksa harga.')

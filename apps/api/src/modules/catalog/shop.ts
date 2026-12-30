@@ -53,6 +53,7 @@ function product(
       ...(p.category === 'E-wallet' && item.available
         ? { walletFee: item.price.total - BigInt(s.label) }
         : {}),
+      ...(s.supplier === 'nusademo' ? { singleOnly: true } : {}),
       priceVersion: s.version,
       total: item.price.total,
       available: item.available,

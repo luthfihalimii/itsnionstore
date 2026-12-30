@@ -52,6 +52,7 @@ export interface SkuRules {
   waitMinutes: number
 }
 export interface Sku extends SkuRules {
+  supplier: string
   priceHeld: boolean
   heldUntil: string | null
   voucher?: { nominal: string; terms: string }
@@ -104,6 +105,16 @@ export interface Sync {
   }
 }
 export interface Catalog {
+  offers: {
+    skuId: string
+    provider: string
+    code: string
+    nominal: number
+    region: string
+    mapping: string
+    cost: string
+    enabled: boolean
+  }[]
   localPayments: boolean
   skus: Sku[]
   products: Product[]
@@ -136,6 +147,7 @@ export interface BillQuote extends Bill {
   priceVersion: number
 }
 export interface Choice {
+  singleOnly?: boolean
   group?: string
   provider?: string
   interruption?: string

@@ -55,7 +55,23 @@ model Product {
   skus     Sku[]
 }
 
+model SupplierOffer {
+  skuId String
+  sku Sku @relation(fields: [skuId], references: [id], onDelete: Cascade)
+  provider String
+  code String
+  nominal Int
+  region String
+  mapping String
+  cost BigInt
+  enabled Boolean @default(true)
+  @@id([skuId, provider])
+  @@unique([provider, code])
+}
+
 model Sku {
+  offers SupplierOffer[]
+  supplier String @default("digiflazz")
   autoMargin Int @default(0)
   autoLimit Int @default(0)
   autoStep Int @default(1)
@@ -170,6 +186,8 @@ model OrderLine {
 }
 
 model Order {
+  supplier String @default("digiflazz")
+  offerCode String?
   billId            String?
   billPeriod        String?
   billPenalty       BigInt?
