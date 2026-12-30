@@ -10,6 +10,20 @@ import { record } from './webhooks'
 import * as mayar from './mayar'
 import * as doku from './doku'
 
+export function receiptReference(
+  gateway: string,
+  channel: string,
+  code: string,
+) {
+  return hash(
+    JSON.stringify(
+      gateway === 'mayar'
+        ? ['mayar', code.trim()]
+        : [doku.client(), channel, code.trim()],
+    ),
+  )
+}
+
 function amount(value: unknown) {
   if (typeof value === 'number' && !Number.isSafeInteger(value)) return null
   return typeof value === 'string' || typeof value === 'number'
@@ -54,13 +68,7 @@ export async function receive(
   )
     return review(tx, 'RECEIPT_UNVERIFIED', o, eventId)
   const paidAt = new Date(date)
-  const reference = hash(
-    JSON.stringify(
-      gateway === 'mayar'
-        ? ['mayar', code.trim()]
-        : [doku.client(), channel, code.trim()],
-    ),
-  )
+  const reference = receiptReference(gateway, channel, code)
   const prior = await tx.receipt.findUnique({ where: { reference } })
   if (prior) {
     if (
@@ -122,7 +130,7 @@ export async function receive(
   })
   await queueEmail(tx, o, 'PAID')
   if (blocked) return review(tx, 'DELIVERY_HELD', o, eventId)
-  await queue(tx, 'send:' + o.id)
+  await queue(tx, 'send:' + o.id, 'digiflazz')
 }
 
 export async function reconcile(id: string) {

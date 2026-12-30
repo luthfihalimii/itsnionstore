@@ -54,18 +54,28 @@ export class Worker {
   async run(mail = false) {
     const lease = randomUUID()
     const job = await db.$transaction(async (tx) => {
+      // Serialize only the claim so concurrent workers see each other's leases.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(782906)`
       const [row] = await tx.$queryRaw<
         { kind: string }[]
-      >`SELECT kind FROM "Job"
+      >`SELECT kind FROM "Job" j
  WHERE CASE WHEN ${mail} THEN kind LIKE 'mail:%'
  ELSE (kind LIKE 'event:%' OR (kind LIKE 'send:%' AND ${process.env.DELIVERY_PAUSED !== 'true'}) OR kind LIKE 'pay:%') END
  AND state IN ('QUEUED','RUNNING') AND due<=timezone('UTC',statement_timestamp())
  AND (until IS NULL OR until<timezone('UTC',statement_timestamp()))
+ AND (SELECT count(*) FROM "Job" active
+      WHERE active.state='RUNNING' AND active.provider=j.provider
+      AND active.until>timezone('UTC',statement_timestamp())) < CASE WHEN ${mail} THEN 1 ELSE 2 END
  ORDER BY due,kind FOR UPDATE SKIP LOCKED LIMIT 1`
       if (!row) return
       return tx.job.update({
         where: row,
-        data: { lease, state: 'RUNNING', until: new Date(Date.now() + 90000) },
+        data: {
+          attempts: { increment: 1 },
+          lease,
+          state: 'RUNNING',
+          until: new Date(Date.now() + 90000),
+        },
       })
     })
     if (!job) return false
@@ -73,12 +83,13 @@ export class Worker {
     let next: Date | void = undefined
     let attempts = 0
     try {
+      if (job.attempts > 5) throw Error('Lease expired repeatedly')
       if (type === 'mail') await sendUpdate(id, event, subscription)
       if (type === 'event') await processEvent(id)
       if (type === 'send') next = await deliver(id, job.manual)
       if (type === 'pay') next = await reconcile(id)
     } catch {
-      attempts = job.attempts + 1
+      attempts = job.attempts
       if (attempts < 5) next = new Date(Date.now() + minute)
     }
     await db.$transaction(async (tx) => {

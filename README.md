@@ -1,4 +1,30 @@
-# ItsNionStore • Phase 6 Batch 1
+# ItsNionStore • Phase 6 Batch 2
+
+## F87 dan F88 · Antrean dan rekonsiliasi
+
+Jalankan `bun run db` pada database simulasi terisolasi untuk migrasi `202612300002_queue_statements` dan `202612300003_statement_hint`. Hentikan worker lama sebelum migrasi dan jalankan API serta web versi baru bersama. Gunakan satu API per database.
+
+Di **Laporan → Rekonsiliasi** (`/admin/laporan/selisih`), admin terverifikasi dapat melihat jumlah tugas siap, berjalan dan dikarantina per jenis dan provider. Umur dalam detik dihitung sejak waktu jatuh tempo terlama untuk tugas aktif. Arsip harian yang menunggu pergantian hari WIB tidak dihitung. Klik **Perbarui antrean** untuk mengambil data terbaru.
+
+Worker membatasi dua tugas aktif per provider dan satu untuk email. Arsip memproses hingga 20 tugas per menit, atau 10 jika pembayaran atau notifikasi sudah mengantre 30 detik sejak jatuh tempo. Tugas yang gagal dicoba kembali satu per satu. Setiap kelompok memakai lease 90 detik. Transaksi baru tidak membuka kembali arsip yang dikarantina. Setelah lease 90 detik terlewati, worker pengganti memeriksa pengiriman dengan referensi semula. Lima kegagalan berturut-turut mengarantina tugas. Periksa kasus, bukti provider dan status invoice sebelum memakai pemeriksaan manual. Jangan mengubah status antrean lewat SQL. Untuk arsip gagal, periksa audit `EDITION_FAILED` dan bandingkan dengan laporan langsung. Setelah penyebab diperbaiki, pilih arsip dalam karantina di Rekonsiliasi, isi hasil pemeriksaan dan konfirmasi. Tindakan ini dicatat sebagai `EDITION_RETRY` dan hanya menghitung ulang arsip.
+
+### Membandingkan laporan resmi
+
+Pilih **Bandingkan laporan provider**. Salin hanya kolom berikut dari laporan QRIS atau pengiriman sukses yang sudah diverifikasi dan dinormalisasi. Satu baris berisi provider, jenis, referensi dan rupiah bulat tanpa pemisah ribuan. Maksimal 100 baris dan 10.000 karakter per impor, tanpa judul atau kutip. Contoh simulasi berikut memakai referensi fiktif.
+
+```csv
+doku,receipt,REF001,24500
+doku,fee,REF001,500
+mayar,refund,REF002,10000
+digiflazz,delivery,REF003,22000
+```
+
+- Untuk DOKU gunakan kode persetujuan QRIS. Untuk Mayar gunakan ID transaksi pembayaran asal. Gunakan referensi itu juga untuk biaya dan refund. Jangan masukkan ID webhook, data pelanggan, tujuan, token atau URL.
+- `receipt` membandingkan penerimaan IDR, `fee` biaya settlement terakhir, `refund` refund terkonfirmasi dan `delivery` biaya aktual pengiriman sukses per referensi item. Untuk bundel gunakan satu baris per komponen.
+- Kombinasi provider, jenis, referensi dan nominal yang sama hanya diperiksa sekali. Nominal berbeda membuat catatan baru. Data tanpa pasangan pasti atau dengan nominal berbeda masuk ke kasus atas nama pengimpor. Cocokkan nomor baris dan akhiran referensi tersamar dengan laporan asal. Impor lama tidak memiliki akhiran referensi. Setelah koreksi manual, tutup kasus dengan bukti. Impor ulang identik tidak menghitung ulang hasil.
+- Pemeriksaan per jam menugaskan penerimaan IDR yang terhubung ke pesanan dan belum memiliki settlement setelah 48 jam ke Admin keuangan. Setiap kasus baru tercatat dalam audit pesanan. Sesuaikan penugasan kasus di panel. Ambang simulasi ini perlu dikalibrasi dengan jadwal merchant sebelum rilis.
+
+Impor hanya membandingkan data. Pencatatan settlement dan refund tetap melalui prosedur manual. Tidak ada pengambilan laporan eksternal, pemindahan dana atau pengiriman ulang.
 
 ## F82 · Pilihan QRIS DOKU dan Mayar
 

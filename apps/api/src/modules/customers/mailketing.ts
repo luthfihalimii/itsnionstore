@@ -53,7 +53,11 @@ export async function queueEmail(tx: Tx, order: Order, event: string) {
     select: { emailSubscription: true },
   })
   if (emailSubscription)
-    await queue(tx, `mail:${order.id}:${event}:${emailSubscription}`)
+    await queue(
+      tx,
+      `mail:${order.id}:${event}:${emailSubscription}`,
+      'mailketing',
+    )
 }
 
 export async function sendUpdate(

@@ -1,4 +1,9 @@
 export const labels: Record<string, string> = {
+  STATEMENT_AMOUNT: 'Nominal laporan berbeda',
+  STATEMENT_UNMATCHED: 'Laporan tanpa pasangan',
+  SETTLEMENT_LATE: 'Settlement terlambat',
+  EVENT_FAILED: 'Notifikasi dikarantina',
+  JOB_FAILED: 'Tugas dikarantina',
   UNUSUAL_ACTIVITY: 'Frekuensi invoice atau variasi tujuan tinggi',
   CASE_CORRECTED: 'Koreksi hasil peninjauan',
   REPORT_EDITION: 'Penerbitan laporan keuangan',

@@ -88,8 +88,34 @@ export class Reconciliation {
         )
           await review(tx, 'SUPPLIER_COST', o, undefined, undefined, false)
       }
+      const late = await tx.$executeRaw`
+        WITH opened AS (
+        INSERT INTO "Review" (id,identity,reason,"orderId","receiptId",blocks,opened,assignee)
+        SELECT gen_random_uuid()::text,'SETTLEMENT_LATE:' || r.id,'SETTLEMENT_LATE',r."orderId",r.id,false,${now},'Admin keuangan'
+        FROM "Receipt" r WHERE r."orderId" IS NOT NULL AND r.currency='IDR' AND r."paidAt" <= ${new Date(+now - 48 * 60 * minute)}
+        AND NOT EXISTS (SELECT 1 FROM "Settlement" s WHERE s."receiptId"=r.id)
+        ON CONFLICT (identity) DO NOTHING
+        RETURNING id,"orderId","receiptId",assignee
+        )
+        INSERT INTO "Audit" (actor,action,target,changes,at)
+        SELECT 'scheduler','SETTLEMENT_LATE',"orderId",
+          jsonb_build_object('id',id,'receiptId',"receiptId",'assignee',assignee),${now}
+        FROM opened`
       const unmatched = await tx.receipt.findMany({
-        where: { primary: false, reviews: { none: {} } },
+        where: {
+          primary: false,
+          reviews: {
+            none: {
+              reason: {
+                notIn: [
+                  'SETTLEMENT_LATE',
+                  'STATEMENT_AMOUNT',
+                  'STATEMENT_UNMATCHED',
+                ],
+              },
+            },
+          },
+        },
         include: { payment: { include: { order: true } } },
       })
       for (const r of unmatched)
@@ -106,7 +132,7 @@ export class Reconciliation {
         'scheduler',
         hour.getUTCHours() === 17 ? 'WIB_CLOSE' : 'RECONCILE',
         hour.toISOString(),
-        { orders: orders.length, unmatched: unmatched.length },
+        { orders: orders.length, unmatched: unmatched.length, late },
       )
     })
   }

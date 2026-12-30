@@ -36,7 +36,13 @@ module.exports = async (t, db, api, password) => {
       const at = new Date('2017-03-01T17:01:00Z')
       const where = { kind: 'edition:day:2017-03-02' }
       const period = { startDay: '2017-03-02', endDay: '2017-03-02' }
-      const enqueue = () => db.$transaction((tx) => refreshEdition(tx, at))
+      const enqueue = () =>
+        db.$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Jakarta'`
+          await refreshEdition(tx, at)
+          const job = await tx.job.findUniqueOrThrow({ where })
+          assert(Math.abs(Date.now() - job.due) < 60000)
+        })
       await enqueue()
       const first = await db.job.findUniqueOrThrow({ where })
       const original = reports.report
@@ -58,11 +64,19 @@ module.exports = async (t, db, api, password) => {
         reports,
         'report',
         async () => {
+          const active = await db.job.findUniqueOrThrow({ where })
+          assert.ok(active.lease)
+          await new Editions().tick()
+          assert.equal(
+            (await db.job.findUniqueOrThrow({ where })).lease,
+            active.lease,
+          )
           throw Error('interrupted publication')
         },
         { times: 1 },
       )
       await assert.rejects(editions.tick(), /interrupted publication/)
+      assert.equal((await db.job.findUniqueOrThrow({ where })).attempts, 1)
       assert.equal((await db.job.findUniqueOrThrow({ where })).state, 'RUNNING')
       await editions.tick()
       assert.equal((await db.job.findUniqueOrThrow({ where })).state, 'DONE')

@@ -101,6 +101,7 @@ const path = computed(() =>
     <UButton v-if="!reconcile" @click="edit()">Buka kasus</UButton
     ><NuxtLink v-else to="/admin/laporan">Laporan</NuxtLink>
   </div>
+  <ReconciliationTools v-if="reconcile" @imported="load" />
   <div class="heading">
     <NuxtLink :to="path">Terbuka</NuxtLink
     ><NuxtLink :to="path + '?state=aged'">Lebih dari 15 menit</NuxtLink

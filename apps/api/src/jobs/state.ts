@@ -77,8 +77,16 @@ export async function review(
     await audit(tx, 'system', reason, item.id, { receiptId: receiptId ?? null })
   }
 }
-export async function queue(tx: Tx, kind: string, due = new Date()) {
-  await tx.job.createMany({ data: [{ kind, due }], skipDuplicates: true })
+export async function queue(
+  tx: Tx,
+  kind: string,
+  provider: string,
+  due = new Date(),
+) {
+  await tx.job.createMany({
+    data: [{ kind, provider, due }],
+    skipDuplicates: true,
+  })
 }
 export function canPay(o: Locked) {
   return (

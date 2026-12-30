@@ -14,7 +14,14 @@ import {
   Res,
 } from '@nestjs/common'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
-import { IsInt, Length, Matches, Min, ValidateIf } from 'class-validator'
+import {
+  Equals,
+  IsInt,
+  Length,
+  Matches,
+  Min,
+  ValidateIf,
+} from 'class-validator'
 import { randomUUID } from 'node:crypto'
 import type { Response } from 'express'
 import type { Order, Delivery } from '@prisma/client'
@@ -23,10 +30,21 @@ import { locked, minute, protect, reveal } from '../../jobs/state'
 import type { AdminRequest } from '../auth/auth'
 import { deliveryDue } from '../fulfillment/delivery'
 import { fixture, isVoucher } from '../catalog/provider'
-import { aged, pending, range, openRefund, type Filters } from './reports'
+import { compareStatement, Statement } from './statements'
+import {
+  today,
+  aged,
+  pending,
+  range,
+  openRefund,
+  type Filters,
+} from './reports'
 
 class Note {
   @ApiProperty() @Length(3, 300) @Matches(/\S/) note!: string
+}
+class ArchiveRetry extends Note {
+  @ApiProperty() @Equals(true) verified!: boolean
 }
 class Assignment extends Note {
   @ApiProperty() @Length(2, 80) @Matches(/\S/) assignee!: string
@@ -328,6 +346,73 @@ export class Operations {
   @Get('cases') cases(@Query() q: Filters) {
     return this.list(q, false)
   }
+  @Post('reconciliation/import')
+  importStatement(@Body() b: Statement, @Req() req: AdminRequest) {
+    return compareStatement(b, req)
+  }
+  @Post('reconciliation/archives/:run/retry')
+  retryArchive(
+    @Param('run') run: string,
+    @Body() body: ArchiveRetry,
+    @Req() req: AdminRequest,
+  ) {
+    return db.$transaction(async (tx) => {
+      const job = await tx.job.findUnique({ where: { run } })
+      if (
+        !job ||
+        job.state !== 'FAILED' ||
+        !/^edition:(day:\d{4}-\d{2}-\d{2}|[1-9]\d*)$/.test(job.kind)
+      )
+        throw new ConflictException('Arsip tidak lagi dalam karantina.')
+      const day = job.kind.startsWith('edition:day:')
+        ? job.kind.slice(12)
+        : null
+      const dates = day ? [range({}, day)!.gte.toISOString()] : job.result
+      if (
+        !Array.isArray(dates) ||
+        !dates.length ||
+        dates.some(
+          (d) => typeof d !== 'string' || !Number.isFinite(Date.parse(d)),
+        )
+      )
+        throw new ConflictException('Periksa sumber tanggal arsip.')
+      const next = randomUUID()
+      const updated = await tx.job.updateMany({
+        where: { run, state: 'FAILED' },
+        data: {
+          run: next,
+          state: 'QUEUED',
+          attempts: 0,
+          lease: null,
+          until: null,
+          due: new Date(),
+          result: dates,
+        },
+      })
+      if (!updated.count) throw new ConflictException('Arsip sudah diantrekan.')
+      await audit(tx, req.actor, 'EDITION_RETRY', run, {
+        next,
+        kind: job.kind,
+        note: body.note,
+      })
+      return { scheduled: true }
+    })
+  }
+  @Get('reconciliation/queue')
+  queue() {
+    return db.$queryRaw`
+      SELECT split_part(kind,':',1) AS task, provider,
+        count(*) FILTER (WHERE state='QUEUED' AND due<=timezone('UTC',now()))::int AS waiting,
+        count(*) FILTER (WHERE state='RUNNING')::int AS running,
+        count(*) FILTER (WHERE state='FAILED')::int AS failed,
+        jsonb_agg(jsonb_build_object('kind',kind,'run',run) ORDER BY kind)
+          FILTER (WHERE state='FAILED' AND kind LIKE 'edition:%') AS archives,
+        greatest(0,extract(epoch FROM timezone('UTC',now()) - min(due) FILTER (WHERE state IN ('QUEUED','RUNNING'))))::int AS age
+      FROM "Job" WHERE state IN ('QUEUED','RUNNING','FAILED')
+        AND split_part(kind,':',1) IN ('pay','send','event','mail','edition')
+        AND (kind NOT LIKE 'edition:day:%' OR kind < ${'edition:day:' + today()})
+      GROUP BY task, provider ORDER BY task, provider`
+  }
   @Get('reconciliation') discrepancies(@Query() q: Filters) {
     return this.list(q, true)
   }
@@ -350,6 +435,14 @@ export class Operations {
         ...(q.state === 'aged' ? aged(new Date()) : {}),
       },
       include: {
+        statement: {
+          select: {
+            local: true,
+            amount: true,
+            source: true,
+            referenceHint: true,
+          },
+        },
         order: {
           select: {
             invoice: true,
@@ -373,27 +466,45 @@ export class Operations {
       orderBy: [{ opened: 'asc' }, { id: 'asc' }],
     })
     return rows.map((row) => {
-      const { identity, eventId, proof, order: o, receipt: r, ...c } = row
+      const {
+        identity,
+        eventId,
+        proof,
+        statement,
+        order: o,
+        receipt: r,
+        ...c
+      } = row
       const s =
           r?.settlements.find(
             (item) => 'FEE_DIFFERENCE:' + item.id === identity,
           ) ?? r?.settlements[0],
         fee = c.reason === 'FEE_DIFFERENCE',
         cost = c.reason === 'SUPPLIER_COST'
-      const local = fee
-          ? r?.primary
-            ? (o?.payment?.estimatedFee ?? o?.fee)
-            : 0n
-          : cost
-            ? o?.cost
-            : o?.total,
-        provider = fee ? s?.fee : cost ? o?.delivery?.actualCost : r?.amount
+      const local = statement
+          ? statement.local
+          : fee
+            ? r?.primary
+              ? (o?.payment?.estimatedFee ?? o?.fee)
+              : 0n
+            : cost
+              ? o?.cost
+              : o?.total,
+        provider = statement
+          ? statement.amount
+          : fee
+            ? s?.fee
+            : cost
+              ? o?.delivery?.actualCost
+              : r?.amount
       return {
         ...c,
         invoice: o?.invoice,
         proof: proofLabel(proof),
-        reference: mask(r?.reference || eventId),
-        channel: r?.channel,
+        reference: statement
+          ? statement.referenceHint
+          : mask(r?.reference || eventId),
+        channel: statement?.source ?? r?.channel,
         currency: r?.currency,
         paidAt: r?.paidAt,
         local,

@@ -278,8 +278,63 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
       assert.equal(comparison.entries[0].invoice, success.invoice)
       assert.equal(comparison.entries[0].actualFee, '600')
       const scan = new Reconciliation()
-      await scan.tick()
-      await scan.tick()
+      const excluded = await db.receipt.findFirstOrThrow({
+        where: { orderId: null },
+      })
+      const foreign = success.payment.receipts.find((r) => !r.primary)
+      const past = new Date(Date.now() - 49 * 3600000)
+      await db.receipt.update({
+        where: { id: excluded.id },
+        data: { paidAt: past },
+      })
+      await db.receipt.update({
+        where: { id: foreign.id },
+        data: { paidAt: past, currency: 'USD' },
+      })
+      const late = old.payment.receipts.find((x) => x.primary)
+      await db.receipt.update({
+        where: { id: late.id },
+        data: { paidAt: new Date(Date.now() - 49 * 3600000) },
+      })
+      try {
+        await scan.tick()
+        await scan.tick()
+        const delayed = await db.review.findMany({
+          where: { reason: 'SETTLEMENT_LATE', receiptId: late.id },
+        })
+        assert.equal(delayed.length, 1)
+        assert.equal(
+          await db.review.count({
+            where: {
+              reason: 'SETTLEMENT_LATE',
+              receiptId: { in: [excluded.id, foreign.id] },
+            },
+          }),
+          0,
+        )
+        const trace = await db.audit.findMany({
+          where: { action: 'SETTLEMENT_LATE', target: old.id },
+        })
+        assert.equal(trace.length, 1)
+        assert.equal(trace[0].changes.id, delayed[0].id)
+        assert(delayed[0].assignee && !delayed[0].blocks)
+        assert.equal(
+          await db.review.count({
+            where: { reason: 'SETTLEMENT_LATE', receiptId: r.id },
+          }),
+          0,
+        )
+      } finally {
+        for (const r of [excluded, foreign])
+          await db.receipt.update({
+            where: { id: r.id },
+            data: { paidAt: r.paidAt, currency: r.currency },
+          })
+        await db.receipt.update({
+          where: { id: late.id },
+          data: { paidAt: late.paidAt },
+        })
+      }
       const rows = await api('reconciliation')
       assert(rows.some((c) => !c.invoice && c.reason === 'PAYMENT_MISMATCH'))
       assert.equal(
@@ -340,6 +395,219 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
       )
       assert.equal(entries[0].value, '1890')
       assert.equal(entries[0].invoice, success.invoice)
+    },
+  )
+  await t.test(
+    'F88 laporan berulang, biaya, refund, pengiriman dan referensi asing',
+    async () => {
+      const { reveal } = require('../dist/jobs/state')
+      const r = success.payment.receipts.find((r) => r.primary)
+      async function code(receipt) {
+        const e = await db.providerEvent.findUniqueOrThrow({
+          where: { id: receipt.eventId },
+        })
+        return JSON.parse(reveal(e.body)).emoney_payment.approval_code.trim()
+      }
+      const ref = await code(r)
+      const refund = success.payment.receipts.find((r) => !r.primary)
+      const rows = [
+        'doku,receipt,' + ref + ',' + r.amount,
+        'doku,fee,' + ref + ',610',
+        'doku,refund,' + (await code(refund)) + ',' + refund.amount,
+        'digiflazz,delivery,' +
+          success.delivery.ref +
+          ',' +
+          success.delivery.actualCost,
+        'mayar,receipt,' + ref + ',' + r.amount,
+        'doku,receipt,' + ref + ',1',
+      ].join('\n')
+      const path = 'reconciliation/import'
+      await post(path, { rows: rows + '\ndoku,fee,x,1.5' }, 400)
+      const results = await Promise.all([
+        post(path, { rows }),
+        post(path, { rows }),
+      ])
+      assert.deepEqual(
+        results.sort((a, b) => a.duplicates - b.duplicates),
+        [
+          { matched: 4, discrepancies: 2, duplicates: 0 },
+          { matched: 0, discrepancies: 0, duplicates: 6 },
+        ],
+      )
+      const cases = (await api('reconciliation')).filter((c) =>
+        c.reason.startsWith('STATEMENT_'),
+      )
+      assert.equal(cases.length, 2)
+      assert(cases.every((c) => c.reference === '…' + ref.slice(-8)))
+      const bulk = Array.from(
+        { length: 100 },
+        () => 'digiflazz,delivery,' + randomUUID() + ',123',
+      ).join('\n')
+      assert.deepEqual(await post(path, { rows: bulk }), {
+        matched: 0,
+        discrepancies: 100,
+        duplicates: 0,
+      })
+      assert.deepEqual(await post(path, { rows: bulk }), {
+        matched: 0,
+        discrepancies: 0,
+        duplicates: 100,
+      })
+      assert(cases.every((c) => c.assignee && !c.blocks))
+      assert(cases.some((c) => !c.invoice && c.local === null))
+      assert(
+        cases.some((c) => c.invoice === success.invoice && c.provider === '1'),
+      )
+      assert.equal(await db.settlement.count({ where: { receiptId: r.id } }), 3)
+    },
+  )
+  await t.test(
+    'F87 membatasi lease per provider dan mengarantina kegagalan kelima',
+    async () => {
+      const { Worker } = require('../dist/jobs/worker')
+      const worker = new Worker()
+      const kinds = [1, 2, 3].map(() => 'event:doku-' + randomUUID())
+      const due = new Date(Date.now() - 120000)
+      await db.job.createMany({
+        data: kinds.map((kind, i) => ({
+          kind,
+          provider: 'doku',
+          due,
+          attempts: 4,
+          state: i === 2 ? 'QUEUED' : 'RUNNING',
+          until: i === 2 ? null : new Date(Date.now() + 60000),
+        })),
+      })
+      try {
+        await worker.run()
+        const where = { kind: kinds[2] }
+        assert.equal((await db.job.findUnique({ where })).state, 'QUEUED')
+        const stats = await api('reconciliation/queue')
+        assert(
+          stats.some(
+            (s) => s.provider === 'doku' && s.age >= 120 && s.running === 2,
+          ),
+        )
+        await db.job.delete({ where: { kind: kinds[0] } })
+        await worker.run()
+        await worker.run()
+        assert.equal((await db.job.findUnique({ where })).state, 'FAILED')
+        assert.equal(
+          await db.review.count({ where: { eventId: kinds[2].slice(6) } }),
+          1,
+        )
+      } finally {
+        await db.job.deleteMany({ where: { kind: { in: kinds } } })
+      }
+    },
+  )
+  await t.test(
+    'F87 arsip rusak terisolasi tanpa mengarantina tugas sehat',
+    async () => {
+      const { Editions } = require('../dist/modules/operations/editions')
+      const editions = new Editions()
+      const kind = 'edition:' + randomUUID()
+      const healthy = kind + '-ok'
+      await db.job.createMany({
+        data: [
+          { kind, result: ['bad-date'], attempts: 4, due: new Date(1) },
+          {
+            kind: healthy,
+            result: [new Date().toISOString()],
+            due: new Date(0),
+          },
+        ],
+      })
+      try {
+        await editions.tick()
+        assert.equal(
+          (await db.job.findUnique({ where: { kind: healthy } })).state,
+          'DONE',
+        )
+        await assert.rejects(editions.tick(), RangeError)
+        await editions.tick()
+        assert.equal(
+          (await db.job.findUnique({ where: { kind } })).state,
+          'FAILED',
+        )
+      } finally {
+        await db.job.deleteMany({ where: { kind: { in: [kind, healthy] } } })
+      }
+    },
+  )
+  await t.test(
+    'F87 arsip aktif, tertunda dan karantina saat pembayaran sibuk',
+    async () => {
+      const {
+        Editions,
+        refreshEdition,
+      } = require('../dist/modules/operations/editions')
+      const date = new Date('2016-03-02T01:00:00Z')
+      const kind = 'edition:day:2016-03-02'
+      const where = { kind }
+      const lease = randomUUID()
+      const jobs = Array.from({ length: 12 }, () => ({
+        kind: 'edition:' + randomUUID(),
+        due: new Date(1),
+        result: [new Date().toISOString()],
+      }))
+      const pay = 'pay:' + randomUUID()
+      await db.job.createMany({
+        data: [
+          ...jobs,
+          { kind: pay, due: new Date(0) },
+          {
+            kind,
+            state: 'RUNNING',
+            result: ['bad-date'],
+            attempts: 3,
+            lease,
+            until: new Date(Date.now() + 90000),
+            due: new Date(0),
+          },
+        ],
+      })
+      try {
+        await new Editions().tick()
+        assert.equal((await db.job.findUnique({ where })).lease, lease)
+        assert.equal(
+          await db.job.count({
+            where: { kind: { in: jobs.map((j) => j.kind) }, state: 'DONE' },
+          }),
+          10,
+        )
+        await db.$transaction((tx) => refreshEdition(tx, date))
+        assert.equal((await db.job.findUnique({ where })).attempts, 3)
+        await db.job.update({ where, data: { state: 'FAILED', attempts: 5 } })
+        await db.$transaction((tx) => refreshEdition(tx, date))
+        assert.equal((await db.job.findUnique({ where })).state, 'FAILED')
+        const run = (await db.job.findUnique({ where })).run
+        assert(
+          (await api('reconciliation/queue')).some((q) =>
+            q.archives?.some((a) => a.run === run),
+          ),
+        )
+        const path = 'reconciliation/archives/' + run + '/retry'
+        const body = { note: 'Audit dan laporan diperiksa', verified: true }
+        await post(path, { ...body, verified: false }, 400)
+        await post(path, body)
+        await post(path, body, 409)
+        assert.equal(
+          await db.audit.count({
+            where: { action: 'EDITION_RETRY', target: run },
+          }),
+          1,
+        )
+        const queued = await db.job.findUnique({ where })
+        assert.equal(queued.state, 'QUEUED')
+        assert.equal(queued.attempts, 0)
+        assert.notEqual(queued.run, run)
+        assert.deepEqual(queued.result, ['2016-03-01T17:00:00.000Z'])
+      } finally {
+        await db.job.deleteMany({
+          where: { kind: { in: [kind, pay, ...jobs.map((j) => j.kind)] } },
+        })
+      }
     },
   )
 }
