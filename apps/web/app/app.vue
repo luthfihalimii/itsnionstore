@@ -168,6 +168,7 @@ else if (!published.value) {
         ><NuxtLink to="/admin/laporan">Laporan</NuxtLink
         ><NuxtLink to="/admin/produk">Produk</NuxtLink>
         <NuxtLink to="/admin/konten">Konten toko</NuxtLink>
+        <NuxtLink to="/admin/pembayaran">Pembayaran</NuxtLink>
         <NuxtLink to="/admin/toko">Pengaturan toko</NuxtLink>
         <NuxtLink to="/admin/loyalitas">Loyalitas</NuxtLink>
         <NuxtLink to="/">Lihat toko ↗</NuxtLink>

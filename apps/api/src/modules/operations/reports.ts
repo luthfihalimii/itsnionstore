@@ -72,6 +72,7 @@ export const costs = {
   delivery: { select: { actualCost: true, finished: true } },
   payment: {
     select: {
+      estimatedFee: true,
       receipts: {
         where: { currency: 'IDR' },
         select: {
@@ -97,7 +98,10 @@ export function contribution(o: CostRow) {
   const cost = o.delivery?.actualCost
   const funds = o.payment?.receipts ?? []
   const primary = funds.find((r) => r.primary)
-  const estimatedFee = primary && !primary.settlements.length ? o.fee : 0n
+  const estimatedFee =
+    primary && !primary.settlements.length
+      ? (o.payment?.estimatedFee ?? o.fee)
+      : 0n
   const actualFee = funds.reduce(
     (sum, r) => sum + (r.settlements[0]?.fee ?? 0n),
     0n,
@@ -140,7 +144,7 @@ export async function report(tx: Tx, q: Filters, at: Date) {
       amount: true,
       primary: true,
       paidAt: true,
-      payment: { select: { order: { select: order } } },
+      payment: { select: { estimatedFee: true, order: { select: order } } },
       refund: {
         select: {
           confirmed: true,
@@ -177,12 +181,13 @@ export async function report(tx: Tx, q: Filters, at: Date) {
           ...base,
           metric: 'estimated',
           at: r.paidAt,
-          value: o.fee,
+          value: r.payment?.estimatedFee ?? o.fee,
           estimated: true,
         })
     }
     if (s && within(s.settledAt)) {
-      feeDifference += s.fee - (r.primary && o ? o.fee : 0n)
+      feeDifference +=
+        s.fee - (r.primary && o ? (r.payment?.estimatedFee ?? o.fee) : 0n)
       entries.push({ ...base, metric: 'fees', at: s.settledAt, value: s.fee })
     }
     if (r.refund?.confirmed && within(r.refund.confirmed))

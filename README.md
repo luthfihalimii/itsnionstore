@@ -1,4 +1,27 @@
-# ItsNionStore • Phase 5.5
+# ItsNionStore • Phase 6 Batch 1
+
+## F82 · Pilihan QRIS DOKU dan Mayar
+
+Jalankan `bun run db` pada database simulasi terisolasi untuk menerapkan migrasi `202612300001_payment_gateways`. Invoice dan penerimaan lama tetap menggunakan DOKU. Deploy API dan web bersama. Jangan menjalankan API lama setelah Mayar diaktifkan.
+
+### Simulasi lokal
+
+Dengan `SUPPLIER=fixture`, `DOKU_SANDBOX=false` dan `MAYAR_ENABLED=false`, kedua pilihan menggunakan halaman simulasi lokal. Masuk sebagai admin terverifikasi dan buka **Pembayaran** di `/admin/pembayaran`. Awalnya hanya DOKU yang aktif dengan biaya tetap sesuai `CHANNEL_FEE`.
+
+1. Coba tarif contoh DOKU Rp500 dan Mayar Rp100 ditambah 100 basis poin (1%). Centang Mayar dan bandingkan Rp24.500 dengan Rp40.000. Estimasi Mayar masing-masing Rp345 dan Rp500. Angka ini hanya contoh pengujian. Isi tarif merchant yang telah diverifikasi sebelum menguji sandbox.
+2. Simulasi tidak menyimpan perubahan. Pilih **Simpan tarif** untuk menerapkan tarif dan ketersediaan ke sesi baru. Server menghitung biaya tetap ditambah persentase yang dibulatkan ke atas dalam rupiah. Pilihan termurah harus aktif dan memenuhi batas biaya invoice. DOKU menang jika seri. Jika tidak ada pilihan layak, sesi baru ditolak. Total pembeli dan alokasi anggaran bundel tetap.
+3. Buat pesanan dan buka invoice. Pilihan di layar merupakan pratinjau. Saat sesi dimulai, server mengunci gateway, versi tarif dan estimasi. Mengubah tarif atau mematikan kanal di panel tidak mengalihkan sesi tersebut. Bila pembuatan sesi tidak pasti, cek invoice yang sama dan tinjau kasus admin. Jangan membuka sesi kedua.
+4. Periksa **Pesanan** untuk riwayat 20 kunci upaya terbaru, biaya dan penerimaan. Satu pembayaran utama dapat memicu satu pengiriman. Dana tambahan ditinjau terpisah dan refund manual terikat pada kanal asal. Estimasi penghematan di panel memakai selisih terhadap tarif DOKU saat sesi dibuat untuk semua invoice lunas sejak migrasi. Gunakan settlement untuk biaya aktual.
+
+### Sandbox Mayar
+
+Gunakan skema baru per pasangan akun DOKU dan Mayar, dengan supplier simulasi dan [DOKU Sandbox](#doku-sandbox-dengan-supplier-simulasi). Siapkan QRIS saja tanpa biaya tambahan kepada pembeli pada akun [Mayar sandbox](https://web.mayar.io/). Menurut [dokumentasi pembuatan pembayaran](https://docs.mayar.id/api-reference-v2/reqpayment/create), metode di halaman tautan mengikuti pengaturan merchant.
+
+- Isi variabel di `apps/api/.env` sesuai `.env.example`. Gunakan `DOKU_SANDBOX=true`, `MAYAR_ENABLED=true`, `MAYAR_SANDBOX=true`, ID merchant, API key sandbox dengan akses baca dan tulis, token webhook dan nama host checkout merchant yang persis, tanpa protokol atau path. Jangan menyimpan rahasia di web.
+- Daftarkan `POST /api/v1/webhooks/mayar` untuk `payment.received`. Pastikan [webhook](https://docs.mayar.id/integration/webhook) mengirim token melalui `X-Callback-Token`, ID merchant serta ID transaksi di `data.transactionId` atau `data.id`. Konfirmasi bentuk header dan payload dengan akun uji. Server hanya memproses pembayaran setelah [detail transaksi](https://docs.mayar.id/api-reference-v2/transaction/detail) mengonfirmasi merchant, tautan, referensi, kanal QRIS, status dan nominal. Worker memeriksa status bila ID transaksi tersedia. Jika respons pembuatan hilang, callback yang terverifikasi dapat memulihkan ID melalui UUID permintaan pada [detail pembayaran](https://docs.mayar.id/api-reference-v2/reqpayment/detail). Bila respons dan callback sama-sama hilang, periksa kasus manual dengan referensi lama. Waktu pembaruan Mayar dipakai sebagai waktu bukti, sehingga pembaruan terlambat masuk pemeriksaan.
+- Aktifkan kanal di panel setelah memeriksa tarif. Uji nominal, kedaluwarsa, callback ganda, koneksi terputus dan pencocokan settlement di sandbox. Jika perlu menghentikan sesi baru, matikan kanal di panel dan pertahankan konfigurasi API untuk memeriksa transaksi lama. Produksi tetap nonaktif.
+
+## Phase 5.5
 
 ## Docker untuk simulasi lokal dan staging
 
@@ -283,7 +306,7 @@ Mode simulasi menyediakan 21 SKU dan saldo Rp40.000 tanpa akses jaringan supplie
 
 ### DOKU Sandbox dengan supplier simulasi
 
-Untuk menguji QRIS tanpa akun DigiFlazz, gunakan `SUPPLIER=fixture` dan `DOKU_SANDBOX=true`. Jika opsi ini kosong atau `false`, supplier simulasi tetap memakai halaman pembayaran lokal. Dengan `SUPPLIER=digiflazz`, pembayaran selalu memakai DOKU Sandbox. Tidak ada mode pembayaran produksi.
+Untuk menguji QRIS tanpa akun DigiFlazz, gunakan `SUPPLIER=fixture` dan `DOKU_SANDBOX=true`. Jika opsi ini kosong atau `false`, supplier simulasi tetap memakai halaman pembayaran lokal. Dengan `SUPPLIER=digiflazz`, DOKU tetap memakai sandbox. Tidak ada mode pembayaran produksi.
 
 1. Masuk ke [DOKU Sandbox](https://sandbox.doku.com/bo/login). Di **Settings → API Keys**, salin **Client ID** ke `DOKU_CLIENT_ID` dan **Active Secret Key** ke `DOKU_SECRET` di `apps/api/.env`. Kolom **API Key**, kunci publik dan **SNAP Settings** tidak dipakai untuk Checkout Non-SNAP. Jangan gunakan kredensial produksi.
 2. Pakai database atau skema PostgreSQL kosong tersendiri di `DATABASE_URL`, misalnya dengan parameter `schema=doku_sandbox`. Skema ini terikat pada Client ID sandbox dan supplier simulasi. Simpan konfigurasi lokal sebelumnya untuk kembali ke simulasi. Jalankan `bun run db` dan `bun run build:api`, lalu siapkan admin dan SKU seperti pada panduan lokal.

@@ -1,3 +1,4 @@
+import { policy, quote } from '../payments/gateways'
 import { cancelCommission, redeem, type Currency } from '../loyalty/rewards'
 import {
   billProofPattern,
@@ -258,6 +259,7 @@ const relations = {
   payment: {
     select: {
       url: true,
+      gateway: true,
       receipts: {
         select: {
           primary: true,
@@ -969,7 +971,8 @@ export class Orders {
           discount,
           cost: sku.cost + (extra?.cost ?? 0n),
           fee: price.fee,
-          markup: sku.autoTotal === null ? sku.markup : sku.autoTotal - sku.cost,
+          markup:
+            sku.autoTotal === null ? sku.markup : sku.autoTotal - sku.cost,
           mode: sku.autoTotal === null ? sku.mode : 'RP',
           priceVersion: sku.version,
           maxCost,
@@ -1011,7 +1014,13 @@ export class Orders {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     })
     if (!o) throw new NotFoundException()
-    return invoice(o, await paused(db))
+    const ticket = invoice(o, await paused(db))
+    const gateway =
+      o.payment?.gateway ??
+      (ticket.actions.includes('PAY')
+        ? quote(await policy(db), o.total, o.fee).gateway
+        : null)
+    return { ...ticket, gateway }
   }
   @Get('orders/history')
   async history(@Req() req: Request, @Query() q: Filters) {

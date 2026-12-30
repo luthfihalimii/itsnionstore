@@ -228,6 +228,7 @@ export interface Ticket {
   createdAt: string
   expiresAt: string
   updatedAt: string
+  gateway?: 'doku' | 'mayar' | null
   paymentStatus: 'PENDING' | 'EXPIRED' | 'PAID'
   fulfillmentStatus:
     | 'WAITING_PAYMENT'

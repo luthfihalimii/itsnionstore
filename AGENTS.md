@@ -4,7 +4,7 @@ Instruksi untuk agen pengkode AI yang bekerja di repo ini. Baca berkas ini dulu,
 
 ## Ringkasan proyek
 
-ItsNionStore adalah platform top-up produk digital Indonesia: game, pulsa, paket data, dan token PLN. Pembeli tamu memesan tanpa akun, membayar lewat DOKU (QRIS), dan pengiriman dijalankan ke supplier DigiFlazz dari saldo deposit. Panel admin mengelola katalog, harga, promo, konten, kasus, dan refund manual.
+ItsNionStore adalah platform top-up produk digital Indonesia: game, pulsa, paket data, dan token PLN. Pembeli tamu memesan tanpa akun, membayar lewat DOKU atau Mayar (QRIS), dan pengiriman dijalankan ke supplier DigiFlazz dari saldo deposit. Panel admin mengelola katalog, harga, promo, konten, kasus, dan refund manual.
 
 Bar mutu inti: **order, pembayaran, dan saldo supplier harus tetap benar dan bisa dijelaskan.** Kebenaran transaksi mengalahkan fitur dan kecepatan. Gunakan mode simulasi atau sandbox; jangan menerima uang pelanggan sebelum kesiapan produksi dinyatakan pemilik.
 
@@ -17,7 +17,7 @@ Bar mutu inti: **order, pembayaran, dan saldo supplier harus tetap benar dan bis
 | Bersama | Paket bersama di `packages/shared` |
 | Database | PostgreSQL + Prisma (`apps/api/prisma`) |
 | Supplier | DigiFlazz (deposit, webhook prabayar) |
-| Pembayaran | DOKU Checkout Non-SNAP (QRIS) |
+| Pembayaran | DOKU Checkout Non-SNAP dan Mayar V2 (QRIS, sandbox) |
 | Manajer paket | Bun 1.4.3 (workspaces), Node.js 24 |
 
 Jangan menambah framework, dependensi besar, atau layanan baru tanpa bertanya. Kunci versi dependensi; utamakan rilis stabil.
@@ -44,7 +44,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 1. **Uang:** bilangan bulat rupiah, tidak pernah float.
 2. **Harga di server:** harga jual, markup/margin, biaya kanal, dan total dihitung server dari versi harga tersimpan. Jangan memercayai nilai dari klien.
-3. **Idempotensi:** pembuatan order memakai `Idempotency-Key` UUID v4; pengulangan upaya yang sama mengembalikan order yang sama. Webhook DOKU dan DigiFlazz bisa datang berkali-kali: verifikasi keaslian, proses idempoten, jangan potong saldo atau kirim top-up dua kali.
+3. **Idempotensi:** pembuatan order memakai `Idempotency-Key` UUID v4; pengulangan upaya yang sama mengembalikan order yang sama. Webhook DOKU, Mayar dan DigiFlazz bisa datang berkali-kali: verifikasi keaslian, proses idempoten, jangan potong saldo atau kirim top-up dua kali.
 4. **Status bayar hanya dari penyedia:** jangan menandai order lunas dari peristiwa browser pelanggan; gunakan webhook terverifikasi atau cek status resmi.
 5. **Hasil supplier ambigu** diperiksa dengan referensi yang sama, lalu diteruskan ke pemeriksaan manual. Jangan menebak sukses/gagal.
 6. **Snapshot:** order menyimpan produk, nominal, harga, dan tujuan (tersamar di tampilan publik) saat transaksi; perubahan katalog tidak mengubah order lama.
@@ -55,6 +55,8 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 11. **Biaya bundel susulan:** lengkapi biaya kosong sekali per referensi tanpa mengulang pengiriman atau manfaat. Lepaskan reservasi komponen dan hindari debit ganda jika saldo supplier sudah diperbarui setelah komponen selesai.
 
 ## Aturan keamanan
+
+- F82 memakai simulasi atau sandbox. Pisahkan skema per pasangan akun, simpan rahasia hanya di API, jangan kirim produk demo ke gateway eksternal. Tarif hanya diubah admin terverifikasi. Kunci pilihan dan estimasi di sesi pertama dalam batas biaya invoice. Jangan beralih saat hasil belum pasti. Verifikasi token webhook Mayar dan cek transaksi resmi sebelum mencatat penerimaan. Refund memakai kanal penerimaan asal.
 
 - F75–F78 dan F80 hanya untuk admin terverifikasi. Pisahkan sesi tamu dari akun dalam agregat. Prediksi deposit tidak memindahkan dana. Kasus aktivitas tidak wajar tidak memblokir transaksi dan koreksi harus diaudit. Pertahankan setiap revisi laporan WIB. Jangan sertakan identitas atau tujuan dalam CSV. Tampilkan status usang ketika sumber dashboard gagal.
 

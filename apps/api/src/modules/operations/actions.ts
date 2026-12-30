@@ -112,7 +112,7 @@ export class Actions {
         where: { receiptId },
         orderBy: { id: 'desc' },
       })
-      const estimate = r.primary ? o.fee : 0n
+      const estimate = r.primary ? (o.payment?.estimatedFee ?? o.fee) : 0n
       const fee = BigInt(b.fee),
         settledAt = date(b.returned, r.paidAt)
       const row = await tx.settlement.create({
@@ -282,7 +282,11 @@ export class Actions {
       const now = new Date()
       let refund
       if ('receiptId' in b) {
-        if (r.refund) throw ineligible()
+        if (
+          r.refund ||
+          (b.channel !== r.gateway.toUpperCase() && b.channel !== r.channel)
+        )
+          throw ineligible()
         refund = await tx.refund.create({
           data: {
             receiptId,

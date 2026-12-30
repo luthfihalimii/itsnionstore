@@ -4,7 +4,7 @@
     <p>
       Toko memakai cookie untuk mengenali sesi pembelian dan melindungi
       formulir. Data tujuan dipakai untuk memproses top-up melalui DigiFlazz.
-      DOKU menangani pembayaran.
+      DOKU atau Mayar menangani pembayaran sesuai kanal yang dipilih sistem.
     </p>
     <p>
       Toko menyimpan catatan transaksi untuk pemeriksaan pembayaran, pengiriman,

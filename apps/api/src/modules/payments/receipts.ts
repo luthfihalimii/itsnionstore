@@ -6,6 +6,8 @@ import { lock } from '../catalog/rules'
 import { change, locked, minute, queue, review } from '../../jobs/state'
 import { hash } from '../auth/security'
 import { queueEmail } from '../customers/mailketing'
+import { record } from './webhooks'
+import * as mayar from './mayar'
 import * as doku from './doku'
 
 function amount(value: unknown) {
@@ -20,6 +22,7 @@ export async function receive(
   tx: Tx,
   data: doku.Notification,
   eventId: string,
+  gateway = 'doku',
 ) {
   const number = data.order?.invoice_number
   const found =
@@ -51,7 +54,13 @@ export async function receive(
   )
     return review(tx, 'RECEIPT_UNVERIFIED', o, eventId)
   const paidAt = new Date(date)
-  const reference = hash(JSON.stringify([doku.client(), channel, code.trim()]))
+  const reference = hash(
+    JSON.stringify(
+      gateway === 'mayar'
+        ? ['mayar', code.trim()]
+        : [doku.client(), channel, code.trim()],
+    ),
+  )
   const prior = await tx.receipt.findUnique({ where: { reference } })
   if (prior) {
     if (
@@ -65,11 +74,11 @@ export async function receive(
   const extra = o?.paymentStatus === 'PAID'
   const late = o && (o.paymentStatus === 'EXPIRED' || paidAt > o.expiresAt)
   const matched =
-    !!o?.payment &&
+    o?.payment?.gateway === gateway &&
     currency === 'IDR' &&
     o.total === value &&
     data.service?.id === 'QRIS' &&
-    channel === 'QRIS_DOKU' &&
+    channel === (gateway === 'mayar' ? 'QRIS_MAYAR' : 'QRIS_DOKU') &&
     +paidAt >= +o.paymentStartedAt! - 1000 &&
     +paidAt < Date.now() + minute
   const primary = !!matched && !late && !extra
@@ -77,6 +86,7 @@ export async function receive(
     data: {
       orderId: o?.payment?.orderId,
       reference,
+      gateway,
       paidAt,
       currency,
       channel,
@@ -116,12 +126,24 @@ export async function receive(
 }
 
 export async function reconcile(id: string) {
-  const o = await db.order.findUniqueOrThrow({ where: { id } })
+  const o = await db.order.findUniqueOrThrow({
+    where: { id },
+    include: { payment: true },
+  })
   if (o.paymentStatus !== 'PENDING' || !o.paymentStartedAt) return
   const soonest = +o.paymentStartedAt + minute
   if (Date.now() < soonest) return new Date(soonest)
   await db.order.update({ where: { id }, data: { lastCheck: new Date() } })
-  const data = await doku.check(o, randomUUID()).catch(() => null)
+  const isMayar = o.payment?.gateway === 'mayar'
+  const data = await (
+    isMayar
+      ? mayar.check(o, o.payment!.linkId, o.payment!.transactionId)
+      : doku.check(o, randomUUID())
+  ).catch(() => null)
+  if (isMayar && data?.transaction?.status === 'SUCCESS') {
+    await record('mayar', Buffer.from(JSON.stringify(data)))
+    return
+  }
   return db.$transaction(async (tx) => {
     await lock(tx)
     const current = await locked(tx, id)

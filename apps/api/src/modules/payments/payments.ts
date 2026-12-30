@@ -37,6 +37,8 @@ import {
   change,
   type Locked,
 } from '../../jobs/state'
+import { policy, quote } from './gateways'
+import * as mayar from './mayar'
 import * as doku from './doku'
 import { record } from './webhooks'
 
@@ -48,7 +50,10 @@ function ready(o: Locked) {
     throw new ConflictException('Pembayaran tidak tersedia. Periksa invoice.')
   return o.payment?.url
     ? {
-        url: doku.safeUrl(reveal(o.payment.url), o.invoice),
+        url: (o.payment.gateway === 'mayar' ? mayar : doku).safeUrl(
+          reveal(o.payment.url),
+          o.invoice,
+        ),
         expiresAt: o.expiresAt,
       }
     : null
@@ -109,25 +114,58 @@ export class Payments {
         throw new ConflictException('Isi upaya berbeda.')
       if (o.payment) return { o, url }
       const requestId = randomUUID()
-      await tx.payment.create({ data: { orderId: o.id, requestId } })
+      const { gateway, policyVersion, dokuFee, mayarFee } = quote(
+        await policy(tx),
+        o.total,
+        o.fee,
+      )
+      if (!gateway)
+        throw new ServiceUnavailableException(
+          'Tidak ada kanal pembayaran yang memenuhi batas biaya.',
+        )
+      await tx.payment.create({
+        data: {
+          orderId: o.id,
+          requestId,
+          gateway,
+          policyVersion,
+          dokuFee,
+          estimatedFee: gateway === 'mayar' ? mayarFee : dokuFee,
+        },
+      })
       await change(tx, o, 'CHECKOUT_STARTED', { paymentStartedAt: new Date() })
       await queue(tx, 'pay:' + o.id, new Date(Date.now() + minute))
-      return { o, requestId }
+      return { o, requestId, gateway }
     })
     if (start.invalidBill) throw billChanged()
     if (start.url) return start.url
     if (start.requestId) {
-      const session = await doku
+      const session: {
+        url: string
+        expiresAt: Date
+        linkId?: string
+        transactionId?: string
+      } | null = await (start.gateway === 'mayar' ? mayar : doku)
         .createSession(start.o, start.requestId)
         .catch(() => null)
       if (session) {
         const accessible = await db.$transaction(async (tx) => {
           const o = await locked(tx, start.o.id)
-          if (!canPay(o) || session.expiresAt <= new Date())
+          if (
+            !canPay(o) ||
+            session.expiresAt <= new Date() ||
+            (o.payment?.linkId &&
+              (o.payment.linkId !== session.linkId ||
+                o.payment.transactionId !== session.transactionId))
+          )
             throw new ConflictException('Periksa status invoice.')
           await tx.payment.update({
             where: { orderId: o.id },
-            data: { url: protect(session.url) },
+            data: {
+              url: protect(session.url),
+              linkId: session.linkId,
+              transactionId: session.transactionId,
+            },
           })
           await change(tx, o, 'CHECKOUT_READY', {
             expiresAt: session.expiresAt,
@@ -138,7 +176,7 @@ export class Payments {
           })
         })
         if (!accessible) throw new NotFoundException()
-        return session
+        return { url: session.url, expiresAt: session.expiresAt }
       }
     }
     res.status(202)
@@ -162,7 +200,9 @@ export class Payments {
     if (o.billId && !currentBill(o, target(o), 'pay')) throw billChanged()
     const payload = {
       service: { id: 'QRIS' },
-      channel: { id: 'QRIS_DOKU' },
+      channel: {
+        id: o.payment.gateway === 'mayar' ? 'QRIS_MAYAR' : 'QRIS_DOKU',
+      },
       order: {
         invoice_number: o.invoice,
         currency: 'IDR',
@@ -171,7 +211,10 @@ export class Payments {
       transaction: { status: 'SUCCESS', date: doku.timestamp() },
       emoney_payment: { approval_code: o.payment.requestId },
     }
-    await record('doku', Buffer.from(JSON.stringify(payload)))
+    await record(
+      o.payment.gateway === 'mayar' ? 'mayar' : 'doku',
+      Buffer.from(JSON.stringify(payload)),
+    )
     return { ok: true }
   }
 }

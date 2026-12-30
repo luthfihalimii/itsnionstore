@@ -789,8 +789,8 @@ function accept() {
         yang sudah dikirim mungkin tidak dapat dialihkan.
       </p>
       <p class="notice">
-        Setelah invoice dibuat, lanjutkan pembayaran melalui DOKU Checkout.
-        Kembali ke Pesanan terakhir dari browser ini setelah membayar.
+        Setelah invoice dibuat, lanjutkan pembayaran melalui kanal QRIS yang
+        tersedia. Kembali ke Pesanan terakhir dari browser ini setelah membayar.
       </p>
       <NuxtLink
         v-if="!busy && !attempt"

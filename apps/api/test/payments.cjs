@@ -436,6 +436,95 @@ module.exports = async function payments(t, db, root, call, input, api) {
       await new Expiry().release()
     },
   )
+  await t.test(
+    'F82 biaya, batas margin, sesi terkunci dan dua penerimaan lintas kanal',
+    async () => {
+      const { policy, stats } = await api('gateways')
+      const next = {
+        ...policy,
+        mayarEnabled: true,
+        mayarFixed: 100,
+        mayarBps: 100,
+      }
+      const preview = (total) =>
+        api('gateways/simulate', { ...next, total }, 201)
+      assert.equal((await preview(24501)).mayarFee, '346')
+      assert.equal((await preview(40000)).gateway, 'doku')
+      assert.equal((await preview(45000)).gateway, 'doku')
+      await api('gateways', { ...next, mayarBps: -1 }, 400)
+      const { invoice } = await make()
+      try {
+        env.CHANNEL_FEE = '501'
+        await pay(invoice, randomUUID(), 503)
+      } finally {
+        env.CHANNEL_FEE = '500'
+      }
+      const blocked = await api(
+        'gateways',
+        { ...next, dokuEnabled: false, mayarFixed: 501 },
+        201,
+      )
+      await pay(invoice, randomUUID(), 503)
+      const { id } = await order(invoice)
+      assert.equal(
+        await db.payment.findUnique({ where: { orderId: id } }),
+        null,
+      )
+      const saved = await api('gateways', { ...next, ...blocked }, 201)
+      await api('gateways', next, 409)
+      assert.equal((await read(invoice)).gateway, 'mayar')
+      const initialKey = randomUUID()
+      const session = await pay(invoice, initialKey)
+      await db.paymentAttempt.updateMany({
+        where: { orderId: id, attempt: initialKey },
+        data: { createdAt: null },
+      })
+      await api('gateways', { ...policy, ...saved }, 201)
+      assert.equal((await pay(invoice)).url, session.url)
+      const detail = await api('orders/' + invoice)
+      assert.equal(detail.gateway, 'mayar')
+      assert.equal(detail.estimatedFee, '345')
+      assert.equal(detail.paymentAttempts.length, 2)
+      assert.ok(detail.paymentAttempts[0].createdAt)
+      assert.deepEqual(detail.paymentAttempts[1], {
+        createdAt: null,
+        reference: '…' + initialKey.slice(-8),
+      })
+      await call('payments/simulate', 200, { invoice })
+      await process()
+      await process()
+      assert.equal((await read(invoice)).fulfillmentStatus, 'SUCCESS')
+      const second = payment(invoice)
+      await hook('doku', second)
+      await hook('doku', second)
+      await process()
+      const rows = await db.receipt.findMany({ where: { orderId: id } })
+      assert.equal(rows.length, 2)
+      assert.equal(rows.find((r) => r.primary).gateway, 'mayar')
+      const {
+        costs,
+        contribution,
+      } = require('../dist/modules/operations/reports')
+      assert.equal(
+        contribution(
+          await db.order.findUniqueOrThrow({ where: { id }, select: costs }),
+        ).estimatedFee,
+        345n,
+      )
+      assert.equal(
+        await db.review.count({
+          where: { orderId: id, reason: 'EXTRA_PAYMENT' },
+        }),
+        1,
+      )
+      assert.equal(await db.delivery.count({ where: { orderId: id } }), 1)
+      const after = await api('gateways')
+      assert.equal(
+        BigInt(after.stats.difference) - BigInt(stats.difference),
+        155n,
+      )
+    },
+  )
   await db.reservation.updateMany({
     where: { releasedAt: null },
     data: { releasedAt: new Date() },

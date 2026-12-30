@@ -17,6 +17,7 @@ Object.assign(process.env, {
   FIXTURE_GAME85_COST: '',
   FIXTURE_GAME85_FAILURE: 'false',
   DOKU_SANDBOX: 'false',
+  MAYAR_ENABLED: 'false',
   DOKU_CLIENT_ID: randomUUID(),
   DOKU_SECRET: randomUUID(),
   TRUSTED_PROXY_IP: '127.0.0.1',
@@ -233,6 +234,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   const password = randomBytes(16).toString('hex')
   const worker = new Scheduler()
   await t.test('F01 P10 login, CSRF, MFA dan sesi', async () => {
+    await api('gateways', undefined, 401)
     await api('skus', undefined, 401)
     await api('auth/login', {}, 403)
     headers['x-csrf-token'] = (await api('auth/csrf')).token

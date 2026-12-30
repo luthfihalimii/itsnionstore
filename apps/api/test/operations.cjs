@@ -6,7 +6,10 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
     include: { payment: { include: { receipts: true } }, delivery: true },
   })
   const success = orders.find(
-    (o) => o.fulfillmentStatus === 'SUCCESS' && o.payment.receipts.length === 2,
+    (o) =>
+      o.fulfillmentStatus === 'SUCCESS' &&
+      o.payment.gateway === 'doku' &&
+      o.payment.receipts.length === 2,
   )
   const failed = orders.find((o) => o.fulfillmentStatus === 'FAILED')
   const old = orders.find(
@@ -125,9 +128,29 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         (await request(old, old.payment.receipts[0], 409)).code,
         'REFUND_NOT_ELIGIBLE',
       )
+      const { Actions } = require('../dist/modules/operations/actions')
+      const admin = await db.admin.findUniqueOrThrow({
+        where: { email: 'admin@example.test' },
+      })
+      const reviewer = await db.admin.create({
+        data: {
+          email: 'reviewer@example.test',
+          password: admin.password,
+          secret: admin.secret,
+        },
+      })
       for (const o of [failed, success]) {
         const r = o.payment.receipts.find((r) => r.primary === (o === failed))
         const key = randomUUID()
+        await assert.rejects(
+          new Actions().request(
+            { actor: reviewer.id },
+            o.invoice,
+            { ...verify, channel: 'MAYAR', receiptId: r.id },
+            randomUUID(),
+          ),
+          (e) => e.getStatus() === 409,
+        )
         const first = await request(o, r, 201, key)
         assert.deepEqual(await request(o, r, 201, key), first)
         if (o === failed) await request(o, r, 409)

@@ -67,6 +67,7 @@ const receiptFields = {
   id: true,
   primary: true,
   reference: true,
+  gateway: true,
   channel: true,
   amount: true,
   currency: true,
@@ -146,6 +147,9 @@ export class Operations {
         payment: {
           select: {
             requestId: true,
+            gateway: true,
+            estimatedFee: true,
+            policyVersion: true,
             receipts: {
               orderBy: { paidAt: 'asc' },
               select: {
@@ -182,6 +186,15 @@ export class Operations {
       where: { kind: (o.delivery ? 'send:' : 'pay:') + o.id },
     })
     const due = checkTime(o)
+    const attempts = await db.paymentAttempt.findMany({
+      where: { orderId: o.id },
+      select: { createdAt: true, attempt: true },
+      orderBy: [
+        { createdAt: { sort: 'desc', nulls: 'last' } },
+        { attempt: 'asc' },
+      ],
+      take: 20,
+    })
     return {
       invoice,
       claimed: !!o.customerId,
@@ -199,6 +212,13 @@ export class Operations {
       fee: o.fee,
       cost: o.cost,
       actualCost: o.delivery?.actualCost,
+      gateway: o.payment?.gateway,
+      estimatedFee: o.payment?.estimatedFee,
+      policyVersion: o.payment?.policyVersion,
+      paymentAttempts: attempts.map(({ createdAt, attempt }) => ({
+        createdAt,
+        reference: mask(attempt),
+      })),
       request: mask(o.payment?.requestId ?? null),
       supplier: mask(o.delivery?.ref ?? null),
       cases: o.cases,
@@ -335,6 +355,7 @@ export class Operations {
             invoice: true,
             total: true,
             fee: true,
+            payment: { select: { estimatedFee: true } },
             cost: true,
             delivery: { select: { actualCost: true } },
           },
@@ -361,7 +382,7 @@ export class Operations {
         cost = c.reason === 'SUPPLIER_COST'
       const local = fee
           ? r?.primary
-            ? o?.fee
+            ? (o?.payment?.estimatedFee ?? o?.fee)
             : 0n
           : cost
             ? o?.cost

@@ -244,7 +244,24 @@ model Order {
   @@index([paymentStatus, expiresAt])
 }
 
+model GatewayPolicy {
+  id           Int @id
+  version      Int @default(1)
+  dokuEnabled  Boolean @default(true)
+  dokuFixed    Int?
+  dokuBps      Int @default(0)
+  mayarEnabled Boolean @default(false)
+  mayarFixed   Int @default(0)
+  mayarBps     Int @default(0)
+}
+
 model Payment {
+  gateway       String @default("doku")
+  linkId        String? @unique
+  transactionId String? @unique
+  estimatedFee  BigInt?
+  dokuFee       BigInt?
+  policyVersion Int?
   orderId   String    @id
   order     Order     @relation(fields: [orderId], references: [id])
   requestId String    @unique
@@ -253,14 +270,17 @@ model Payment {
 }
 
 model PaymentAttempt {
+  createdAt DateTime? @default(now())
   guestId String
   attempt String
   orderId String
 
   @@id([guestId, attempt])
+  @@index([orderId, createdAt])
 }
 
 model Receipt {
+  gateway String @default("doku")
   refund      Refund?
   reviews     Review[]
   settlements Settlement[]
