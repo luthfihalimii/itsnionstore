@@ -464,7 +464,7 @@ module.exports = async function payments(t, db, root, call, input, api) {
   )
   await t.test(
     'F81 pilihan manual, versi, isolasi supplier dan cek referensi lama',
-    async () => {
+    async (ctx) => {
       const nusa = require('../dist/modules/fulfillment/nusa')
       const where = { code: 'GAME170' }
       const sku = await db.sku.update({
@@ -482,7 +482,30 @@ module.exports = async function payments(t, db, root, call, input, api) {
       }
       const offer = { skuId_provider: { skuId: sku.id, provider: 'nusademo' } }
       const overview = () => api('reports/supplier-overview')
+      const aged = await db.delivery.findFirstOrThrow({
+        where: {
+          finished: null,
+          started: { lt: new Date(Date.now() - 86400000) },
+          order: { supplier: 'digiflazz' },
+        },
+      })
+      const before = (await overview()).providers.find(
+        (p) => p.provider === 'digiflazz',
+      )
+      assert.equal(before.status, 'Perlu verifikasi')
+      // Isolate the offer tests from F18's unresolved delivery.
+      const setStart = (started) =>
+        db.delivery.update({
+          where: { orderId: aged.orderId },
+          data: { started },
+        })
+      ctx.after(() => setStart(aged.started))
+      await setStart(new Date(Date.now() - 60000))
       const summary = await overview()
+      assert.equal(
+        summary.providers.find((p) => p.provider === 'digiflazz').stats.pending,
+        (before.stats?.pending ?? 0) + 1,
+      )
       assert.equal(summary.recommended, 'nusademo')
       const alternate = summary.offers.find((o) => o.provider === 'nusademo')
       assert.equal(alternate.contribution, '3000')

@@ -16,6 +16,8 @@ require('node:test').test(
       'Data belum cukup',
     )
     assert.equal(health(funds, ok), 'Normal')
+    assert.equal(health(funds, ok, true), 'Perlu verifikasi')
+    assert.equal(health(funds, undefined, true), 'Perlu verifikasi')
     assert.equal(health(funds, { ...ok, recent: [true] }), 'Data belum cukup')
     assert.equal(
       health({ ...funds, enabled: false }, ok),

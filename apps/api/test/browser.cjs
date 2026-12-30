@@ -107,6 +107,18 @@ module.exports = async function browserTest(t, root, mail) {
     await text('Kesehatan supplier')
     await text('Perbandingan GAME170')
     const overviewUrl = '**/admin/reports/supplier-overview'
+    await page.route(overviewUrl, () => {})
+    await click('Muat ulang')
+    await page
+      .getByRole('alert')
+      .filter({ hasText: 'Data usang' })
+      .waitFor({ timeout: 15000 })
+    await text('Rekomendasi ditunda sampai data diperbarui.')
+    await page.unroute(overviewUrl)
+    await click('Muat ulang')
+    await page
+      .getByText('Rekomendasi ditunda sampai data diperbarui.')
+      .waitFor({ state: 'hidden' })
     await page.route(overviewUrl, (route) => route.abort())
     await click('Muat ulang')
     await page.getByRole('alert').filter({ hasText: 'Data usang' }).waitFor()

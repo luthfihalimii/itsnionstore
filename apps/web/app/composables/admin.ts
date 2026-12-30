@@ -1,4 +1,4 @@
-export function useAdmin() {
+export function useAdmin(timeout?: number) {
   const email = useState('admin', () => '')
   const { currentRoute: route } = useRouter()
   const baseURL = useRuntimeConfig().public.api
@@ -25,6 +25,7 @@ export function useAdmin() {
         method,
         body,
         retry: 0,
+        timeout,
       })) as T
     } catch (error) {
       const e = error as { status?: number; data?: { message?: string } }

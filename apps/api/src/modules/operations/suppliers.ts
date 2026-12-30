@@ -1,3 +1,4 @@
+import { minute } from '../../jobs/state'
 import type { Tx } from '../../db'
 import { equivalent, matches, pilot } from '../catalog/offers'
 import { balance, price, view } from '../catalog/rules'
@@ -6,15 +7,12 @@ import { deliverySamples, performanceRows } from './analytics'
 
 export function health(
   wallet: { enabled: boolean; valid: boolean; catalogValid: boolean },
-  stats?: { recent: boolean[]; oldestMs: number },
+  stats?: { recent: boolean[] },
+  overdue = false,
 ) {
   if (!wallet.enabled) return 'Dihentikan sementara'
   if (stats && stats.recent.filter((ok) => !ok).length >= 3) return 'Terganggu'
-  if (
-    !wallet.valid ||
-    !wallet.catalogValid ||
-    (stats && stats.oldestMs >= 900000)
-  )
+  if (!wallet.valid || !wallet.catalogValid || overdue)
     return 'Perlu verifikasi'
   if (!stats || stats.recent.length < 5) return 'Data belum cukup'
   return stats.recent.every(Boolean) ? 'Normal' : 'Perlu verifikasi'
@@ -22,13 +20,18 @@ export function health(
 
 export async function providerStats(tx: Tx, at: Date) {
   const samples = deliverySamples({ gte: new Date(+at - 86400000), lt: at })
-  return performanceRows(samples, at, true, 'account', tx)
+  const rows = await performanceRows(samples, at, true, 'account', tx)
+  // A bundle's delivery stays open until all components are final.
+  const pending = await tx.$queryRaw<{ supplier: string }[]>`
+    SELECT DISTINCT o.supplier FROM "Delivery" d JOIN "Order" o ON o.id=d."orderId"
+    WHERE d.finished IS NULL AND d.started <= ${new Date(+at - 15 * minute).toISOString()}::timestamp`
+  return { rows, overdue: new Set(pending.map((p) => p.supplier)) }
 }
 
 export async function overview(tx: Tx) {
   const at = new Date()
   const funds = await balance(tx)
-  const rows = await providerStats(tx, at)
+  const { rows, overdue } = await providerStats(tx, at)
   const providers = [funds, funds.secondary].flatMap((wallet) => {
     if (!wallet) return []
     const {
@@ -50,7 +53,7 @@ export async function overview(tx: Tx) {
         valid,
         effective,
         low,
-        status: health(wallet, stats),
+        status: health(wallet, stats, overdue.has(provider)),
         stats,
       },
     ]

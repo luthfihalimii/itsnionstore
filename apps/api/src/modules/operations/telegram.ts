@@ -46,13 +46,11 @@ export class Telegram {
     let stage = 'pembacaan data'
     try {
       const cutoff = new Date(+now - 15 * minute)
-      const [funds, stats, stuck] = await db.$transaction(
+      const [funds, { rows, overdue }, stuck] = await db.$transaction(
         async (tx) =>
           [
             await balance(tx),
-            (await providerStats(tx, now)).find(
-              (r) => r.supplier === 'digiflazz',
-            ),
+            await providerStats(tx, now),
             await tx.order.count({
               where: {
                 ...pending,
@@ -73,15 +71,19 @@ export class Telegram {
       )
 
       const problems = []
-      const status = health(funds, stats)
-      const previous = job.result as { state: string; sent: number } | null
-      if (status === 'Terganggu') problems.push('DigiFlazz terganggu')
-      else if (
-        funds.enabled &&
-        !stuck &&
-        stats &&
-        stats.oldestMs >= 15 * minute
+      const delayed = overdue.has(funds.supplier)
+      const status = health(
+        funds,
+        rows.find((r) => r.supplier === funds.supplier),
+        delayed,
       )
+      const previous = job.result as {
+        state: string
+        sent: number
+        recoveryPending?: boolean
+      } | null
+      if (status === 'Terganggu') problems.push('DigiFlazz terganggu')
+      else if (funds.enabled && !stuck && delayed)
         problems.push('DigiFlazz perlu verifikasi')
       if (!funds.valid) problems.push('Saldo belum terverifikasi')
       if (funds.low)
@@ -95,13 +97,21 @@ export class Telegram {
       const state = problems.join(', ')
       const changed = state !== (previous?.state ?? '')
       const reminder = state && +now - (previous?.sent ?? 0) >= 15 * minute
-      if (changed || reminder) {
-        const cleared =
-          previous?.state?.includes('DigiFlazz') && status !== 'Normal'
-            ? 'Status DigiFlazz · ' + status
-            : 'Layanan pulih'
+      const pendingRecovery =
+        previous?.recoveryPending ??
+        previous?.state?.includes('DigiFlazz') ??
+        false
+      const recovered = pendingRecovery && status === 'Normal'
+      const recoveryPending =
+        !recovered && (pendingRecovery || state.includes('DigiFlazz'))
+      const notify = changed || reminder || recovered
+      if (notify) {
+        const cleared = recoveryPending
+          ? 'Status DigiFlazz · ' + status
+          : 'Layanan pulih'
         const text = [
           'ItsNionStore · ' + (state || cleared),
+          recovered && state ? 'DigiFlazz pulih' : '',
           stuck ? stuck + ' pesanan terbayar menunggu hasil ≥15 menit.' : '',
           changed && previous?.state && state
             ? 'Sebelumnya · ' + previous.state
@@ -137,7 +147,7 @@ export class Telegram {
           until: null,
           attempts: 0,
           due: new Date(+now + minute),
-          ...(changed || reminder ? { result: { state, sent: +now } } : {}),
+          ...(notify ? { result: { state, sent: +now, recoveryPending } } : {}),
         },
       })
     } catch {

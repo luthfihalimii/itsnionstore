@@ -39,7 +39,7 @@ type Overview = {
   fee: string
   minimum: string
 }
-const { api } = useAdmin()
+const { api } = useAdmin(10000)
 const data = ref<Overview>()
 const error = ref('')
 const busy = ref(false)

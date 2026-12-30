@@ -276,6 +276,40 @@ module.exports.alerts = async (t, db) => {
           (await db.job.findUniqueOrThrow({ where: job })).state,
           'DONE',
         )
+        let status = 'Terganggu'
+        ctx.mock.method(
+          require('../dist/modules/operations/suppliers'),
+          'health',
+          () => status,
+        )
+        const tick = async () => {
+          await retry()
+          await bot.tick()
+        }
+        await tick()
+        assert.match(messages.at(-1).json.text, /DigiFlazz terganggu/)
+        status = 'Perlu verifikasi'
+        await tick()
+        assert.match(
+          messages.at(-1).json.text,
+          /Status DigiFlazz · Perlu verifikasi/,
+        )
+        const count = messages.length
+        await tick()
+        assert.equal(messages.length, count)
+        status = 'Normal'
+        fail = true
+        await tick()
+        assert.equal(
+          (await db.job.findUniqueOrThrow({ where: job })).result
+            .recoveryPending,
+          true,
+        )
+        fail = false
+        await tick()
+        assert.match(messages.at(-1).json.text, /Layanan pulih/)
+        await tick()
+        assert.equal(messages.length, count + 2)
       } finally {
         process.env.SUPPLIER = 'fixture'
         delete process.env.TELEGRAM_BOT_TOKEN
