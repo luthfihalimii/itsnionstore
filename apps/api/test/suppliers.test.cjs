@@ -62,7 +62,14 @@ require('node:test').test(
 require('node:test').test(
   'F83 hanya pratinjau berbagi statistik, saldo tetap dibaca ulang',
   async () => {
-    Object.assign(process.env, { BALANCE_BUFFER: '0', BALANCE_WARNING: '30000' })
+    Object.assign(process.env, {
+      NODE_ENV: 'test',
+      SUPPLIER: 'fixture',
+      DOKU_SANDBOX: 'false',
+      WEB_ORIGIN: 'http://localhost:3000',
+      BALANCE_BUFFER: '0',
+      BALANCE_WARNING: '30000',
+    })
     const { overview } = require('../dist/modules/operations/suppliers')
     let queries = 0,
       reads = 0
