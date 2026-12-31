@@ -1,4 +1,21 @@
-# ItsNionStore • Phase 6 Batch 5
+# ItsNionStore • Phase 6 Batch 6
+
+Terapkan migrasi aditif `202612310001_status_refunds` dengan `bun run db` pada PostgreSQL simulasi terisolasi sebelum menjalankan API baru. Refund otomatis awalnya mati. Refund lama tetap manual.
+
+## F89 · Status layanan publik
+
+Buka **Status layanan** di bagian bawah toko atau kunjungi `/status`. Halaman menampilkan pembayaran dan pengiriman per kategori, waktu WIB, usia data serta 20 pemberitahuan terakhir. Jeda checkout atau pemeliharaan toko menandai pembayaran dalam pemeliharaan. Jeda pengiriman berlaku untuk seluruh kategori. Pesanan terbayar yang belum selesai setelah 15 menit menandai keterlambatan pada kategorinya. Status ini menggambarkan aktivitas toko dan tidak menjamin ketersediaan penyedia eksternal.
+
+Admin terverifikasi dapat menerbitkan status per kategori dan layanan di `/admin/status`. Pilih **Pemeliharaan**, **Terlambat** atau **Gangguan**, kemudian kembalikan ke pemantauan otomatis setelah pulih. Pemberitahuan hanya memengaruhi halaman status. Admin tetap dapat menerbitkan pemberitahuan jika pembacaan sinyal gagal selama API dan database masih tersedia.
+
+Halaman memeriksa ulang setiap 30 detik saat terbuka. Jika API tidak terjangkau, server web menggunakan respons publik terakhir di memori proses. Browser juga menyimpan salinan lokal beserta waktu aslinya. Setelah server web dimulai ulang, pengunjung baru bisa melihat status belum tersedia sampai pembaruan pertama berhasil. Halaman ini tidak memuat data pelanggan, saldo atau pesan kesalahan internal.
+
+## F90 · Refund otomatis simulasi
+
+1. Gunakan konfigurasi simulasi lokal penuh F81 dan F83. Buka `/admin/refund` sebagai admin terverifikasi. Aktifkan hanya untuk QRIS DOKU simulasi. Batas awal Rp50.000 per refund dan Rp200.000 per hari dapat diubah hingga Rp500.000 dan Rp5.000.000. Pagu menghitung seluruh permintaan otomatis sejak 00.00 WIB, termasuk yang belum selesai.
+2. Uji dengan GAME170 tunggal, pemilihan otomatis dan `FIXTURE_GAME170_REJECT=both`. Kosongkan kembali setelah uji. Hanya penolakan final simulasi sebelum pengiriman dan debit yang memenuhi syarat. Sistem memeriksa penerimaan utama tunggal, kanal dan rupiah yang sesuai, reservasi yang sudah dilepas, hasil akhir, kasus terbuka dan sisa pagu dalam transaksi yang sama. Pembayaran tambahan, bundel, kanal lain dan kasus di luar batas tetap mengikuti alur manual F24.
+3. Periksa **Refund terbuka**, detail pesanan, audit dan invoice. ID refund yang sama dipakai untuk pemeriksaan ulang. Simulasi menyimpan bukti penyedia terpisah. Status **Dana kembali** baru muncul setelah bukti cocok. Bila waktu tunggu habis, worker memeriksa referensi lama. Jika bukti berbeda, periksa kasus dan gunakan **Cek refund simulasi** di detail pesanan tanpa membuat pengembalian baru. Menonaktifkan kebijakan menghentikan pengajuan baru, sementara pemeriksaan tetap berjalan dalam simulasi lokal.
+4. Tidak ada transfer uang atau permintaan refund ke penyedia eksternal. Aktivasi nyata memerlukan persetujuan kanal dan verifikasi kontrak idempotensi, bukti, status serta rekonsiliasi.
 
 ## F83 dan F86 · Pemilihan otomatis dan failover GAME170
 

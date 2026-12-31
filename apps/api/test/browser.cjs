@@ -485,6 +485,19 @@ module.exports = async function browserTest(t, root, mail) {
     await link(summary.split(' · ')[0])
     await text('Jejak tindakan')
     await text('STATEMENT_IMPORT')
+    await page.route('**/admin/auto-refund', (route) => route.abort())
+    await link('Refund')
+    await text('Muat ulang batas')
+    await page.unroute('**/admin/auto-refund')
+    await click('Muat ulang batas')
+    await text('Refund otomatis · QRIS DOKU simulasi')
+    await widths()
+    await link('Status layanan')
+    await text('Terbitkan pemberitahuan')
+    await page.getByLabel('Kondisi').selectOption('down')
+    await click('Terbitkan status')
+    await text('Pemberitahuan diterbitkan.')
+    await widths()
     await click('Keluar')
     await text('Masuk sebagai admin')
     await page.goBack()
@@ -492,6 +505,63 @@ module.exports = async function browserTest(t, root, mail) {
     assert.equal(await page.getByText('Produk dan nominal').count(), 0)
     const { db } = require('../dist/db')
     const site = process.env.WEB_ORIGIN
+    await page.goto(site + '/status')
+    await text('Insiden dan pemeliharaan')
+    await page
+      .getByText(/^Gangguan · .*WIB/)
+      .first()
+      .waitFor()
+    await widths()
+    const live = await (await fetch(site + '/status-data')).json()
+    assert.equal(live.stale, false)
+    const { mock } = require('node:test')
+    mock.timers.enable({
+      apis: ['Date'],
+      now: Date.parse(live.report.at) - 1000,
+    })
+    try {
+      const older = await (await fetch(site + '/status-data')).json()
+      assert.equal(older.stale, true)
+      assert.deepEqual(older.report, live.report)
+    } finally {
+      mock.timers.reset()
+    }
+    const database = require('../dist/db')
+    database.db = db.$extends({
+      query: {
+        serviceNotice: {
+          async findMany() {
+            throw Error('INTERNAL-TEST')
+          },
+        },
+      },
+    })
+    try {
+      const backup = await (await fetch(site + '/status-data')).json()
+      assert.equal(backup.stale, true)
+      assert.deepEqual(backup.report, live.report)
+      // Another tab saved a newer report after this page mounted.
+      const newer = {
+        ...live.report,
+        at: new Date(Date.parse(live.report.at) + 1).toISOString(),
+      }
+      await page.evaluate((report) => {
+        localStorage.setItem('public-service-status-v1', JSON.stringify(report))
+      }, newer)
+      await click('Perbarui status')
+      await text('Data terakhir tersimpan. Pembaruan belum tersedia.')
+      assert.deepEqual(
+        await page.evaluate(() =>
+          JSON.parse(localStorage.getItem('public-service-status-v1')),
+        ),
+        newer,
+      )
+      assert(
+        !(await page.locator('main').innerText()).includes('INTERNAL-TEST'),
+      )
+    } finally {
+      database.db = db
+    }
     const html = async (path) => {
       const response = await fetch(site + path)
       assert.equal(response.status, 200)

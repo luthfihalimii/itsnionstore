@@ -1,3 +1,4 @@
+import { refundRejected } from '../operations/auto-refund'
 import { prepareRoute } from './routing'
 import { localSuppliers } from '../catalog/provider'
 import { refreshEdition } from '../operations/editions'
@@ -363,8 +364,17 @@ export async function deliver(id: string, manual = false, lease?: string) {
         where: { orderId: id },
         data: { supplierFailure: true },
       })
-      await finishSingle(tx, o, current.ref, 'FAILED', null, null, now)
-      return review(tx, 'ROUTING_EXHAUSTED', o, undefined, undefined, false)
+      await finishSingle(
+        tx,
+        await locked(tx, id),
+        current.ref,
+        'FAILED',
+        null,
+        null,
+        now,
+      )
+      await review(tx, 'ROUTING_EXHAUSTED', o, undefined, undefined, false)
+      return refundRejected(tx, id)
     }
     if (simulation === 'BILL_SIMULATION_ONLY') {
       const number = destination(o)

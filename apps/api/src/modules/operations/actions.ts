@@ -242,6 +242,7 @@ export class Actions {
           amount: r.refund?.amount ?? r.amount,
         }
       }
+      if (r.refund?.automatic) throw ineligible()
       if (r.currency !== 'IDR' || ('receiptId' in b && target !== o.invoice))
         throw ineligible()
       const failed = r.primary

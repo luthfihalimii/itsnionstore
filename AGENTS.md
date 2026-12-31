@@ -56,6 +56,9 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 ## Aturan keamanan
 
+- F89 hanya menampilkan kategori dan status yang diizinkan, waktu WIB serta riwayat publik. Tampilkan usia data saat sumber gagal. Publikasi manual dibatasi untuk admin terverifikasi dan tidak mengubah transaksi.
+- F90 hanya untuk QRIS DOKU simulasi lokal penuh, awalnya mati. Admin terverifikasi mengatur batas per transaksi dan harian WIB. Hanya penolakan eksplisit GAME170 tunggal sebelum pengiriman dan debit dengan satu penerimaan utama yang cocok dapat memicu refund otomatis. Kunci pagu bersama transaksi, gunakan satu referensi, cek ulang bukti setelah timeout dan jangan mengizinkan konfirmasi manual pada refund otomatis. Jangan kirim refund ke jaringan.
+
 - F84–F85 hanya untuk admin terverifikasi. Batasi perbandingan GAME170 ke simulasi lokal penuh dan penawaran setara dengan harga terverifikasi. Pisahkan kesalahan input dari gangguan terkonfirmasi. Monitoring pasif tidak boleh memicu pembelian, mengalihkan transaksi atau membuka penutupan manual. Pertahankan batas Telegram F79.
 
 - F83 dan F86 hanya untuk GAME170 tunggal dalam simulasi lokal penuh, dengan pengaturan oleh admin terverifikasi. Simpan keputusan awal. Periksa ulang kesehatan, kesetaraan, saldo dan batas modal sebelum mengirim. Izinkan satu perpindahan reservasi sebelum percobaan pertama atau setelah penolakan eksplisit fixture tanpa pengiriman dan debit dengan failover aktif. Pertahankan kedua referensi. Jangan alihkan hasil ambigu, sengketa atau refund.

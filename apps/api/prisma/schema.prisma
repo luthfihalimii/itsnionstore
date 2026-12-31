@@ -383,6 +383,9 @@ model Settlement {
 }
 
 model Refund {
+  fixture FixtureRefund?
+  automatic Boolean @default(false)
+  @@index([automatic, requested])
   lines OrderLine[]
   amount BigInt?
   id        String          @id @default(uuid())
@@ -661,4 +664,30 @@ model SupplierRoute {
   rejectedRef String? @unique
   @@index([createdAt])
   @@index([switchedAt])
+}
+
+model ServiceNotice {
+  id       Int      @id @default(autoincrement())
+  category String
+  service  String
+  state    String
+  at       DateTime @default(now())
+
+  @@index([category, service, id])
+}
+
+model RefundPolicy {
+  channel String @id
+  version Int @default(1)
+  enabled Boolean @default(false)
+  perRefund Int
+  daily Int
+}
+
+model FixtureRefund {
+  refundId String @id
+  refund Refund @relation(fields: [refundId], references: [id])
+  receiptRef String @unique
+  amount BigInt
+  returned DateTime
 }

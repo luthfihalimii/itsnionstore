@@ -719,7 +719,7 @@ module.exports = async function payments(
         nusa.send = send
         await ctx.test(
           'F83 F86 keputusan, pengalihan tunggal dan referensi terpisah',
-          async () => {
+          async (routingTest) => {
             const configure = (version, priority, failover, status = 200) =>
               api('catalog/routing', { version, priority, failover }, status)
             await configure(manual.version, 'manual', true, 400)
@@ -898,7 +898,24 @@ module.exports = async function payments(
             )
             const stopped = await configure(enabled.version, 'manual', false)
             const resumed = await configure(stopped.version, 'cost', true)
-            await pick('digiflazz', resumed.version, true)
+            const limited = await configure(resumed.version, 'nusademo', false)
+            await routingTest.test(
+              'F90 dua penolakan, satu pagu, bukti dan pemeriksaan ulang',
+              (test) =>
+                require('./batch6.cjs').refunds({
+                  test,
+                  db,
+                  api,
+                  checkout,
+                  purchase: { ...purchase, priceVersion: limited.version },
+                  pay,
+                  hook,
+                  payment,
+                  run: process,
+                  read,
+                }),
+            )
+            await pick('digiflazz', limited.version, true)
             const { policy } = await overview()
             assert.equal(policy.priority, 'manual')
             assert.equal(policy.failover, false)

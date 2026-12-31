@@ -3,6 +3,7 @@ const emit = defineEmits<{ imported: [] }>()
 const { api } = useAdmin()
 const names: Record<string, string> = {
   pay: 'Pembayaran',
+  refund: 'Pemeriksaan refund',
   event: 'Notifikasi provider',
   send: 'Pengiriman',
   mail: 'Email',

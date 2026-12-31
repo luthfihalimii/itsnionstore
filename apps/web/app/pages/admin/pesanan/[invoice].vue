@@ -11,6 +11,7 @@ interface Receipt {
   channel: string
   paidAt: string
   refund: null | {
+    automatic: boolean
     id: string
     status: string
     channel: string
@@ -108,6 +109,24 @@ function open(which: keyof typeof titles, r?: Receipt) {
   key = crypto.randomUUID()
   form.value.channel = r?.channel || ''
   dialog.value?.showModal()
+}
+async function checkRefund(id: string) {
+  saving.value = true
+  try {
+    const result = await api<{ status: string }>(
+      'auto-refund/' + id + '/check',
+      {},
+    )
+    message.value =
+      result.status === 'REFUNDED'
+        ? 'Dana kembali terkonfirmasi.'
+        : 'Bukti belum cocok. Periksa kasus tanpa mengirim ulang.'
+    await load()
+  } catch (e) {
+    message.value = (e as Error).message
+  } finally {
+    saving.value = false
+  }
 }
 async function check() {
   saving.value = true
@@ -334,7 +353,13 @@ async function submit() {
             >Mulai penanganan</UButton
           >
           <UButton
-            v-if="r.refund?.status === 'IN_PROGRESS'"
+            v-if="r.refund?.automatic && r.refund.status === 'IN_PROGRESS'"
+            :loading="saving"
+            @click="checkRefund(r.refund.id)"
+            >Cek refund simulasi</UButton
+          >
+          <UButton
+            v-else-if="r.refund?.status === 'IN_PROGRESS'"
             @click="open('confirm', r)"
             >Catat bukti refund</UButton
           >

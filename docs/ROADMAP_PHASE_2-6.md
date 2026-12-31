@@ -447,12 +447,12 @@ Kurangi dampak gangguan satu penyedia tanpa menambah risiko pengiriman atau peng
   - **Lingkup** — Cocokkan penerimaan, pengiriman, biaya dan refund dengan laporan resmi yang tersedia. Buat antrean transaksi tanpa pasangan, nominal berbeda dan settlement terlambat. Pertahankan proses manual sebagai cadangan.
   - **Uji penerimaan** — Impor laporan yang sama dua kali. Setiap event hanya memengaruhi keuangan sekali. Referensi ambigu tidak dicocokkan berdasarkan nominal semata. Selisih yang belum selesai memiliki penanggung jawab.
 
-- [ ] **F89 · Halaman status publik** · Sedang
+- [x] **F89 · Halaman status publik** · Sedang
   - **Prasyarat** — F32, F79.
   - **Lingkup** — Tampilkan keadaan pembayaran dan pengiriman per kategori, waktu pembaruan WIB, pemeliharaan dan riwayat insiden. Sediakan publikasi manual bila sumber otomatis gagal.
   - **Uji penerimaan** — Simulasikan API utama tidak tersedia. Halaman tetap dapat menampilkan pemberitahuan terakhir dan usianya. Tidak ada saldo, data pelanggan, alamat internal atau rincian kesalahan mentah.
 
-- [ ] **F90 · Refund otomatis untuk kanal terpilih** · Rendah
+- [x] **F90 · Refund otomatis untuk kanal terpilih** · Rendah
   - **Prasyarat** — F24, F77, F87, F88.
   - **Lingkup** — Aktifkan per kanal setelah kemampuan refund dan pemeriksaan status disetujui. Terapkan limit per transaksi dan harian. Verifikasi penerimaan, bukti gagal final serta ketiadaan pengiriman aktif. Sediakan jalur persetujuan manual.
   - **Uji penerimaan** — Dua permintaan bersamaan atau respons timeout tidak menghasilkan dua pengembalian. Tahan kasus tidak pasti dan cek referensi lama. Tampilkan dana kembali setelah provider mengonfirmasi penyelesaian.
@@ -472,6 +472,10 @@ Kurangi dampak gangguan satu penyedia tanpa menambah risiko pengiriman atau peng
 ### Batch 5 · F83 dan F86
 
 [Pemilihan otomatis dan failover GAME170](../README.md#f83-dan-f86--pemilihan-otomatis-dan-failover-game170) terbatas pada simulasi lokal penuh. Uji mencakup saldo terbatas, pilihan tanpa kandidat, penolakan sebelum debit, perpindahan reservasi, webhook terlambat, timeout, pemulihan lease dan refund bersamaan. Aktivasi nyata memerlukan bukti kontrak penolakan final serta pengujian ulang pada tiap supplier.
+
+### Batch 6 · F89 dan F90
+
+[Halaman status](../README.md#f89--status-layanan-publik) menyediakan pemantauan toko dan publikasi manual dengan cadangan saat API padam. [Refund otomatis](../README.md#f90--refund-otomatis-simulasi) hanya untuk penolakan final GAME170 melalui QRIS DOKU simulasi lokal. Verifikasi kontrak penyedia, otorisasi, anggaran, penanganan hasil terlambat dan rekonsiliasi sebelum mempertimbangkan kanal nyata.
 
 ### Keputusan rilis Phase 6
 
