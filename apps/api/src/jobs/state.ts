@@ -13,6 +13,7 @@ export async function locked(tx: Tx, id: string) {
       lines: { orderBy: { position: 'asc' } },
       payment: true,
       delivery: true,
+      route: true,
       reservation: true,
       cases: { where: { resolved: null, blocks: true } },
     },
@@ -55,7 +56,9 @@ export async function review(
   const identity = [
     reason,
     o?.id,
-    reason.endsWith('_SIMULATION_ONLY') ? o?.version : receiptId || eventId,
+    reason.endsWith('_SIMULATION_ONLY') || reason === 'ROUTING_BLOCKED'
+      ? o?.version
+      : receiptId || eventId,
   ].join(':')
   const created = await tx.review.createMany({
     data: [

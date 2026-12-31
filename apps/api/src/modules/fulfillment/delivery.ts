@@ -1,3 +1,5 @@
+import { prepareRoute } from './routing'
+import { localSuppliers } from '../catalog/provider'
 import { refreshEdition } from '../operations/editions'
 import { currentBill } from '../orders/bills'
 import { delivered } from '../loyalty/rewards'
@@ -37,7 +39,23 @@ export async function result(
       where: { ref: expected || ref },
       select: { orderId: true },
     }))
-  if (!target) return review(tx, 'UNKNOWN_REFERENCE', undefined, eventId)
+  if (!target) {
+    const rejected = await tx.supplierRoute.findUnique({
+      where: { rejectedRef: expected || ref },
+    })
+    if (!rejected) return review(tx, 'UNKNOWN_REFERENCE', undefined, eventId)
+    const order = await locked(tx, rejected.orderId)
+    if (
+      ref === rejected.rejectedRef &&
+      provider === rejected.initial &&
+      r.buyer_sku_code === rejected.code &&
+      r.customer_no === destination(order) &&
+      r.status === 'Gagal' &&
+      r.rc === '02'
+    )
+      return
+    return review(tx, 'CONFLICTING_RESULT', order, eventId)
+  }
   const o = await locked(tx, target.orderId)
   if (o.billId) return review(tx, 'SUPPLIER_MISMATCH', o, eventId)
   const delivery = o.delivery
@@ -269,7 +287,7 @@ async function settleLineCost(tx: Tx, o: Locked, entry: OrderLine, now: Date) {
 
 export const deliveryDue = (d: { lastSent: Date; checks: number }) =>
   +d.lastSent + minute * 2 ** Math.min(d.checks, 3)
-export async function deliver(id: string, manual = false) {
+export async function deliver(id: string, manual = false, lease?: string) {
   const plan = await db.$transaction(async (tx) => {
     await lock(tx)
     const o = await locked(tx, id)
@@ -288,6 +306,22 @@ export async function deliver(id: string, manual = false) {
       where: { orderId: id, primary: true, amount: o.total, currency: 'IDR' },
     })
     if (!receipt) return review(tx, 'PAYMENT_NOT_MATCHED', o)
+    if (o.route && !localSuppliers()) return review(tx, 'ROUTING_BLOCKED', o)
+    if (
+      o.route &&
+      lease &&
+      !(await tx.job.findFirst({
+        where: {
+          kind: 'send:' + id,
+          lease,
+          provider: o.supplier,
+          until: { gt: new Date() },
+        },
+      }))
+    )
+      return
+    const decision = o.route && !d ? await prepareRoute(tx, o) : 'send'
+    if (decision === 'hold') return
     const adapter = adapterFor(o.supplier)
     if (!adapter?.supports(o) || (o.supplier !== 'digiflazz' && o.lines.length))
       return review(tx, 'SUPPLIER_MISMATCH', o)
@@ -321,6 +355,17 @@ export async function deliver(id: string, manual = false) {
     const current = await tx.delivery.findUniqueOrThrow({
       where: { orderId: id },
     })
+    if (decision === 'reject') {
+      await audit(tx, 'system', 'FIXTURE_NOT_DELIVERED', id, {
+        provider: o.supplier,
+      })
+      await tx.delivery.update({
+        where: { orderId: id },
+        data: { supplierFailure: true },
+      })
+      await finishSingle(tx, o, current.ref, 'FAILED', null, null, now)
+      return review(tx, 'ROUTING_EXHAUSTED', o, undefined, undefined, false)
+    }
     if (simulation === 'BILL_SIMULATION_ONLY') {
       const number = destination(o)
       // In the fixture the submission and its simulated supplier record commit together.

@@ -53,6 +53,7 @@ export interface SkuRules {
 }
 export interface Sku extends SkuRules {
   supplier: string
+  routePriority: 'manual' | 'cost' | 'digiflazz' | 'nusademo'
   priceHeld: boolean
   heldUntil: string | null
   voucher?: { nominal: string; terms: string }

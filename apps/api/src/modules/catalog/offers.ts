@@ -98,6 +98,24 @@ export async function setAvailability(actor: string, input: Availability) {
   })
 }
 
+export function canRoute(
+  sku: Sku & {
+    offers: SupplierOffer[]
+    product: { mapping: string; category: string } | null
+  },
+) {
+  return (
+    matches(sku) &&
+    sku.present &&
+    sku.offers.length === 2 &&
+    sku.offers.every(equivalent) &&
+    sku.product?.mapping === spec.mapping &&
+    sku.product.category === 'Game' &&
+    !sku.autoMargin &&
+    !sku.failRate
+  )
+}
+
 export class PickOffer extends SupplierInput {
   @ApiProperty() @IsBoolean() enableOther!: boolean
 }
@@ -117,17 +135,7 @@ export async function choose(actor: string, input: PickOffer) {
     if (!account.enabled)
       throw new ConflictException('Aktifkan supplier terlebih dahulu.')
     const offer = sku.offers.find((o) => o.provider === input.provider)
-    if (
-      !offer ||
-      sku.offers.length !== 2 ||
-      !sku.offers.every(equivalent) ||
-      !matches(sku) ||
-      !sku.present ||
-      sku.product?.mapping !== spec.mapping ||
-      sku.product.category !== 'Game' ||
-      sku.autoMargin ||
-      sku.failRate
-    )
+    if (!offer || !canRoute(sku))
       throw new ConflictException(
         'Sinkronkan GAME170 dan petakan ID pemain + zona tanpa aturan otomatis.',
       )
@@ -142,6 +150,8 @@ export async function choose(actor: string, input: PickOffer) {
     const updated = await tx.sku.update({
       where: { id: sku.id },
       data: {
+        routePriority: 'manual',
+        failover: false,
         supplier: offer.provider,
         cost: offer.cost,
         version: { increment: 1 },
@@ -156,5 +166,42 @@ export async function choose(actor: string, input: PickOffer) {
       version: updated.version,
     })
     return { version: updated.version }
+  })
+}
+
+export class Routing extends Version {
+  @ApiProperty()
+  @IsIn(['manual', 'cost', 'digiflazz', 'nusademo'])
+  priority!: string
+  @ApiProperty() @IsBoolean() failover!: boolean
+}
+export async function configureRouting(actor: string, input: Routing) {
+  if (!localSuppliers() || (input.priority === 'manual' && input.failover))
+    throw new BadRequestException('Khusus simulasi lokal dan mode otomatis.')
+  return db.$transaction(async (tx) => {
+    await lock(tx)
+    const sku = await tx.sku.findUniqueOrThrow({
+      where: { code: pilot },
+      include: { offers: true, product: true },
+    })
+    if (sku.version !== input.version) conflict()
+    if (input.priority !== 'manual' && !canRoute(sku))
+      throw new ConflictException(
+        'Periksa pemetaan, penawaran dan aturan GAME170.',
+      )
+    const { version } = await tx.sku.update({
+      where: { id: sku.id },
+      data: {
+        routePriority: input.priority,
+        failover: input.failover,
+        version: { increment: 1 },
+      },
+    })
+    await audit(tx, actor, 'SUPPLIER_ROUTING', sku.id, {
+      priority: input.priority,
+      failover: input.failover,
+      version,
+    })
+    return { version }
   })
 }

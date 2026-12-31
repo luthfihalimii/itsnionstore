@@ -237,6 +237,7 @@ async function withSku<T>(
     const s = await tx.sku.findUniqueOrThrow({ where: { id } })
     if (s.version !== version) conflict()
     if (
+      s.routePriority !== 'manual' ||
       s.supplier !== 'digiflazz' ||
       !s.productId ||
       !['Game', 'Pulsa', 'Paket data', 'Token PLN'].includes(

@@ -7,6 +7,7 @@ import { key } from '../auth/security'
 import { billCategories, demoBill, fixture } from '../catalog/provider'
 import { balance, price } from '../catalog/rules'
 import { amount, type Tx } from '../../db'
+import { selection } from '../operations/suppliers'
 import { today } from '../operations/reports'
 
 export const billProofPattern = /^\d{13}\.[a-f0-9]{64}$/
@@ -27,6 +28,11 @@ export async function discountBase(tx: Tx, input: DiscountQuote) {
   })
   if (!billCategories.includes(sku.category)) {
     if (billNumber || billProof) throw billChanged()
+    if (sku.routePriority !== 'manual') {
+      const chosen = await selection(tx, sku, 'preview')
+      if (!chosen) throw new ConflictException('SKU_UNAVAILABLE')
+      return { sku, base: price({ ...sku, ...chosen.projection }) }
+    }
     return { sku, base: price(sku) }
   }
   if (!billNumber || !billProof) throw billChanged()

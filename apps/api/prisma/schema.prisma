@@ -71,6 +71,8 @@ model SupplierOffer {
 }
 
 model Sku {
+  routePriority String @default("manual")
+  failover Boolean @default(false)
   offers SupplierOffer[]
   supplier String @default("digiflazz")
   autoMargin Int @default(0)
@@ -192,6 +194,7 @@ model OrderLine {
 }
 
 model Order {
+  route SupplierRoute?
   supplier String @default("digiflazz")
   offerCode String?
   billId            String?
@@ -641,4 +644,21 @@ model SupplierPrice {
   cost BigInt
   at DateTime
   @@index([provider, code, id])
+}
+
+model SupplierRoute {
+  orderId String @id
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  priority String
+  failover Boolean
+  initial String
+  code String
+  cost BigInt
+  decision Json
+  createdAt DateTime @default(now())
+  switchedAt DateTime?
+  reason String?
+  rejectedRef String? @unique
+  @@index([createdAt])
+  @@index([switchedAt])
 }

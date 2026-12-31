@@ -1,5 +1,33 @@
 <script setup lang="ts">
+type Policy = { version: number; priority: string; failover: boolean }
+const priorities: Record<string, string> = {
+  manual: 'Manual',
+  cost: 'Otomatis · kontribusi tertinggi',
+  digiflazz: 'Otomatis · utamakan DigiFlazz',
+  nusademo: 'Otomatis · utamakan Nusa Demo',
+}
 type Overview = {
+  policy?: Policy
+  preview: Record<string, string | null>
+  attempts: number
+  successes: number
+  recent: {
+    invoice: string
+    initial: string
+    priority: string
+    reason: string | null
+    createdAt: string
+    provider: string
+    status: string
+    first?: string
+    ref?: string
+    decision: {
+      provider: string
+      cost: string
+      status: string
+      reasons: string[]
+    }[]
+  }[]
   at: string
   simulation: boolean
   providers: {
@@ -43,6 +71,50 @@ const { api } = useAdmin(10000)
 const data = ref<Overview>()
 const error = ref('')
 const busy = ref(false)
+const draft = ref<Policy>()
+const note = ref('')
+const saving = ref(false)
+const dirty = computed(
+  () =>
+    draft.value?.priority !== data.value?.policy?.priority ||
+    draft.value?.failover !== data.value?.policy?.failover,
+)
+const choice = computed(
+  () => data.value?.preview?.[draft.value?.priority ?? 'manual'],
+)
+function priorityChanged() {
+  note.value = ''
+  if (draft.value?.priority === 'manual') draft.value.failover = false
+}
+function reset() {
+  draft.value = data.value?.policy ? { ...data.value.policy } : undefined
+  note.value = ''
+}
+async function save(stop = false) {
+  if (saving.value || busy.value || !data.value?.policy || !draft.value) return
+  saving.value = true
+  try {
+    await api(
+      'catalog/routing',
+      stop
+        ? {
+            version: data.value.policy.version,
+            priority: 'manual',
+            failover: false,
+          }
+        : draft.value,
+    )
+    draft.value = undefined
+    await load()
+    note.value = stop
+      ? 'Otomatisasi dihentikan. Aktifkan kembali sebelum menutup kasus pemilihan supplier yang tertahan.'
+      : 'Pengaturan disimpan.'
+  } catch (e) {
+    note.value = (e as Error).message
+  } finally {
+    saving.value = false
+  }
+}
 const nameOf = (provider: string) =>
   provider === 'nusademo' ? 'Nusa Demo' : 'DigiFlazz'
 const duration = (ms: number | null) =>
@@ -51,7 +123,11 @@ async function load() {
   if (busy.value) return
   busy.value = true
   try {
-    data.value = await api<Overview>('reports/supplier-overview')
+    const report = await api<Overview>('reports/supplier-overview')
+    const editing = dirty.value && draft.value
+    data.value = report
+    if (!editing || !data.value.policy)
+      draft.value = data.value.policy ? { ...data.value.policy } : undefined
     error.value = ''
   } catch (e) {
     if ([401, 403].includes((e as { status?: number }).status ?? 0))
@@ -64,7 +140,9 @@ async function load() {
 let timer: ReturnType<typeof setInterval>
 onMounted(() => {
   load()
-  timer = setInterval(load, 30000)
+  timer = setInterval(() => {
+    if (!saving.value) load()
+  }, 30000)
 })
 onUnmounted(() => clearInterval(timer))
 </script>
@@ -72,7 +150,9 @@ onUnmounted(() => clearInterval(timer))
   <NuxtLink to="/admin/produk">Kembali ke produk</NuxtLink>
   <div class="heading">
     <h1>Pantau supplier {{ data?.simulation ? '· Simulasi' : '' }}</h1>
-    <UButton :loading="busy" @click="load">Muat ulang</UButton>
+    <UButton :loading="busy" :disabled="saving" @click="load"
+      >Muat ulang</UButton
+    >
   </div>
   <p v-if="error" role="alert">
     {{
@@ -140,7 +220,110 @@ onUnmounted(() => clearInterval(timer))
       </article>
     </div>
     <NuxtLink to="/admin/laporan/analitik">Lihat kinerja per SKU</NuxtLink>
-    <template v-if="data.offers.length">
+    <template v-if="data.policy">
+      <section v-if="data.policy && draft" class="record grid gap-3">
+        <div class="pair">
+          <h2>Pemilihan supplier otomatis</h2>
+          <UButton
+            v-if="data.policy.priority !== 'manual'"
+            color="error"
+            :disabled="busy || saving"
+            @click="save(true)"
+            >Hentikan otomatisasi</UButton
+          >
+        </div>
+        <p>
+          GAME170 · {{ priorities[data.policy.priority] }} · Failover
+          {{ data.policy.failover ? 'aktif' : 'nonaktif' }}
+        </p>
+        <p>
+          Prioritas pertama adalah kesehatan normal. Jika setara, pilihan di
+          bawah berlaku, lalu kontribusi tertinggi. Harga pembeli tetap
+          mengikuti SKU. Mode otomatis hanya untuk satu item.
+        </p>
+        <label
+          >Prioritas layanan
+          <select
+            v-model="draft.priority"
+            :disabled="saving"
+            @change="priorityChanged"
+          >
+            <option v-for="(title, key) in priorities" :key="key" :value="key">
+              {{ title }}
+            </option>
+          </select>
+        </label>
+        <label
+          ><input
+            v-model="draft.failover"
+            type="checkbox"
+            :disabled="saving || draft.priority === 'manual'"
+            @change="note = ''"
+          />
+          Izinkan satu failover</label
+        >
+        <p>
+          Pengalihan setelah percobaan hanya berlaku untuk bukti penolakan final
+          tanpa pengiriman atau debit. Jika hasil belum pasti, periksa referensi
+          awal.
+        </p>
+        <strong v-if="dirty">Pratinjau belum disimpan</strong>
+        <p v-if="!error && draft.priority !== 'manual'">
+          Pilihan saat ini ·
+          {{ choice ? nameOf(choice) : 'Tidak ada penawaran layak' }}
+        </p>
+        <p v-if="draft.version !== data.policy.version" role="alert">
+          Pengaturan berubah. Batalkan perubahan lalu tinjau kembali.
+        </p>
+        <div class="pair">
+          <UButton
+            :loading="saving"
+            :disabled="
+              busy || !!error || !dirty || draft.version !== data.policy.version
+            "
+            @click="save()"
+            >Simpan pengaturan</UButton
+          >
+          <UButton
+            v-if="dirty || draft.version !== data.policy.version"
+            variant="outline"
+            :disabled="saving"
+            @click="reset"
+            >Batalkan perubahan</UButton
+          >
+        </div>
+        <p role="status">{{ note }}</p>
+        <details>
+          <summary>
+            Riwayat keputusan · {{ data.successes }} dari
+            {{ data.attempts }} failover berhasil
+          </summary>
+          <p v-if="!data.recent.length">Belum ada keputusan otomatis.</p>
+          <article class="record" v-for="r in data.recent" :key="r.invoice">
+            <NuxtLink :to="'/admin/pesanan/' + r.invoice">{{
+              r.invoice
+            }}</NuxtLink>
+            <p>{{ wib(r.createdAt) }} · {{ priorities[r.priority] }}</p>
+            <strong
+              >{{ nameOf(r.initial) }} {{ r.first ? '…' + r.first : '' }}
+              {{ r.reason ? '→ ' + nameOf(r.provider) : '' }}
+              {{ r.ref ? '…' + r.ref : '' }} ·
+              {{ labels[r.status] || r.status }}</strong
+            >
+            <p v-if="r.reason">
+              {{
+                r.first
+                  ? 'Ditolak sebelum pengiriman dan debit'
+                  : 'Pilihan awal tidak tersedia sebelum pengiriman'
+              }}
+            </p>
+            <p v-for="o in r.decision" :key="o.provider">
+              {{ nameOf(o.provider) }} · {{ rp(o.cost) }} · {{ o.status }}
+              {{ o.reasons.join(', ') }}
+            </p>
+          </article>
+        </details>
+      </section>
       <h2>Perbandingan GAME170</h2>
       <p>
         Harga jual saat ini {{ rp(data.total) }} · Biaya kanal
@@ -163,7 +346,7 @@ onUnmounted(() => clearInterval(timer))
         <article class="record" v-for="o in data.offers" :key="o.provider">
           <h3>
             {{ nameOf(o.provider) }}
-            {{ o.provider === data.selected ? '· Terpilih' : '' }}
+            {{ o.provider === data.selected ? '· Acuan harga' : '' }}
           </h3>
           <p>
             {{ o.code }} · {{ o.nominal }} koin · Bonus {{ o.bonus }} ·

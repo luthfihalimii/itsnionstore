@@ -34,6 +34,9 @@ async function processEvent(id: string) {
                 (await tx.delivery.findUnique({
                   where: { ref: data.data.ref_id },
                 })) ??
+                (await tx.supplierRoute.findUnique({
+                  where: { rejectedRef: data.data.ref_id },
+                })) ??
                 (await tx.orderLine.findUnique({
                   where: { ref: data.data.ref_id },
                 }))
@@ -89,7 +92,7 @@ export class Worker {
       if (job.attempts > 5) throw Error('Lease expired repeatedly')
       if (type === 'mail') await sendUpdate(id, event, subscription)
       if (type === 'event') await processEvent(id)
-      if (type === 'send') next = await deliver(id, job.manual)
+      if (type === 'send') next = await deliver(id, job.manual, job.lease!)
       if (type === 'pay') next = await reconcile(id)
     } catch {
       attempts = job.attempts
