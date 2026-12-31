@@ -11,7 +11,9 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
       o.payment.gateway === 'doku' &&
       o.payment.receipts.length === 2,
   )
-  const failed = orders.find((o) => o.fulfillmentStatus === 'FAILED')
+  const failed = orders.find(
+    (o) => o.fulfillmentStatus === 'FAILED' && o.total === 24500n,
+  )
   const old = orders.find(
     (o) =>
       o.fulfillmentStatus === 'PROCESSING' &&

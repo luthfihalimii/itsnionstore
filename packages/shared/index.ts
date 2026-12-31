@@ -276,3 +276,37 @@ export interface Ticket {
   actions: string[]
   version: number
 }
+
+export const serviceCategories = [
+  'Game',
+  'Pulsa',
+  'Paket data',
+  'Token PLN',
+  'E-wallet',
+  ...voucherCategories,
+  'PLN Pascabayar',
+  'PDAM',
+  'BPJS',
+  'Internet',
+  'Angsuran',
+  'Bundel',
+]
+export const serviceNames = { payment: 'Pembayaran', delivery: 'Pengiriman' }
+export const serviceStates = {
+  auto: 'Kembali ke pemantauan otomatis',
+  degraded: 'Terlambat',
+  maintenance: 'Pemeliharaan',
+  down: 'Gangguan',
+}
+export interface ServiceEvent {
+  category: string
+  service: keyof typeof serviceNames
+  state: keyof typeof serviceStates
+  at: string
+}
+export interface ServiceReport {
+  at: string
+  history: ServiceEvent[]
+  rows: { category: string; payment: string; delivery: string }[]
+  monitoring: boolean
+}

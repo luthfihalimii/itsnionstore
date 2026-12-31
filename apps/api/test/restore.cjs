@@ -66,8 +66,18 @@ async function resume(orderId, ref) {
     where: { status: 'REFUNDED' },
     include: { receipt: true },
   })
-  assert.equal(refunds.length, 2)
-  assert(refunds.every((r) => r.proof && r.receipt.amount === 24500n))
+  assert.equal(refunds.length, 3)
+  assert.equal(
+    refunds.filter((r) => r.automatic && r.proof && r.receipt.amount === 35500n)
+      .length,
+    1,
+  )
+  assert.equal(refunds.filter((r) => !r.automatic).length, 2)
+  assert(
+    refunds
+      .filter((r) => !r.automatic)
+      .every((r) => r.proof && r.receipt.amount === 24500n),
+  )
   assert.equal(
     await db.receipt.count({ where: { orderId: null, reviews: { none: {} } } }),
     0,

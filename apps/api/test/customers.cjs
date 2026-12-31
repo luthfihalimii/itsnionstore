@@ -324,7 +324,11 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       assert(mail.at(-1).content.includes('Periksa status voucher di invoice'))
       assert(!/DEMO-[0-9A-F]{12}/.test(JSON.stringify(mail.at(-1))))
       const refund = await db.refund.findFirstOrThrow({
-        where: { status: 'REFUNDED', receipt: { primary: true } },
+        where: {
+          automatic: false,
+          status: 'REFUNDED',
+          receipt: { primary: true },
+        },
         include: { receipt: { select: { orderId: true } } },
       })
       const where = { id: refund.receipt.orderId }

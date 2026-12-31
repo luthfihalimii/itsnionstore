@@ -1,3 +1,4 @@
+import { checkRefund } from '../modules/operations/auto-refund'
 import { randomUUID } from 'node:crypto'
 import { Injectable } from '@nestjs/common'
 import { Interval } from '@nestjs/schedule'
@@ -63,7 +64,7 @@ export class Worker {
         { kind: string }[]
       >`SELECT kind FROM "Job" j
  WHERE CASE WHEN ${mail} THEN kind LIKE 'mail:%'
- ELSE (kind LIKE 'event:%' OR (kind LIKE 'send:%' AND ${process.env.DELIVERY_PAUSED !== 'true'}) OR kind LIKE 'pay:%') END
+ ELSE (kind LIKE 'event:%' OR (kind LIKE 'send:%' AND ${process.env.DELIVERY_PAUSED !== 'true'}) OR kind LIKE 'pay:%' OR kind LIKE 'refund:%') END
  AND state IN ('QUEUED','RUNNING') AND due<=timezone('UTC',statement_timestamp())
  AND (until IS NULL OR until<=timezone('UTC',statement_timestamp()))
  AND (SELECT count(*) FROM "Job" active
@@ -93,6 +94,7 @@ export class Worker {
       if (type === 'mail') await sendUpdate(id, event, subscription)
       if (type === 'event') await processEvent(id)
       if (type === 'send') next = await deliver(id, job.manual, job.lease!)
+      if (type === 'refund') await checkRefund(id)
       if (type === 'pay') next = await reconcile(id)
     } catch {
       attempts = job.attempts

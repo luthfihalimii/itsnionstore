@@ -269,6 +269,9 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
       await api('reports/' + path, undefined, 401)
     await api('reports/campaigns', undefined, 401)
     await api('reports/suppliers', undefined, 401)
+    await api('service-status', {}, 401)
+    await api('auto-refund', {}, 401)
+    await api('auto-refund/' + randomUUID() + '/check', {}, 401)
     await api('reports/supplier-overview', undefined, 401)
     await api(
       'catalog/routing',
@@ -507,6 +510,9 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await patch({ version: 3, active: true })
   })
   const guest = await require('./guest.cjs')(t, db, root, s, api, password)
+  await t.test('F89 publikasi, privasi dan pemeliharaan', (ctx) =>
+    require('./batch6.cjs').status(api, guest.call, ctx),
+  )
   await require('./operations.cjs')(t, db, api, password, guest)
   const buy = () =>
     db.$transaction((tx) => reserve(tx, randomUUID(), s.id, 4, 24500n))

@@ -55,6 +55,7 @@ onUnmounted(() => {
       </div>
       <div>
         <h2>Butuh bantuan?</h2>
+        <NuxtLink to="/status">Status layanan</NuxtLink>
         <NuxtLink class="help" to="/bantuan"
           >Pusat bantuan <span aria-hidden="true">→</span></NuxtLink
         >

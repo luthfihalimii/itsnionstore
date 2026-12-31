@@ -422,7 +422,7 @@ export class Operations {
           FILTER (WHERE state='FAILED' AND kind LIKE 'edition:%') AS archives,
         greatest(0,extract(epoch FROM timezone('UTC',now()) - min(due) FILTER (WHERE state IN ('QUEUED','RUNNING'))))::int AS age
       FROM "Job" WHERE state IN ('QUEUED','RUNNING','FAILED')
-        AND split_part(kind,':',1) IN ('pay','send','event','mail','edition')
+        AND split_part(kind,':',1) IN ('pay','send','refund','event','mail','edition')
         AND (kind NOT LIKE 'edition:day:%' OR kind < ${'edition:day:' + today()})
       GROUP BY task, provider ORDER BY task, provider`
   }

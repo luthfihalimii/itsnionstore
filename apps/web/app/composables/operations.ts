@@ -1,4 +1,11 @@
 export const labels: Record<string, string> = {
+  REFUND_UNCERTAIN: 'Bukti refund belum cocok. Periksa referensi lama',
+  REFUND_MANUAL: 'Tinjau refund secara manual',
+  REFUND_SUBMITTED: 'Refund dikirim ke simulasi',
+  REFUND_AUTO_STARTED: 'Refund otomatis diproses',
+  REFUND_CHECK: 'Pemeriksaan refund',
+  REFUND_POLICY: 'Batas refund otomatis',
+  SERVICE_NOTICE: 'Pemberitahuan layanan',
   STATEMENT_AMOUNT: 'Nominal laporan berbeda',
   STATEMENT_UNMATCHED: 'Laporan tanpa pasangan',
   SETTLEMENT_LATE: 'Settlement terlambat',

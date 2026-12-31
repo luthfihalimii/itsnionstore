@@ -1,3 +1,5 @@
+import { AutoRefund } from './modules/operations/auto-refund'
+import { PublicStatus, StatusAdmin } from './modules/operations/status'
 import { Archive, Editions } from './modules/operations/editions'
 import { Monitor } from './modules/operations/monitor'
 import { Insights } from './modules/operations/insights'
@@ -69,6 +71,8 @@ class Health {
 @Module({
   controllers: [
     Health,
+    PublicStatus,
+    StatusAdmin,
     Auth,
     Customers,
     LoyaltyAdmin,
@@ -88,6 +92,7 @@ class Health {
     Webhooks,
     Operations,
     Actions,
+    AutoRefund,
     Reports,
     Analytics,
     Insights,
