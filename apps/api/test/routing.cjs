@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const { locked } = require('../dist/jobs/state')
 const { prepareRoute } = require('../dist/modules/fulfillment/routing')
+const { selection } = require('../dist/modules/operations/suppliers')
 const { result } = require('../dist/modules/fulfillment/delivery')
 const { send } = require('../dist/modules/fulfillment/digiflazz')
 
@@ -17,6 +18,12 @@ module.exports = async function routing(db, id) {
     )
   }
   await scenario(async (tx, o) => {
+    const sku = await tx.sku.update({
+      where: { code: 'GAME170' },
+      data: { active: false },
+    })
+    assert.equal(await selection(tx, sku), undefined)
+    assert.equal(await prepareRoute(tx, o), 'send')
     await tx.account.updateMany({ data: { enabled: false } })
     assert.equal(await prepareRoute(tx, o), 'hold')
     const blocked = await locked(tx, id)

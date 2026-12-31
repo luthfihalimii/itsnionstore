@@ -100,6 +100,10 @@ module.exports = async function browserTest(t, root, mail) {
         .isEnabled(),
     )
     await page.getByRole('radio', { name: /DigiFlazz/ }).check()
+    const saveSupplier = page.getByRole('button', {
+      name: 'Simpan pilihan supplier',
+    })
+    assert(await saveSupplier.isDisabled())
     await widths()
     const link = async (name) =>
       page.getByRole('link', { name, exact: true }).first().click()
@@ -111,7 +115,31 @@ module.exports = async function browserTest(t, root, mail) {
     await page.getByLabel('Izinkan satu failover').check()
     await text('Pratinjau belum disimpan')
     await click('Batalkan perubahan')
+    await page.getByLabel('Prioritas layanan').selectOption('cost')
+    await page.getByLabel('Izinkan satu failover').check()
     const overviewUrl = '**/admin/reports/supplier-overview'
+    // Another admin saved exactly the same draft before the refresh.
+    await page.route(
+      overviewUrl,
+      async (route) => {
+        const response = await route.fetch()
+        const json = await response.json()
+        json.policy = {
+          priority: 'cost',
+          failover: true,
+          version: json.policy.version + 1,
+        }
+        await route.fulfill({ response, json })
+      },
+      { times: 1 },
+    )
+    await click('Muat ulang')
+    const policyConflict = page.getByText(
+      'Pengaturan berubah. Batalkan perubahan lalu tinjau kembali.',
+    )
+    await policyConflict.waitFor()
+    await click('Batalkan perubahan')
+    await policyConflict.waitFor({ state: 'hidden' })
     await page.route(overviewUrl, () => {})
     await click('Muat ulang')
     await page
@@ -135,7 +163,21 @@ module.exports = async function browserTest(t, root, mail) {
       .getByText('Rekomendasi ditunda sampai data diperbarui.')
       .waitFor({ state: 'hidden' })
     await widths()
+    await page.route(
+      '**/admin/skus',
+      async (route) => {
+        const response = await route.fetch()
+        const json = await response.json()
+        json.skus.find((s) => s.code === 'GAME170').routePriority = 'cost'
+        await route.fulfill({ response, json })
+      },
+      { times: 1 },
+    )
     await link('Kembali ke produk')
+    await page
+      .getByText(/Pesanan otomatis yang belum dikirim akan tertahan/)
+      .waitFor()
+    assert(await saveSupplier.isEnabled())
     await page.getByRole('link', { name: 'Susun produk' }).click()
     await fill('Nama produk', 'Tes Browser')
     await fill('Slug halaman', 'tes-browser')

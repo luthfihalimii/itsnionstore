@@ -896,7 +896,12 @@ module.exports = async function payments(
               ).matched,
               2,
             )
-            await configure(enabled.version, 'manual', false)
+            const stopped = await configure(enabled.version, 'manual', false)
+            const resumed = await configure(stopped.version, 'cost', true)
+            await pick('digiflazz', resumed.version, true)
+            const { policy } = await overview()
+            assert.equal(policy.priority, 'manual')
+            assert.equal(policy.failover, false)
           },
         )
       } finally {

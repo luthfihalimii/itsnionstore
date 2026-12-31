@@ -38,7 +38,7 @@ async function save() {
     <div>
       <h2>Supplier GAME170 · Simulasi</h2>
       <p>
-        Arena Demo · Pilihan berlaku untuk pesanan baru. Harga jual mengikuti
+        Arena Demo · Pilihan supplier untuk pesanan baru. Harga jual mengikuti
         modal dan markup SKU. Pengiriman yang sudah dimulai tetap diperiksa
         dengan referensi asal.
       </p>
@@ -91,6 +91,11 @@ async function save() {
       Menyimpan pilihan mengembalikan GAME170 ke mode manual. Nusa Demo hanya
       melayani pesanan satu item.
     </p>
+    <p v-if="sku.routePriority !== 'manual'" class="font-medium">
+      Pesanan otomatis yang belum dikirim akan tertahan jika Anda menyimpan
+      pilihan ini. Untuk melanjutkan, aktifkan kembali otomatisasi di Pantau
+      supplier, lalu tutup kasus pemilihan supplier dengan bukti.
+    </p>
     <p v-if="error" role="alert">{{ error }}</p>
     <div>
       <UButton
@@ -99,7 +104,8 @@ async function save() {
         :disabled="
           disabled ||
           !enabled(selected) ||
-          (selected === sku.supplier &&
+          (sku.routePriority === 'manual' &&
+            selected === sku.supplier &&
             enableOther === offers.every((o) => o.enabled))
         "
         >Simpan pilihan supplier</UButton

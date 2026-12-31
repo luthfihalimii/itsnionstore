@@ -140,6 +140,8 @@ export async function overview(tx: Tx, mode?: Locked | 'preview') {
       const reasons = view(
         {
           ...sku,
+          // Closing storefront sales must not stop a paid reservation.
+          active: held ? true : sku.active,
           supplier: provider,
           cost,
           autoTotal: held ? held.maxCost + fee + minimum : total,

@@ -285,7 +285,7 @@ onUnmounted(() => clearInterval(timer))
             >Simpan pengaturan</UButton
           >
           <UButton
-            v-if="dirty"
+            v-if="dirty || draft.version !== data.policy.version"
             variant="outline"
             :disabled="saving"
             @click="reset"
