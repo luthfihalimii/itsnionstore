@@ -15,6 +15,14 @@ const age = computed(() =>
   ),
 )
 let timer: ReturnType<typeof setInterval>
+function savedReport() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+    if (saved) return publicReport(saved)
+  } catch {
+    /* Storage may be disabled or contain invalid data. */
+  }
+}
 async function load() {
   if (busy.value) return
   busy.value = true
@@ -35,6 +43,9 @@ async function load() {
       )
       result.stale = false
     }
+    const saved = savedReport()
+    if (saved && (!report.value || saved.at > report.value.at))
+      report.value = saved
     if (result.report && report.value && result.report.at < report.value.at) {
       stale.value = true
       return
@@ -56,15 +67,8 @@ async function load() {
   }
 }
 onMounted(() => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
-    if (saved) {
-      report.value = publicReport(saved)
-      stale.value = true
-    }
-  } catch {
-    /* Start without a local snapshot. */
-  }
+  report.value = savedReport()
+  stale.value = !!report.value
   void load()
   timer = setInterval(() => {
     now.value = Date.now()

@@ -485,7 +485,11 @@ module.exports = async function browserTest(t, root, mail) {
     await link(summary.split(' · ')[0])
     await text('Jejak tindakan')
     await text('STATEMENT_IMPORT')
+    await page.route('**/admin/auto-refund', (route) => route.abort())
     await link('Refund')
+    await text('Muat ulang batas')
+    await page.unroute('**/admin/auto-refund')
+    await click('Muat ulang batas')
     await text('Refund otomatis · QRIS DOKU simulasi')
     await widths()
     await link('Status layanan')
@@ -536,8 +540,22 @@ module.exports = async function browserTest(t, root, mail) {
       const backup = await (await fetch(site + '/status-data')).json()
       assert.equal(backup.stale, true)
       assert.deepEqual(backup.report, live.report)
+      // Another tab saved a newer report after this page mounted.
+      const newer = {
+        ...live.report,
+        at: new Date(Date.parse(live.report.at) + 1).toISOString(),
+      }
+      await page.evaluate((report) => {
+        localStorage.setItem('public-service-status-v1', JSON.stringify(report))
+      }, newer)
       await click('Perbarui status')
       await text('Data terakhir tersimpan. Pembaruan belum tersedia.')
+      assert.deepEqual(
+        await page.evaluate(() =>
+          JSON.parse(localStorage.getItem('public-service-status-v1')),
+        ),
+        newer,
+      )
       assert(
         !(await page.locator('main').innerText()).includes('INTERNAL-TEST'),
       )

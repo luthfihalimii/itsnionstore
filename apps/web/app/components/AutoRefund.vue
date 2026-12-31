@@ -29,6 +29,9 @@ async function save() {
 </script>
 <template>
   <p v-if="error" role="alert">{{ error }}</p>
+  <UButton v-if="error && !data" variant="outline" :loading="busy" @click="load"
+    >Muat ulang batas</UButton
+  >
   <form v-if="data?.available" class="panel stack" @submit.prevent="save">
     <h2>Refund otomatis · QRIS DOKU simulasi</h2>
     <p>
