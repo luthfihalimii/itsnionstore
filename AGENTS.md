@@ -101,6 +101,8 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 ## Konfigurasi lingkungan
 
+- Compose produksi hanya menjalankan API. Teruskan secret Turnstile dan kredensial R2 ke API saja. Atur site key dan URL media publik secara terpisah di web.
+
 - Ikuti `docs/ENVIRONMENT.md`. Pertahankan validasi startup di `apps/api/src/environment.ts` sebelum pengikatan database. Perbarui template dan tes saat mengubah variabel.
 - Pisahkan Compose produksi dari overlay lokal dan staging. Pertahankan `LIVE_TRANSACTIONS=false` sebagai default. Ikuti `docs/LIVE.md` dan gunakan mock untuk tes jalur live. Jangan mengaktifkan transaksi nyata tanpa persetujuan rilis dari pemilik. Uji migrasi dan pemulihan pada PostgreSQL 18 dan 19 terisolasi.
 

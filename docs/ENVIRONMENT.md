@@ -45,6 +45,19 @@ bun run test:browser
 
 Jangan memasang volume 17 atau 18 langsung ke server 19. Sebelum perpindahan, hentikan penulisan, cadangkan data dan kunci, lalu uji restore ke cluster 19 terpisah. Cocokkan invoice, pembayaran, saldo, reservasi, audit, hak akses dan status migrasi. Pertahankan cluster lama untuk rollback. Setelah ada penulisan baru, rekonsiliasi sebelum kembali ke cluster lama. Script `deploy/check-restore.sh` khusus stack Compose 18.
 
+## Cloudflare untuk produksi
+
+Compose hanya menjalankan API. Atur dua variabel publik di lingkungan Nuxt atau Worker secara terpisah. Entri `NUXT_PUBLIC_*` di `.env.production.example` hanya sebagai referensi. Jangan unggah berkas produksi API ke web.
+
+| Fitur | API di VPS | Web Nuxt |
+|---|---|---|
+| Turnstile untuk login admin | `TURNSTILE_SECRET_KEY` | `NUXT_PUBLIC_TURNSTILE_SITE_KEY` |
+| R2 untuk media admin | `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET`, `CLOUDFLARE_R2_TOKEN` | `NUXT_PUBLIC_R2_URL` |
+
+Gunakan pasangan kunci dari widget Turnstile yang sama. Daftarkan hostname `WEB_ORIGIN` di Cloudflare. API memeriksa hostname dan aksi `admin_login`.
+
+R2 opsional. Gunakan API token Bearer Cloudflare dengan izin menulis objek pada bucket media. Isi URL publik bucket seperti `https://cdn.example.com`. Web menambahkan `/media/` dan nama berkas. Kosongkan URL untuk menonaktifkan unggahan di panel.
+
 ## Compose produksi
 
 `compose.production.yaml` berdiri sendiri. Web dan terminasi TLS dikelola terpisah. API hanya di loopback host, memakai image lokal bertag yang ditinjau, filesystem read-only dan role runtime `store_api`. Tidak ada layanan database, migrasi otomatis, kredensial pemilik database atau fixture. Checkout dan pengiriman dijeda. Pagu awal nol.
