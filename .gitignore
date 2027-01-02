@@ -6,3 +6,6 @@ node_modules/
 dist/
 *.log
 /codex-session.md
+!/.env.docker.example
+!/.env.staging.example
+!/.env.production.example
