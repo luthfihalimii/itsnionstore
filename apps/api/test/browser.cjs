@@ -493,16 +493,16 @@ module.exports = async function browserTest(t, root, mail) {
     const reason = auditRow.getByText('Bukti resmi diperiksa')
     const openNote = auditRow.getByRole('button', { name: 'Buka catatan' })
     const noteUrl = '**/admin/audit/*/note'
-    const delayed = Promise.withResolvers()
+    const delayedNote = Promise.withResolvers()
     await page.route(noteUrl, async (route) => {
-      await delayed.promise
+      await delayedNote.promise
       await route.fulfill({ json: { note: 'Balasan lama' } })
     }, { times: 1 })
     const [firstRequest] = await Promise.all([page.waitForRequest(noteUrl), openNote.click()])
     await auditRow.getByRole('button', { name: 'Tutup catatan' }).click()
     await openNote.click()
     await reason.waitFor()
-    delayed.resolve()
+    delayedNote.resolve()
     await (await firstRequest.response()).finished()
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
     assert(await reason.isVisible())
