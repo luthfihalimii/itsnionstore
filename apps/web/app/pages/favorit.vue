@@ -2,28 +2,56 @@
 import type { Card } from '@topup/shared'
 const { favorites, toggle, error, customer, busy: saving } = useFavorites()
 const { get } = useStore()
-const items = ref<Record<string, Card>>({})
+const items = reactive(new Map<string, Card>())
+const failed = ref(new Set<string>())
+const retry = ref(0)
 const page = ref(1),
   busy = ref(false)
 const rows = computed(() =>
   favorites.value.slice((page.value - 1) * 12, page.value * 12),
 )
 watch(
-  rows,
-  async (slugs) => {
+  [rows, retry],
+  async ([slugs], _, onCleanup) => {
     if (!slugs.length && page.value > 1) {
       page.value--
       return
     }
+    const controller = new AbortController()
+    const { signal } = controller
+    onCleanup(() => controller.abort())
     busy.value = true
-    const results = await Promise.allSettled(
-      slugs
-        .filter((s) => !items.value[s])
-        .map((s) => get<Card>('products/' + s)),
-    )
-    for (const r of results)
-      if (r.status === 'fulfilled') items.value[r.value.slug] = r.value
-    busy.value = false
+    failed.value.clear()
+    const pending = [...new Set(slugs.filter((slug) => !items.has(slug)))]
+    async function load() {
+      while (!signal.aborted && pending.length) {
+        const slug = pending.shift()!
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (signal.aborted) return
+          try {
+            const card = await get<Card>(
+              'products/' + slug,
+              undefined,
+              AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+            )
+            if (!signal.aborted) items.set(slug, card)
+            break
+          } catch (error) {
+            if (signal.aborted) return
+            const status = (error as { status?: number }).status
+            if (status === 429 && attempt === 0) {
+              await new Promise((resolve) => setTimeout(resolve, 500))
+              continue
+            }
+            if (status !== 404) failed.value.add(slug)
+            break
+          }
+        }
+      }
+    }
+    // Leave one of the three per-IP slots for other storefront reads.
+    await Promise.all([load(), load()])
+    if (!signal.aborted) busy.value = false
   },
   { immediate: true },
 )
@@ -44,18 +72,28 @@ watch(
     <div v-else class="tiles">
       <div v-for="slug in rows" :key="slug" class="stack">
         <NuxtLink
-          v-if="items[slug]?.minimum"
+          v-if="items.get(slug)?.minimum"
           class="tile"
           :to="'/produk/' + slug"
         >
           <StoreImage
-            :file="productImage(items[slug]!.icon, items[slug]!.category, slug)"
-            :fallback="cover(items[slug]!.category, slug)"
+            :file="
+              productImage(
+                items.get(slug)!.icon,
+                items.get(slug)!.category,
+                slug,
+              )
+            "
+            :fallback="cover(items.get(slug)!.category, slug)"
           />
-          <strong>{{ items[slug]!.name }}</strong><span>{{
-            rp(items[slug]!.minimum)
+          <strong>{{ items.get(slug)!.name }}</strong><span>{{
+            rp(items.get(slug)!.minimum)
           }}</span></NuxtLink
         >
+        <template v-else-if="failed.has(slug)">
+          <NuxtLink :to="'/produk/' + slug">{{ slug }}</NuxtLink>
+          <p role="status">Data produk gagal dimuat.</p>
+        </template>
         <p v-else>{{ slug }} belum tersedia.</p>
         <UButton
           :disabled="saving || !customer"
@@ -65,6 +103,7 @@ watch(
         >
       </div>
     </div>
+    <UButton v-if="!busy && failed.size" @click="retry++">Coba lagi</UButton>
     <div class="pair" v-if="favorites.length > 12">
       <UButton :disabled="page === 1" @click="page--">Sebelumnya</UButton
       >{{ page

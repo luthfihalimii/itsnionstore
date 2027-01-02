@@ -690,6 +690,34 @@ module.exports = async function browserTest(t, root, mail) {
       }),
       [192, 512],
     )
+    const favorites = await browser.newPage()
+    try {
+      await favorites.addInitScript(() => {
+        localStorage.setItem('favorite-products', JSON.stringify(['fav-a', 'fav-b', 'fav-c', 'fav-d']))
+      })
+      let active = 0, peak = 0, attempts = 0
+      await favorites.route('**/products/fav-*', async route => {
+        const slug = route.request().url().split('/').pop()
+        peak = Math.max(peak, ++active)
+        await new Promise(resolve => setTimeout(resolve, 60))
+        active--
+        if (slug === 'fav-d' && ++attempts <= 2)
+          return route.fulfill({ status: 429, json: {} })
+        await route.fulfill({ json: { slug, name: slug, category: 'Game', icon: '', minimum: '25000' } })
+      })
+      await favorites.goto(process.env.WEB_ORIGIN + '/favorit')
+      const retry = favorites.getByRole('button', { name: 'Coba lagi', exact: true })
+      await retry.waitFor({ timeout: 8000 })
+      assert.equal(attempts, 2)
+      assert.ok(peak <= 2)
+      assert.equal(await favorites.getByText(/fav-d belum tersedia/).count(), 0)
+      await favorites.locator('a[href="/produk/fav-d"]').waitFor()
+      await retry.click()
+      await favorites.locator('a.tile[href="/produk/fav-d"]').waitFor({ timeout: 8000 })
+      assert.equal(await favorites.locator('a.tile[href^="/produk/fav-"]').count(), 4)
+    } finally {
+      await favorites.close()
+    }
     await click('Favorit Tes Browser')
     await link('Favorit')
     await text('Hapus favorit')

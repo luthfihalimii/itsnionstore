@@ -17,11 +17,12 @@ export { isVoucher, voucherCategories } from '@topup/shared'
 export function useStore() {
   const visitorHeaders = useRequestEvent()?.context.visitorHeaders
   const baseURL = useRuntimeConfig().public.api.replace(/admin\/?$/, '')
-  async function get<T>(path: string, attempt?: string) {
+  async function get<T>(path: string, attempt?: string, signal?: AbortSignal) {
     return $fetch<T>(path, {
       baseURL,
       credentials: 'include',
       retry: 0,
+      signal,
       headers: attempt
         ? { 'Idempotency-Key': attempt }
         : await visitorHeaders?.(path),
