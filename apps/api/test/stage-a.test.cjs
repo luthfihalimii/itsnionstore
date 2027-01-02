@@ -22,6 +22,7 @@ Object.assign(process.env, {
   DOKU_CLIENT_ID: randomUUID(),
   DOKU_SECRET: randomUUID(),
   TRUSTED_PROXY_IP: '127.0.0.1',
+  WORKER_VISITOR_KEY: randomBytes(32).toString('hex'),
   NICKNAME_GAMES: 'tes-browser:demo:optional',
   GGAPI_KEY: randomUUID(),
   CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
@@ -117,6 +118,10 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
         process.env.MAILKETING_API_TOKEN,
       )
       mail.push(JSON.parse(options.body))
+      if (mail.hold) {
+        mail.hold.started.resolve()
+        await mail.hold.release.promise
+      }
       if (mail.reject || mail.at(-1).recipient === 'reject@example.test')
         return Response.json({ success: false })
       return Response.json({ success: true })
@@ -295,6 +300,8 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     )
     await api('reconciliation/import', { rows: 'doku,fee,TEST,500' }, 401)
     await api('store/campaigns', { code: 'promo-uji' }, 401)
+    await api('audit/1/note', {}, 401)
+    await api('audit/1/note?snapshot=previous', {}, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)
     assert.equal((await api('me')).email, email)
   })
@@ -574,6 +581,129 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   await require('./analytics.cjs')(t, db, api)
   await require('./automation.cjs')(t, db, api, worker)
   await require('./insights.cjs')(t, db, api, password)
+  await t.test('SA-03 identitas Worker terverifikasi hanya untuk kuota baca', async () => {
+    const { limit } = require('../dist/modules/auth/auth')
+    const { createHmac } = require('node:crypto')
+    const sign = (ip, time = Date.now(), path = 'service-status') => {
+      const data = [time, ip, randomUUID()].join('/')
+      return data + '/' + createHmac('sha256', process.env.WORKER_VISITOR_KEY)
+        .update(data + '/GET/api/v1/' + path).digest('base64')
+    }
+    const read = async (header) => {
+      const response = await fetch(root.replace(/admin\/$/, 'service-status'), {
+        headers: { 'x-forwarded-for': '192.0.2.201', 'x-store-visitor': header },
+      })
+      await response.text()
+      return response.status
+    }
+    for (const ip of ['192.0.2.201', '192.0.2.202'])
+      for (let i = 0; i < 120; i++) limit('public-read:PublicStatus:' + ip, 120)
+    assert.equal(await read(sign('192.0.2.202')), 429)
+    const visitor = sign('2001:db8::1')
+    assert.equal(await read(visitor), 200)
+    assert.equal(await read(visitor), 429)
+    assert.equal(await read(sign('192.0.2.203', Date.now(), 'products')), 429)
+    assert.equal(await read(sign('192.0.2.202').replace('.202/', '.203/')), 429)
+    assert.equal(await read(sign('192.0.2.203', Date.now() - 60000)), 429)
+  })
+  await t.test('SA-03 satu IP tidak menghabiskan semua slot baca', async () => {
+    const ip = '192.0.2.191'
+    const read = (status) => guest.call('products', status, undefined, undefined, false, {}, ip)
+    const { limit } = require('../dist/modules/auth/auth')
+    for (let i = 0; i < 116; i++) limit('public-read:Shop:' + ip, 120)
+    const gate = Promise.withResolvers()
+    const transaction = db.$transaction
+    let blocked = 0
+    db.$transaction = async (...args) => {
+      if (++blocked <= 3) await gate.promise
+      return transaction.apply(db, args)
+    }
+    const pending = Promise.all([read(200), read(200), read(200)])
+    try {
+      for (let i = 0; blocked < 3 && i < 100; i++)
+        await new Promise(resolve => setTimeout(resolve, 20))
+      assert.equal(blocked, 3)
+      await read(429)
+      await guest.call('service-status', 200, undefined, undefined, false, {}, '192.0.2.190')
+    } finally {
+      db.$transaction = transaction
+      gate.resolve()
+      await pending
+    }
+    await read(200)
+    await read(429)
+  })
+  await t.test('SA-03 kuota aktif tetap berlaku saat pembersihan banyak IP', (t) => {
+    const { limit } = require('../dist/modules/auth/auth')
+    let now = Date.now()
+    t.mock.method(Date, 'now', () => now)
+    limit('recent', 2)
+    for (let i = 0; i < 1100; i++) limit('old:' + i, 1)
+    now += 30000
+    limit('recent', 2)
+    now += 30000
+    for (let i = 0; i < 1100; i++) limit('old:' + i, 1)
+    limit('recent', 2)
+    assert.throws(() => limit('recent', 2), e => e.status === 429)
+  })
+  await t.test('SA-03 batas baca terpisah per IP', async () => {
+    const read = (ip, status) =>
+      guest.call('service-status', status, undefined, undefined, false, {}, ip)
+    for (let i = 0; i < 120; i++) await read('192.0.2.192', 200)
+    await read('192.0.2.192', 429)
+    await guest.call('products', 200, undefined, undefined, false, {}, '192.0.2.192')
+    await read('192.0.2.193', 200)
+  })
+  await t.test('SA-04 retensi menjaga invoice dan laporan WIB', async () => {
+    const { Expiry } = require('../dist/modules/orders/expire')
+    const expired = new Date('2020-05-01T17:01:00Z')
+    const empty = await db.guest.create({
+      data: { hash: randomUUID(), expires: expired },
+    })
+    const order = await db.order.findFirstOrThrow({
+      where: { paymentStatus: 'EXPIRED' },
+    })
+    await db.order.update({
+      where: { id: order.id },
+      data: { updatedAt: expired },
+    })
+    const attempt = randomUUID()
+    await db.paymentAttempt.create({
+      data: {
+        guestId: order.guestId,
+        orderId: order.id,
+        attempt,
+        createdAt: expired,
+      },
+    })
+    const review = await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Guest" WHERE id=${empty.id} FOR UPDATE`
+      const row = await tx.review.create({
+        data: { identity: randomUUID(), orderId: order.id, reason: 'MANUAL', blocks: false, opened: new Date() },
+      })
+      await new Expiry().cleanup()
+      assert.equal(await db.guest.count({ where: { id: empty.id } }), 1)
+      assert.equal(await db.paymentAttempt.count({ where: { attempt } }), 1)
+      return row
+    })
+    await new Expiry().cleanup()
+    assert.equal(await db.paymentAttempt.count({ where: { attempt } }), 1)
+    await db.review.update({ where: { id: review.id }, data: { resolved: new Date() } })
+    const code = 'retensi'
+    await db.campaign.create({ data: { code } })
+    await db.campaignVisit.create({
+      data: { id: randomUUID(), code, skuId: s.id, createdAt: expired },
+    })
+    const report = () => api('reports/campaigns?from=2020-05-02')
+    const before = await report()
+    assert.equal(before.find((r) => r.code === code).selected, 1)
+    await new Expiry().cleanup()
+    assert.deepEqual(await report(), before)
+    assert.equal(await db.campaignVisit.count({ where: { code } }), 0)
+    assert.equal(await db.paymentAttempt.count({ where: { attempt } }), 0)
+    assert.equal(await db.guest.count({ where: { id: empty.id } }), 0)
+    assert.equal(await db.guest.count({ where: { id: order.guestId } }), 1)
+  })
   await api('auth/logout', {}, 201)
   if (process.env.BROWSER_TEST) {
     await db.sku.updateMany({

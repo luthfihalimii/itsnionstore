@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const route = useRoute()
-const { data, error } = useList<HistoryRow[]>(
+const { data, error, busy } = useList<HistoryRow[]>(
   () => 'audit' + queryString(route.query),
 )
 </script>
@@ -16,6 +16,6 @@ const { data, error } = useList<HistoryRow[]>(
       v-if="route.query.target || route.query.importId"
       to="/admin/audit"
       >Semua tindakan</NuxtLink
-    ><AuditList v-if="data" :items="data" />
+    ><AuditList v-if="data && !busy && !error" :items="data" />
   </div>
 </template>

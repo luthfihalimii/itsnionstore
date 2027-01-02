@@ -2,28 +2,74 @@
 import type { Card } from '@topup/shared'
 const { favorites, toggle, error, customer, busy: saving } = useFavorites()
 const { get } = useStore()
-const items = ref<Record<string, Card>>({})
-const page = ref(1),
-  busy = ref(false)
+const items = reactive(new Map<string, Card>())
+const failed = ref(new Set<string>())
+const retry = ref(0)
+const page = ref(1)
+const pending = ref(new Set<string>())
 const rows = computed(() =>
   favorites.value.slice((page.value - 1) * 12, page.value * 12),
 )
+// Keep both slots across page changes. Aborting a fetch cannot stop its DB read.
+const slots = [Promise.resolve(), Promise.resolve()]
+const requests = new Set<AbortController>()
+onScopeDispose(() => {
+  for (const request of requests) request.abort()
+})
+
+async function readCard(slug: string) {
+  const request = new AbortController()
+  requests.add(request)
+  const deadline = setTimeout(() => request.abort(), 8000)
+  try {
+    return await get<Card>('products/' + slug, undefined, request.signal)
+  } finally {
+    clearTimeout(deadline)
+    requests.delete(request)
+  }
+}
+
 watch(
-  rows,
-  async (slugs) => {
+  [rows, retry],
+  ([slugs], _, onCleanup) => {
     if (!slugs.length && page.value > 1) {
       page.value--
       return
     }
-    busy.value = true
-    const results = await Promise.allSettled(
-      slugs
-        .filter((s) => !items.value[s])
-        .map((s) => get<Card>('products/' + s)),
-    )
-    for (const r of results)
-      if (r.status === 'fulfilled') items.value[r.value.slug] = r.value
-    busy.value = false
+    let stale = false
+    onCleanup(() => {
+      stale = true
+    })
+    failed.value.clear()
+    pending.value = new Set(slugs.filter((slug) => !items.has(slug)))
+    const queue = [...pending.value]
+    async function load() {
+      while (!stale && queue.length) {
+        const slug = queue.shift()!
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (stale) return
+          try {
+            const card = await readCard(slug)
+            if (stale) return
+            items.set(slug, card)
+            break
+          } catch (error) {
+            if (stale) return
+            const status = (error as { status?: number }).status
+            if (status === 429 && attempt === 0) {
+              await new Promise((resolve) => setTimeout(resolve, 500))
+              continue
+            }
+            if (status !== 404) failed.value.add(slug)
+            break
+          }
+        }
+        pending.value.delete(slug)
+      }
+    }
+    slots.forEach((slot, index) => {
+      slots[index] = slot.then(load)
+    })
   },
   { immediate: true },
 )
@@ -40,22 +86,32 @@ watch(
     <p class="empty" v-if="!favorites.length">
       Pilih ikon hati pada produk di katalog untuk menyimpannya di sini.
     </p>
-    <USkeleton v-else-if="busy" class="h-44" />
     <div v-else class="tiles">
       <div v-for="slug in rows" :key="slug" class="stack">
+        <USkeleton v-if="pending.has(slug)" class="h-44" />
         <NuxtLink
-          v-if="items[slug]?.minimum"
+          v-else-if="items.get(slug)?.minimum"
           class="tile"
           :to="'/produk/' + slug"
         >
           <StoreImage
-            :file="productImage(items[slug]!.icon, items[slug]!.category, slug)"
-            :fallback="cover(items[slug]!.category, slug)"
+            :file="
+              productImage(
+                items.get(slug)!.icon,
+                items.get(slug)!.category,
+                slug,
+              )
+            "
+            :fallback="cover(items.get(slug)!.category, slug)"
           />
-          <strong>{{ items[slug]!.name }}</strong><span>{{
-            rp(items[slug]!.minimum)
+          <strong>{{ items.get(slug)!.name }}</strong><span>{{
+            rp(items.get(slug)!.minimum)
           }}</span></NuxtLink
         >
+        <template v-else-if="failed.has(slug)">
+          <NuxtLink :to="'/produk/' + slug">{{ slug }}</NuxtLink>
+          <p role="status">Data produk gagal dimuat.</p>
+        </template>
         <p v-else>{{ slug }} belum tersedia.</p>
         <UButton
           :disabled="saving || !customer"
@@ -65,6 +121,9 @@ watch(
         >
       </div>
     </div>
+    <UButton v-if="!pending.size && failed.size" @click="retry++"
+      >Coba lagi</UButton
+    >
     <div class="pair" v-if="favorites.length > 12">
       <UButton :disabled="page === 1" @click="page--">Sebelumnya</UButton
       >{{ page

@@ -52,10 +52,17 @@ export function limit(id: string, max = 8) {
   const recent = (attempts.get(id) || []).filter((t) => now - t < 60000)
   if (recent.length >= max)
     throw new HttpException('Tunggu satu menit sebelum mencoba lagi.', 429)
+  // Maintain last-use order so cleanup never scans active buckets.
+  attempts.delete(id)
   attempts.set(id, [...recent, now])
-  if (attempts.size > 1000)
-    for (const [k, v] of attempts)
-      if (v.at(-1)! < now - 60000) attempts.delete(k)
+  if (attempts.size > 1000) {
+    let removed = 0
+    for (const [k, v] of attempts) {
+      if (v.at(-1)! > now - 60000) break
+      attempts.delete(k)
+      if (++removed === 32) break
+    }
+  }
 }
 export type AdminRequest = Request & { actor: string; email: string }
 @Injectable()

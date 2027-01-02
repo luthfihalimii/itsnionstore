@@ -97,7 +97,11 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         1,
       )
       await post('orders/' + old.invoice + '/check', { note: 'Cek hasil' }, 409)
-      const data = { assignee: 'Petugas', note: 'Periksa mutasi' }
+      const data = { assignee: 'admin@example.test', note: 'Periksa 2027-01-02 INV-12345678901234567890' }
+      await post('cases', { ...data, note: 'https://example.test/pay' }, 400)
+      await post('cases', { ...data, note: 'Tujuan 0812-3456-7890' }, 400)
+      await post('cases', { ...data, note: 'Nomor ０８１２３４５６７８９' }, 400)
+      await post('cases', { ...data, note: 'Kontak buyer@example.test' }, 400)
       const ids = await Promise.all([
         post('cases', data),
         post('cases', { ...data, invoice: success.invoice }),
@@ -106,6 +110,17 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         where: { id: { in: ids.map((x) => x.id) } },
         data: { opened: new Date(Date.now() - 901000) },
       })
+      const trace = await db.audit.findFirstOrThrow({
+        where: { action: 'CASE_OPEN', target: ids[0].id },
+      })
+      const { reveal } = require('../dist/jobs/state')
+      assert.equal(trace.changes.id, ids[0].id)
+      assert.equal(trace.changes.version, 1)
+      assert.deepEqual(JSON.parse(reveal(trace.changes.revisionProtected)), {
+        ...data, summary: null,
+      })
+      assert(!JSON.stringify(trace.changes).includes(data.assignee))
+      assert(!JSON.stringify(trace.changes).includes(data.note))
       const before = await api('overview')
       assert.equal(before.aged, (await api('cases?state=aged')).length)
       assert(before.aged >= 2)
@@ -218,6 +233,17 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         403,
       )
       const expired = await issue()
+      const entry = await db.audit.findFirstOrThrow({
+        where: { action: 'RECOVERY_ISSUED', target: success.id },
+      })
+      assert(!JSON.stringify(entry.changes).includes(verify.reason))
+      assert.deepEqual(await post('audit/' + entry.id + '/note', {}, 200), { note: verify.reason })
+      const read = await db.audit.findFirstOrThrow({
+        where: { action: 'AUDIT_NOTE_READ', target: success.id },
+      })
+      assert.deepEqual(read.changes, { auditId: entry.id })
+      await post('audit/' + read.id + '/note', {}, 404)
+      await post('audit/2147483648/note', {}, 400)
       await db.order.update({
         where: { id: success.id },
         data: { recoveryExpires: new Date(0) },
@@ -227,6 +253,10 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
       const { code } = await issue()
       const original = jar['__Host-guest']
       delete jar['__Host-guest']
+      await call('guest-sessions', 201, {})
+      const token = require('../dist/modules/auth/security').hash(jar['__Host-guest'])
+      await db.guest.update({ where: { hash: token }, data: { expires: new Date(0) } })
+      await redeem(code, 400)
       await call('guest-sessions', 201, {})
       const result = await Promise.all([
         redeem(code, [201, 400]),

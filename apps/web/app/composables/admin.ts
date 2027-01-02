@@ -7,6 +7,7 @@ export function useAdmin(timeout?: number) {
     body?: object,
     method: 'GET' | 'POST' | 'PATCH' = body ? 'POST' : 'GET',
     key?: string,
+    signal?: AbortSignal,
   ): Promise<T> {
     const headers: Record<string, string> = {}
     try {
@@ -15,6 +16,7 @@ export function useAdmin(timeout?: number) {
         const { token } = await $fetch<{ token: string }>('auth/csrf', {
           baseURL,
           credentials: 'include',
+          signal,
         })
         headers['x-csrf-token'] = token
       }
@@ -24,6 +26,7 @@ export function useAdmin(timeout?: number) {
         headers,
         method,
         body,
+        signal,
         retry: 0,
         timeout,
       })) as T

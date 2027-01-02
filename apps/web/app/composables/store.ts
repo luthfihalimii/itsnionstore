@@ -15,13 +15,18 @@ export const billCategories = [
 ]
 export { isVoucher, voucherCategories } from '@topup/shared'
 export function useStore() {
+  const visitorHeaders = useRequestEvent()?.context.visitorHeaders
   const baseURL = useRuntimeConfig().public.api.replace(/admin\/?$/, '')
-  function get<T>(path: string, attempt?: string) {
+  async function get<T>(path: string, attempt?: string, signal?: AbortSignal) {
     return $fetch<T>(path, {
       baseURL,
       credentials: 'include',
       retry: 0,
-      headers: attempt ? { 'Idempotency-Key': attempt } : undefined,
+      signal,
+      headers: attempt
+        ? { 'Idempotency-Key': attempt }
+        : await visitorHeaders?.(path),
+      redirect: visitorHeaders ? 'error' : 'follow',
     }) as Promise<T>
   }
   async function checkout(body: object, attempt: string, retry: boolean) {
@@ -40,8 +45,11 @@ export function useStore() {
       headers: { ...opts.headers, 'Idempotency-Key': attempt },
     })
   }
+  const paymentKeys = new Map<string, string>()
   async function pay(invoice: string, simulate = false) {
     const { token } = await get<{ token: string }>('guest-sessions/csrf')
+    const attempt = paymentKeys.get(invoice) ?? crypto.randomUUID()
+    paymentKeys.set(invoice, attempt)
     return $fetch<{ url?: string; code?: string }>(
       simulate ? 'payments/simulate' : 'payments',
       {
@@ -52,7 +60,7 @@ export function useStore() {
         retry: 0,
         headers: {
           'x-csrf-token': token,
-          'Idempotency-Key': crypto.randomUUID(),
+          'Idempotency-Key': attempt,
         },
       },
     )

@@ -312,6 +312,13 @@ export class Reports {
           row.visits = v._count.id
           row.selected = v._count.skuId
         }
+        for (const archived of await tx.visitDay.findMany({
+          where: { day: createdAt },
+        })) {
+          const row = rows.get(archived.code)!
+          row.visits += archived.visits
+          row.selected += archived.selected
+        }
         const orders = await tx.order.findMany({
           where: { createdAt },
           select: {

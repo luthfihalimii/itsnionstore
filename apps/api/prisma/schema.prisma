@@ -70,6 +70,7 @@ model SupplierOffer {
 }
 
 model Sku {
+  reservations Reservation[]
   routePriority String @default("manual")
   failover Boolean @default(false)
   offers SupplierOffer[]
@@ -129,6 +130,7 @@ model Reservation {
   order      Order?
   orderId    String    @id
   skuId      String
+  sku        Sku       @relation(fields: [skuId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   amount     BigInt
   releasedAt DateTime?
   createdAt  DateTime  @default(now())
@@ -150,6 +152,7 @@ model Job {
 }
 
 model Guest {
+  @@index([expires])
   id        String    @id @default(uuid())
   hash      String    @unique
   expires   DateTime
@@ -226,6 +229,7 @@ model Order {
   discount BigInt @default(0)
   @@index([promoCode, paymentStatus])
   accessId          String?
+  @@index([accessId])
   access            Guest?      @relation("Recovered", fields: [accessId], references: [id], onDelete: Restrict)
   recoveryHash      String?     @unique
   recoveryExpires   DateTime?
@@ -298,6 +302,7 @@ model Payment {
 }
 
 model PaymentAttempt {
+  @@index([createdAt])
   createdAt DateTime? @default(now())
   guestId String
   attempt String
@@ -466,7 +471,7 @@ model Collection {
 }
 
 model Customer {
-  inviteCode String @unique @default(dbgenerated("gen_random_uuid()::text"))
+  inviteCode String @unique @default(dbgenerated("(gen_random_uuid())::text"))
   campaign Campaign?
   tiers TierChange[]
   invitation Invitation? @relation("Invited")
@@ -689,4 +694,20 @@ model FixtureRefund {
   receiptRef String @unique
   amount BigInt
   returned DateTime
+}
+
+model CodeRequest {
+  reset Boolean @default(false)
+  charged Boolean @default(true)
+  recipient String @id
+  sent DateTime
+  @@index([sent])
+}
+
+model VisitDay {
+  day DateTime
+  code String
+  visits Int
+  selected Int
+  @@id([day, code])
 }

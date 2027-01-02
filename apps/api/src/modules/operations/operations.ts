@@ -1,3 +1,4 @@
+import { NoContactDetails } from './note'
 import {
   BadRequestException,
   Body,
@@ -7,6 +8,8 @@ import {
   HttpCode,
   HttpException,
   Param,
+  ParseIntPipe,
+  NotFoundException,
   Patch,
   Post,
   Query,
@@ -41,13 +44,28 @@ import {
 } from './reports'
 
 class Note {
-  @ApiProperty() @Length(3, 300) @Matches(/\S/) note!: string
+  @NoContactDetails()
+  @ApiProperty()
+  @Length(3, 300)
+  @Matches(/\S/)
+  note!: string
 }
 class ArchiveRetry extends Note {
   @ApiProperty() @Equals(true) verified!: boolean
 }
 class Assignment extends Note {
   @ApiProperty() @Length(2, 80) @Matches(/\S/) assignee!: string
+}
+function revision({
+  assignee,
+  note,
+  summary,
+}: {
+  assignee: string | null
+  note: string | null
+  summary?: string | null
+}) {
+  return protect(JSON.stringify({ assignee, note, summary: summary ?? null }))
 }
 class NewCase extends Assignment {
   @ApiPropertyOptional()
@@ -61,6 +79,7 @@ class UpdateCase extends Assignment {
   @ValidateIf((_, v) => v !== undefined)
   @Length(3, 300)
   @Matches(/\S/)
+  @NoContactDetails()
   summary?: string
   @ApiPropertyOptional()
   @ValidateIf((_, v) => v !== undefined)
@@ -314,7 +333,9 @@ export class Operations {
         data: { state: 'QUEUED', manual: true, due: new Date(), attempts: 0 },
       })
       if (!changed.count) throw new ConflictException('Cek sedang berjalan.')
-      await audit(tx, req.actor, 'CHECK_SCHEDULED', id, { note: b.note })
+      await audit(tx, req.actor, 'CHECK_SCHEDULED', id, {
+        noteProtected: protect(b.note),
+      })
       return { scheduled: true }
     })
   }
@@ -355,6 +376,44 @@ export class Operations {
       orderBy: [...auditOrder],
       take: 200,
     })
+  }
+  @Post('audit/:id/note')
+  @HttpCode(200)
+  async auditNote(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AdminRequest,
+    @Query('snapshot') snapshot?: string,
+  ) {
+    if (id < 1 || id > 2147483647) throw new BadRequestException()
+    const entry = await db.audit.findUnique({ where: { id } })
+    if (!entry) throw new NotFoundException()
+    const changes = entry.changes as Record<string, unknown> | null
+    if (snapshot !== undefined) {
+      if (snapshot !== 'previous' && snapshot !== 'revision')
+        throw new BadRequestException()
+      if (!['CASE_OPEN', 'CASE_UPDATED', 'CASE_CLOSED', 'CASE_CORRECTED'].includes(entry.action))
+        throw new NotFoundException()
+      const encrypted = snapshot === 'previous'
+        ? changes?.previousProtected
+        : changes?.revisionProtected
+      if (typeof encrypted !== 'string') throw new NotFoundException()
+      const { assignee, note, summary } = JSON.parse(reveal(encrypted))
+      await audit(db, req.actor, 'AUDIT_NOTE_READ', entry.target, {
+        auditId: id,
+        snapshot,
+      })
+      return { assignee, note, summary }
+    }
+    const encrypted =
+      entry.action === 'RECOVERY_ISSUED'
+        ? changes?.reasonProtected
+        : ['CHECK_SCHEDULED', 'EDITION_RETRY'].includes(entry.action)
+          ? changes?.noteProtected
+          : undefined
+    if (typeof encrypted !== 'string') throw new NotFoundException()
+    const note = reveal(encrypted)
+    await audit(db, req.actor, 'AUDIT_NOTE_READ', entry.target, { auditId: id })
+    return { note }
   }
   @Get('cases') cases(@Query() q: Filters) {
     return this.list(q, false)
@@ -406,7 +465,7 @@ export class Operations {
       await audit(tx, req.actor, 'EDITION_RETRY', run, {
         next,
         kind: job.kind,
-        note: body.note,
+        noteProtected: protect(body.note),
       })
       return { scheduled: true }
     })
@@ -555,8 +614,8 @@ export class Operations {
       })
       await audit(tx, req.actor, 'CASE_OPEN', order?.id ?? id, {
         id,
-        note: b.note,
-        assignee: b.assignee,
+        version: 1,
+        revisionProtected: revision(b),
       })
       return { id }
     })
@@ -662,9 +721,12 @@ export class Operations {
         {
           id,
           version: b.version + 1,
-          assignee: b.assignee,
-          note: b.note,
-          summary: b.summary ?? null,
+          hasProof: !!b.proof,
+          previousProtected: revision(c),
+          revisionProtected: revision({
+            ...b,
+            summary: b.summary ?? c.summary,
+          }),
         },
       )
       return { id, version: b.version + 1 }

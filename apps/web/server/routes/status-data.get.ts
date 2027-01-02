@@ -10,6 +10,7 @@ export default defineEventHandler(async (event) => {
     const report = publicReport(
       await $fetch<ServiceReport>('service-status', {
         baseURL,
+        headers: await event.context.visitorHeaders?.('service-status'),
         retry: 0,
         timeout: 3500,
         redirect: 'error',

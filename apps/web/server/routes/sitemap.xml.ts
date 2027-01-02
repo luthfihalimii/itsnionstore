@@ -5,7 +5,12 @@ export default defineEventHandler(async (event) => {
   const slugs = site
     ? await $fetch<string[]>(
         api.replace(/admin\/?$/, '') + 'sitemap-products',
-        { timeout: 5000, retry: 0 },
+        {
+          headers: await event.context.visitorHeaders?.('sitemap-products'),
+          redirect: 'error',
+          timeout: 5000,
+          retry: 0,
+        },
       )
     : []
   const paths = site

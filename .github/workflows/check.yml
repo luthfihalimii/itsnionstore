@@ -36,6 +36,7 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run --cwd apps/web build:worker
+      - run: node --test apps/web/test/visitor-worker.test.mjs
       - run: bun run build:web
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:browser
@@ -57,6 +58,22 @@ jobs:
           docker compose config --quiet
           docker compose build api
           docker compose up -d --wait --wait-timeout 120
+      - name: Verify runtime database privileges
+        run: |
+          docker compose exec -T db psql -U store_api -d store -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          SELECT count(*) FROM "Order";
+          INSERT INTO "Audit" (actor, action, target, changes) VALUES ('ci', 'TEST', 'ci', '{}');
+          DO $$
+          BEGIN
+            IF has_schema_privilege('public', 'CREATE')
+              OR has_table_privilege('"Audit"', 'UPDATE,DELETE,TRUNCATE')
+              OR has_table_privilege('"_prisma_migrations"', 'UPDATE')
+            THEN RAISE EXCEPTION 'Excess runtime privileges';
+            END IF;
+          END $$;
+          ROLLBACK;
+          SQL
       - name: Verify Caddy HTTPS from the allowed API container
         run: |
           docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt |

@@ -30,6 +30,7 @@ export default defineNuxtConfig({
     '/admin/**': privatePage,
   },
   runtimeConfig: {
+    trustedProxyIp: '',
     public: {
       siteUrl: '',
       supportUrl: '',

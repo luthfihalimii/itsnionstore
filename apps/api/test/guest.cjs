@@ -416,6 +416,28 @@ module.exports = async function guestTests(t, db, root, sku, api, password) {
       '001234567123',
     )
     assert.equal(stored.maxCost, 22500n)
+    const account = await db.account.update({
+      where: { id: 1 },
+      data: { balance: { increment: 100000 } },
+    })
+    process.env.UNPAID_CAP_RP = '44999'
+    try {
+      assert.equal(
+        (await call('orders', 503, input, randomUUID())).code,
+        'UNPAID_CAP',
+      )
+      assert.equal((await call('orders', 200, input, attempt)).invoice, invoice)
+      assert.equal(
+        await db.reservation.count({ where: { releasedAt: null } }),
+        1,
+      )
+    } finally {
+      delete process.env.UNPAID_CAP_RP
+      await db.account.update({
+        where: { id: 1 },
+        data: { balance: account.balance - 100000n },
+      })
+    }
     assert.equal((await call('products')).products[0].minimum, null)
   })
   await t.test('F13 P06 akses tamu, pemulihan, kedaluwarsa', async () => {

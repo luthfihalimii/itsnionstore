@@ -268,6 +268,34 @@ module.exports = async (t, db, api, password) => {
       await resolve(2, 'Salah deteksi', 400, 'Bukti pengganti')
       await resolve(2, 'Salah deteksi', 200, null)
       assert.equal((await review()).proof, original)
+      const { id: auditId, changes } = await db.audit.findFirstOrThrow({
+        where: { action: 'CASE_CORRECTED', target: ids[0] },
+      })
+      const { reveal } = require('../dist/jobs/state')
+      assert.equal(JSON.parse(reveal(changes.previousProtected)).summary, 'Aktivitas terkonfirmasi')
+      assert.equal(JSON.parse(reveal(changes.revisionProtected)).summary, 'Salah deteksi')
+      assert(!JSON.stringify(changes).includes('Salah deteksi'))
+      const pathNote = 'audit/' + auditId + '/note'
+      await api(pathNote, {}, 404)
+      await api(pathNote + '?snapshot=proof', {}, 400)
+      for (const [snapshot, summary] of [
+        ['previous', 'Aktivitas terkonfirmasi'],
+        ['revision', 'Salah deteksi'],
+      ]) {
+        assert.deepEqual(await api(pathNote + '?snapshot=' + snapshot, {}), {
+          assignee: 'Admin',
+          note: 'Pemeriksaan internal',
+          summary,
+        })
+      }
+      const reads = await db.audit.findMany({
+        where: { action: 'AUDIT_NOTE_READ', target: ids[0] },
+        orderBy: { id: 'asc' },
+      })
+      assert.deepEqual(reads.filter(r => r.changes.auditId === auditId).map(r => r.changes), [
+        { auditId, snapshot: 'previous' },
+        { auditId, snapshot: 'revision' },
+      ])
       await monitor.tick()
       assert.equal(
         (await api('cases?id=' + risk[0].id))[0].summary,

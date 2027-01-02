@@ -15,6 +15,7 @@ services:
     logging: *logging
     environment:
       POSTGRES_DB: store
+      API_DB_PASSWORD: "${API_DB_PASSWORD:?}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}"
       STORE_PASSWORD: "${STORE_PASSWORD:?}"
     volumes:
@@ -45,8 +46,9 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      STORE_PASSWORD: "${STORE_PASSWORD:?}"
+      API_DB_PASSWORD: "${API_DB_PASSWORD:?}"
       NODE_ENV: development
+      WORKER_VISITOR_KEY: ${WORKER_VISITOR_KEY:-}
       SUPPLIER: fixture
       DOKU_SANDBOX: "false"
       WEB_ORIGIN: http://localhost:3000
@@ -62,6 +64,7 @@ services:
       RESERVATION_MINUTES: 15
       OPEN_PER_GUEST: 3
       OPEN_PER_DESTINATION: 2
+      UNPAID_CAP_RP:
       MAX_TOTAL: 500000
       CHANNEL_FEE: 500
       MIN_MARGIN: 1500

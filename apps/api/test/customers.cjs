@@ -11,6 +11,19 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
   const code = () => mail.at(-1).content.match(/[a-f0-9]{32}/)[0]
   const login = { email, password }
   const guest = { ...jar }
+  await t.test('SA-02 kuota pendaftaran menahan pengiriman sebelum Mailketing', async () => {
+    const recipients = Array.from({ length: 30 }, () => randomUUID())
+    await db.codeRequest.createMany({
+      data: recipients.map(recipient => ({ recipient, sent: new Date() })),
+    })
+    const count = mail.length
+    try {
+      await request(jar, 'customer/register', { email: 'quota@example.test' }, 429)
+      assert.equal(mail.length, count)
+    } finally {
+      await db.codeRequest.deleteMany({ where: { recipient: { in: recipients } } })
+    }
+  })
   await t.test(
     'F35 Mailketing gagal dan kode kedaluwarsa ditolak',
     async () => {
@@ -23,6 +36,7 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       await request(jar, 'customer/verify', { code: code(), password }, 400)
       const expired = 'expired@example.test'
       await request(jar, 'customer/register', { email: expired })
+      await request(jar, 'customer/register', { email: expired }, 429)
       await db.customerCode.updateMany({
         where: { email: expired },
         data: { expires: new Date(0) },
@@ -37,6 +51,11 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       assert.equal(mail.at(-1).recipient, email)
       await request(jar, 'customer/login', login, 401)
       const verify = { code: code(), password }
+      const recipient = require('../dist/modules/auth/security').hash(email)
+      await db.codeRequest.update({
+        where: { recipient },
+        data: { sent: new Date(0) },
+      })
       mail.reject = true
       try {
         await request(jar, 'customer/register', { email }, 503)
@@ -448,7 +467,41 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
   await t.test(
     'F35 reset mencabut sesi, tidak bisa dipakai ulang',
     async () => {
-      await request(jar, 'customer/forgot', { email })
+      const count = mail.length
+      const unknown = 'unknown@example.test'
+      const quota = await db.codeRequest.count({ where: { charged: true } })
+      const accepted = await request(jar, 'customer/forgot', { email: unknown })
+      assert.equal(await db.codeRequest.count({ where: { charged: true } }), quota)
+      await call('customer/forgot', 429, { email: unknown }, undefined, false, jar, '192.0.2.80')
+      assert.equal(mail.length, count)
+      const recipient = require('../dist/modules/auth/security').hash(email)
+      await db.codeRequest.updateMany({
+        where: { recipient },
+        data: { sent: new Date(0) },
+      })
+      const waitFor = async (check) => {
+        for (let i = 0; i < 100; i++) {
+          if (await check()) return
+          await new Promise(resolve => setTimeout(resolve, 20))
+        }
+        assert.fail('Pengiriman kode tidak selesai')
+      }
+      const otherEmail = 'other@example.test'
+      await db.codeRequest.updateMany({
+        where: { recipient: require('../dist/modules/auth/security').hash(otherEmail) },
+        data: { sent: new Date(0) },
+      })
+      mail.reject = true
+      try {
+        assert.deepEqual(await call('customer/forgot', 201, { email: otherEmail },
+          undefined, false, jar, '192.0.2.81'), accepted)
+        await waitFor(() => mail.length > count)
+        assert.equal(await db.customerCode.count({ where: { email: otherEmail, purpose: 'reset' } }), 0)
+      } finally {
+        mail.reject = false
+      }
+      assert.deepEqual(await request(jar, 'customer/forgot', { email }), accepted)
+      await waitFor(() => db.customerCode.count({ where: { email, purpose: 'reset' } }))
       const reset = { code: code(), password: randomUUID() }
       await request(jar, 'customer/verify', reset, 400)
       await request(jar, 'customer/reset', reset)
@@ -463,4 +516,60 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       await request(old, 'customer/targets', undefined, 401)
     },
   )
+  await t.test('SA-02 kuota pemulihan penuh tidak memengaruhi respons publik', async () => {
+    const known = 'reset-budget@example.test'
+    const unknown = 'reset-unknown@example.test'
+    await db.customer.create({ data: { email: known } })
+    const recipients = Array.from({ length: 10 }, () => randomUUID())
+    await db.codeRequest.createMany({
+      data: recipients.map(recipient => ({ recipient, sent: new Date(), reset: true })),
+    })
+    const send = (path, email, status = 201) =>
+      call('customer/' + path, status, { email }, undefined, false, jar, '192.0.2.82')
+    const count = mail.length
+    try {
+      assert.deepEqual(await send('forgot', known), await send('forgot', unknown))
+      await send('forgot', known, 429)
+      await send('forgot', unknown, 429)
+      await send('register', 'separate@example.test')
+      assert.equal(mail.length, count + 1)
+      assert.equal(mail.at(-1).recipient, 'separate@example.test')
+    } finally {
+      await db.codeRequest.deleteMany({ where: { recipient: { in: recipients } } })
+    }
+  })
+  await t.test('SA-02 alamat asing tidak memenuhi antrean saat pengiriman tertahan', async () => {
+    const addresses = ['first-queue@example.test', 'next-queue@example.test']
+    await db.customer.createMany({ data: addresses.map(email => ({ email })) })
+    const requestReset = (email, ip) =>
+      call('customer/forgot', 201, { email }, undefined, false, jar, ip)
+    const changed = 'changed-queue@example.test'
+    await db.customer.create({ data: { email: changed } })
+    const started = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    mail.hold = { started, release }
+    try {
+      const accepted = await requestReset(addresses[0], '192.0.2.84')
+      const timeout = setTimeout(() => started.reject(Error('Mail mock belum aktif')), 5000)
+      try {
+        await started.promise
+      } finally {
+        clearTimeout(timeout)
+      }
+      for (let i = 0; i < 10; i++)
+        assert.deepEqual(await requestReset('none' + i + '@example.test', '192.0.2.85'), accepted)
+      assert.equal(mail.at(-1).recipient, addresses[0])
+      assert.deepEqual(await requestReset(changed, '192.0.2.84'), accepted)
+      await db.customer.update({ where: { email: changed }, data: { email: 'renamed-queue@example.test' } })
+      assert.deepEqual(await requestReset(addresses[1], '192.0.2.84'), accepted)
+    } finally {
+      delete mail.hold
+      release.resolve()
+    }
+    const where = { email: { in: addresses }, purpose: 'reset' }
+    for (let i = 0; i < 100 && await db.customerCode.count({ where }) < 2; i++)
+      await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(await db.customerCode.count({ where }), 2)
+    assert.deepEqual(mail.slice(-2).map(m => m.recipient), addresses)
+  })
 }

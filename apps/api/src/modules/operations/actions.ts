@@ -1,3 +1,4 @@
+import { NoContactDetails } from './note'
 import { refreshEdition } from './editions'
 import { cancelBenefits } from '../loyalty/rewards'
 import {
@@ -32,6 +33,7 @@ class Reauth {
   @ApiProperty() @Length(1, 128) password!: string
 }
 class Verified extends Reauth {
+  @NoContactDetails()
   @ApiProperty() @Length(3, 300) @Matches(/\S/) reason!: string
   @ApiProperty() @Equals(true) verified!: true
 }
@@ -90,7 +92,7 @@ export class Actions {
         data: { recoveryHash: hash(code), recoveryExpires: expires },
       })
       await audit(tx, req.actor, 'RECOVERY_ISSUED', o.id, {
-        reason: b.reason,
+        reasonProtected: protect(b.reason),
         expires: expires.toISOString(),
       })
       return { code, expires }
@@ -350,7 +352,6 @@ export class Actions {
         amount: String(amount),
         lines: failed.map((l) => l.position),
         channel: refund.channel,
-        reason: refund.reason,
       })
       return { id: refund.id, status, amount }
     })

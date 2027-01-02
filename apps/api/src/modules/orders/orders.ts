@@ -166,6 +166,7 @@ class Purchase {
   destination!: Destination
 }
 export function checkOrderSettings() {
+  if (process.env.UNPAID_CAP_RP !== undefined) amount('UNPAID_CAP_RP')
   if (key('DESTINATION_KEY').equals(key()))
     throw Error('Pisahkan kunci tujuan dan MFA')
   for (const k of [
@@ -608,14 +609,16 @@ export class Orders {
         message: 'Kode tidak valid atau sudah kedaluwarsa.',
       })
     return db.$transaction(async (tx) => {
-      const guest = await tx.guest.findFirst({ where: owner(req) })
-      if (!guest) throw invalid()
+      const [guest] = await tx.$queryRaw<{ id: string; expires: Date }[]>`
+        SELECT id, expires FROM "Guest"
+        WHERE hash = ${owner(req).hash} AND "revokedAt" IS NULL FOR UPDATE`
+      if (!guest || guest.expires <= new Date()) throw invalid()
       const recoveryHash = hash(b.code.trim().toLowerCase())
       const [o] = await tx.$queryRaw<
         { id: string; invoice: string }[]
       >`SELECT id,invoice FROM "Order" WHERE "recoveryHash"=${recoveryHash} FOR UPDATE`
-      if (!o) throw invalid()
       const now = new Date()
+      if (!o || guest.expires <= now) throw invalid()
       const updated = await tx.order.updateMany({
         where: {
           id: o.id,

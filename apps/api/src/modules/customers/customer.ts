@@ -3,6 +3,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpException,
+  Logger,
   Post,
   Req,
   Res,
@@ -39,6 +41,9 @@ class CustomerConfirm {
   @Matches(/^[a-f0-9]{32}$/) code!: string
   @Length(12, 128) @Matches(/\S/) password!: string
 }
+let registering = 0
+let pendingResets = 0
+let resetQueue = Promise.resolve()
 async function issue(
   req: Request,
   address: string,
@@ -46,18 +51,101 @@ async function issue(
 ) {
   const email = address.toLowerCase()
   limit('customer-mail:' + req.ip, 10)
-  limit('customer-email:' + hash(email), 3)
+  const recipient = hash(email)
+  limit('customer-email:' + recipient, 3)
+  const busy = new HttpException('Tunggu satu menit sebelum mencoba lagi.', 429)
+  const reset = purpose === 'reset'
+  if (!reset && registering >= 2) throw busy
+  if (!reset) registering++
+  try {
+    const recovery = await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(782908)`
+      const sent = new Date()
+      await tx.codeRequest.deleteMany({
+        where: { sent: { lte: new Date(+sent - 60000) } },
+      })
+      if (await tx.codeRequest.findUnique({ where: { recipient } })) throw busy
+      if (
+        !reset &&
+        (await tx.codeRequest.count({
+          where: { reset: false, charged: true },
+        })) >= 20
+      )
+        throw busy
+      await tx.codeRequest.create({
+        data: { recipient, sent, reset, charged: !reset },
+      })
+      if (!reset) return null
+      const account = await tx.customer.findUnique({
+        where: { email },
+        select: { id: true },
+      })
+      return account && { sent, id: account.id }
+    })
+    if (!reset) await deliverCode(email, purpose)
+    else if (recovery && pendingResets < 10) {
+      // Only admission and cooldown affect the public reset response.
+      pendingResets++
+      resetQueue = resetQueue
+        .then(() => deliverReset(email, recovery.id, recovery.sent))
+        .catch(() => Logger.warn('Pengiriman kode pemulihan gagal.'))
+        .finally(() => {
+          pendingResets--
+        })
+    }
+    return { ok: true }
+  } finally {
+    if (!reset) registering--
+  }
+}
+async function deliverReset(email: string, id: string, sent: Date) {
+  // A queued email must still belong to the same account at dispatch.
+  if (
+    !(await db.customer.findUnique({
+      where: { id, email },
+      select: { id: true },
+    }))
+  )
+    return
+  const charged = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(782908)`
+    const cutoff = new Date(Date.now() - 60000)
+    if (
+      sent <= cutoff ||
+      (await tx.codeRequest.count({
+        where: { reset: true, charged: true, sent: { gt: cutoff } },
+      })) >= 10
+    )
+      return false
+    // A delayed send must not extend the publicly visible address cooldown.
+    await tx.codeRequest.create({
+      data: {
+        recipient: 'reset:' + random(),
+        sent: new Date(),
+        reset: true,
+        charged: true,
+      },
+    })
+    return true
+  })
+  if (charged) await deliverCode(email, 'reset')
+}
+async function deliverCode(email: string, purpose: 'register' | 'reset') {
   const ttl = minutes('CUSTOMER_CODE_MINUTES')
   const code = randomBytes(16).toString('hex')
-  const data = { hash: hash(code), expires: new Date(Date.now() + ttl * 60000) }
-  await db.customerCode.deleteMany({ where: { expires: { lte: new Date() } } })
+  const data = {
+    hash: hash(code),
+    expires: new Date(Date.now() + ttl * 60000),
+  }
+  await db.customerCode.deleteMany({
+    where: { expires: { lte: new Date() } },
+  })
   await sendCode(email, purpose, code, ttl)
   await db.customerCode.upsert({
     where: { email_purpose: { email, purpose } },
     create: { email, purpose, ...data },
     update: data,
   })
-  return { ok: true }
 }
 async function confirm(
   req: Request,

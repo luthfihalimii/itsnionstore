@@ -485,6 +485,44 @@ module.exports = async function browserTest(t, root, mail) {
     await link(summary.split(' · ')[0])
     await text('Jejak tindakan')
     await text('STATEMENT_IMPORT')
+    const correction = await require('../dist/db').db.audit.findFirstOrThrow({
+      where: { action: 'CASE_CORRECTED' },
+    })
+    await page.goto(process.env.WEB_ORIGIN + '/admin/audit?target=' + correction.target)
+    const corrected = page.locator('article').filter({ hasText: 'Koreksi hasil peninjauan' }).first()
+    await corrected.getByRole('button', { name: 'Buka revisi sebelumnya' }).click()
+    await corrected.getByText(/Keputusan: Aktivitas terkonfirmasi/).waitFor()
+    await corrected.getByRole('button', { name: 'Buka revisi ini' }).click()
+    await corrected.getByText(/Keputusan: Salah deteksi/).waitFor()
+    assert.equal(await corrected.getByText(/Aktivitas terkonfirmasi/).count(), 0)
+    await corrected.getByRole('button', { name: 'Tutup catatan' }).click()
+    assert.equal(await corrected.getByText(/Salah deteksi/).count(), 0)
+    const recovery = await require('../dist/db').db.audit.findFirstOrThrow({
+      where: { action: 'RECOVERY_ISSUED' },
+    })
+    await page.goto(process.env.WEB_ORIGIN + '/admin/audit?target=' + recovery.target)
+    const auditRow = page.locator('article').filter({ hasText: 'RECOVERY_ISSUED' }).first()
+    const reason = auditRow.getByText('Bukti resmi diperiksa')
+    const openNote = auditRow.getByRole('button', { name: 'Buka catatan' })
+    const noteUrl = '**/admin/audit/*/note'
+    const delayedNote = Promise.withResolvers()
+    await page.route(noteUrl, async (route) => {
+      await delayedNote.promise
+      await route.fulfill({ json: { note: 'Balasan lama' } })
+    }, { times: 1 })
+    const [firstRequest] = await Promise.all([page.waitForRequest(noteUrl), openNote.click()])
+    const cancelled = page.waitForEvent('requestfailed', req => req === firstRequest)
+    await auditRow.getByRole('button', { name: 'Tutup catatan' }).click()
+    delayedNote.resolve()
+    await cancelled
+    await openNote.click()
+    await reason.waitFor()
+    await page.route('**/api/v1/admin/audit*', route => route.abort(), { times: 1 })
+    await link('Semua tindakan')
+    await page.locator('.panel').getByText(/Hingga 200 tindakan terbaru · Semua objek/).waitFor()
+    await page.getByRole('alert').filter({ hasText: 'Tidak dapat menghubungi server.' }).waitFor()
+    assert.equal(await page.getByText('Bukti resmi diperiksa').count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Buka catatan' }).count(), 0)
     await page.route('**/admin/auto-refund', (route) => route.abort())
     await link('Refund')
     await text('Muat ulang batas')
@@ -573,6 +611,20 @@ module.exports = async function browserTest(t, root, mail) {
     assert(
       (await html('/robots.txt')).includes('Sitemap: ' + site + '/sitemap.xml'),
     )
+    // Two visitors share one Nuxt egress. Spoofed forwarding must not reset quota.
+    const { limit } = require('../dist/modules/auth/auth')
+    for (let i = 0; i < 120; i++) limit('public-read:Shop:127.0.0.2', 120)
+    const render = (localAddress) => new Promise((resolve, reject) => {
+      require('node:http').get(site + '/produk/tes-browser', {
+        localAddress,
+        headers: { 'x-forwarded-for': '192.0.2.199' },
+      }, (response) => {
+        response.resume()
+        resolve(response.statusCode)
+      }).on('error', reject)
+    })
+    assert.equal(await render('127.0.0.2'), 503)
+    assert.equal(await render('127.0.0.3'), 200)
     const productHtml = (
       await html('/produk/tes-browser?utm_campaign=uji-browser&token=secret')
     ).split('</head>')
@@ -650,6 +702,57 @@ module.exports = async function browserTest(t, root, mail) {
       }),
       [192, 512],
     )
+    const favorites = await browser.newPage()
+    const firstPage = Promise.withResolvers()
+    const slowCard = Promise.withResolvers()
+    const bothStarted = Promise.withResolvers()
+    try {
+      await favorites.addInitScript(() => {
+        Object.defineProperty(AbortSignal, 'any', { value: undefined })
+        const previous = Array.from({ length: 12 }, (_, i) => 'fav-old-' + i)
+        localStorage.setItem('favorite-products', JSON.stringify([...previous, 'fav-a', 'fav-b', 'fav-c', 'fav-d']))
+      })
+      const started = []
+      let active = 0, peak = 0, attempts = 0
+      await favorites.route('**/products/fav-*', async route => {
+        const slug = route.request().url().split('/').pop()
+        peak = Math.max(peak, ++active)
+        started.push(slug)
+        if (started.length === 2) bothStarted.resolve()
+        if (slug.startsWith('fav-old-')) await firstPage.promise
+        if (slug === 'fav-c') await slowCard.promise
+        await new Promise(resolve => setTimeout(resolve, 60))
+        active--
+        if (slug === 'fav-d' && ++attempts <= 2)
+          return route.fulfill({ status: 429, json: {} })
+        await route.fulfill({ json: { slug, name: slug, category: 'Game', icon: '', minimum: '25000' } })
+      })
+      await favorites.goto(process.env.WEB_ORIGIN + '/favorit')
+      await Promise.race([bothStarted.promise, favorites.waitForTimeout(4000)])
+      assert.equal(started.length, 2)
+      await favorites.getByRole('button', { name: 'Berikutnya', exact: true }).click()
+      await favorites.waitForTimeout(150)
+      assert.deepEqual([...started].sort(), ['fav-old-0', 'fav-old-1'])
+      firstPage.resolve()
+      await favorites.locator('a.tile[href="/produk/fav-a"]').waitFor({ timeout: 4000 })
+      await favorites.locator('a[href="/produk/fav-d"]').waitFor({ timeout: 4000 })
+      assert.equal(await favorites.locator('a.tile[href="/produk/fav-c"]').count(), 0)
+      assert.equal(started.filter(slug => slug.startsWith('fav-old-')).length, 2)
+      slowCard.resolve()
+      const retry = favorites.getByRole('button', { name: 'Coba lagi', exact: true })
+      await retry.waitFor({ timeout: 8000 })
+      assert.equal(attempts, 2)
+      assert.ok(peak <= 2)
+      assert.equal(await favorites.getByText(/fav-d belum tersedia/).count(), 0)
+      await favorites.locator('a[href="/produk/fav-d"]').waitFor()
+      await retry.click()
+      await favorites.locator('a.tile[href="/produk/fav-d"]').waitFor({ timeout: 8000 })
+      assert.equal(await favorites.locator('a.tile[href^="/produk/fav-"]').count(), 4)
+    } finally {
+      firstPage.resolve()
+      slowCard.resolve()
+      await favorites.close()
+    }
     await click('Favorit Tes Browser')
     await link('Favorit')
     await text('Hapus favorit')
@@ -1296,6 +1399,11 @@ module.exports = async function browserTest(t, root, mail) {
     await link('Akun')
     await click('Lupa kata sandi')
     await fill('Email pelanggan', 'browser-buyer@example.test')
+    const recipient = require('../dist/modules/auth/security').hash('browser-buyer@example.test')
+    await require('../dist/db').db.codeRequest.updateMany({
+      where: { recipient },
+      data: { sent: new Date(0) },
+    })
     await click('Kirim kode pemulihan')
     await text('Atur ulang kata sandi')
     await fill('Kode email', mail.at(-1).content.match(/[a-f0-9]{32}/)[0])
