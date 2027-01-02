@@ -1,3 +1,4 @@
+import { liveProviders } from '../../provider-mode'
 import { createHash, createHmac } from 'node:crypto'
 import type { Order } from '@prisma/client'
 import { target, type Result } from './contract'
@@ -58,6 +59,12 @@ export async function send(o: Order, ref: string): Promise<Result> {
     }
   if (simulationCase(o))
     throw Error('Produk demo hanya tersedia dalam simulasi.')
+  const live = liveProviders()
+  if (
+    live &&
+    (!ref.trim() || o.maxCost <= 0n || !Number.isSafeInteger(Number(o.maxCost)))
+  )
+    throw Error('Periksa referensi dan batas modal DigiFlazz')
   const username = setting('DIGIFLAZZ_USERNAME')
   const sign = createHash('md5')
     .update(username + setting('DIGIFLAZZ_KEY') + ref)
@@ -72,7 +79,7 @@ export async function send(o: Order, ref: string): Promise<Result> {
       username,
       sign,
       max_price: Number(o.maxCost),
-      testing: true,
+      testing: !live,
     }),
   })
   if (!res.ok) throw Error('Hasil belum pasti')
