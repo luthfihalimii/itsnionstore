@@ -13,7 +13,7 @@ RUN bun install --frozen-lockfile --filter @topup/api
 WORKDIR /app/apps/api
 COPY apps/api/prisma7.config.ts ./
 COPY apps/api/prisma/schema.prisma prisma/
-RUN node_modules/.bin/prisma generate
+RUN node_modules/.bin/prisma generate --config prisma7.config.ts
 
 FROM deps AS build
 RUN cd /app && bun install --frozen-lockfile --filter @topup/api --filter topup-platform

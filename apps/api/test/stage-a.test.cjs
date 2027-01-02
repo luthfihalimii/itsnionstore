@@ -145,7 +145,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
       hostname: token === 'wrong-host' ? 'other.test' : '127.0.0.1',
     })
   })
-  execFileSync('node_modules/.bin/prisma', ['migrate', 'deploy'])
+  execFileSync('node_modules/.bin/prisma', ['migrate', 'deploy', '--config', 'prisma7.config.ts'])
   const app = await createApp(false)
   t.after(async () => {
     await app.close()

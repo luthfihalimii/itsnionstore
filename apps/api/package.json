@@ -5,7 +5,7 @@
     "build": "tsc",
     "dev": "tsc && node --env-file-if-exists=.env dist/main.js",
     "typecheck": "tsc --noEmit",
-    "db": "prisma validate && prisma generate && prisma migrate deploy",
+    "db": "prisma validate --config prisma7.config.ts && prisma generate --config prisma7.config.ts && prisma migrate deploy --config prisma7.config.ts",
     "test": "node --env-file-if-exists=.env --test test/*.test.cjs",
     "admin": "node --env-file-if-exists=.env dist/admin.js"
   },
