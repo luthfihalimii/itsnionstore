@@ -1,7 +1,18 @@
 <script setup lang="ts">
 const props = defineProps<{ items: HistoryRow[] }>()
 const { api, email } = useAdmin()
-const current = ref<{ id: number; text: string; failed: boolean }>()
+const current = ref<{
+  id: number
+  field: string
+  text: string
+  failed: boolean
+}>()
+const buttons: Record<string, string> = {
+  reasonProtected: 'Buka catatan',
+  noteProtected: 'Buka catatan',
+  previousProtected: 'Buka revisi sebelumnya',
+  revisionProtected: 'Buka revisi ini',
+}
 let request: AbortController | undefined
 function close() {
   request?.abort()
@@ -13,20 +24,32 @@ onUnmounted(() => {
   close()
   window.removeEventListener('pagehide', close)
 })
-async function show(id: number) {
+async function show(id: number, field: string) {
+  const snapshot =
+    field === 'previousProtected'
+      ? 'previous'
+      : field === 'revisionProtected'
+        ? 'revision'
+        : undefined
   close()
   request = new AbortController()
-  const panel = reactive({ id, text: 'Memuat…', failed: false })
+  const panel = reactive({ id, field, text: 'Memuat…', failed: false })
   current.value = panel
   try {
-    const result = await api<{ note: string }>(
-      `audit/${id}/note`,
+    const result = await api<{
+      note: string | null
+      summary?: string | null
+      assignee?: string | null
+    }>(
+      `audit/${id}/note` + (snapshot ? '?snapshot=' + snapshot : ''),
       {},
       'POST',
       undefined,
       AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
     )
-    panel.text = result.note
+    panel.text = snapshot
+      ? `Keputusan: ${result.summary || 'Belum ada'} · Petugas: ${result.assignee || '—'} · Catatan: ${result.note || '—'}`
+      : result.note || '—'
   } catch {
     panel.failed = true
     panel.text = 'Catatan tidak dapat dibuka.'
@@ -38,13 +61,13 @@ async function show(id: number) {
     <strong>{{ labels[a.action] || a.action }}</strong>
     <p>{{ wib(a.at) }} · {{ a.actor }}</p>
     <p v-for="(value, key) in a.changes" :key="key">
-      <template v-if="key === 'reasonProtected' || key === 'noteProtected'">
+      <template v-if="Object.hasOwn(buttons, key)">
         <UButton
-          v-if="current?.id !== a.id"
+          v-if="current?.id !== a.id || current.field !== key"
           variant="outline"
-          @click="show(a.id)"
+          @click="show(a.id, key)"
         >
-          Buka catatan
+          {{ buttons[key] }}
         </UButton>
         <template v-else>
           <span :role="current.failed ? 'alert' : 'status'">{{

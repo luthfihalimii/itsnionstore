@@ -485,6 +485,18 @@ module.exports = async function browserTest(t, root, mail) {
     await link(summary.split(' · ')[0])
     await text('Jejak tindakan')
     await text('STATEMENT_IMPORT')
+    const correction = await require('../dist/db').db.audit.findFirstOrThrow({
+      where: { action: 'CASE_CORRECTED' },
+    })
+    await page.goto(process.env.WEB_ORIGIN + '/admin/audit?target=' + correction.target)
+    const corrected = page.locator('article').filter({ hasText: 'Koreksi hasil peninjauan' }).first()
+    await corrected.getByRole('button', { name: 'Buka revisi sebelumnya' }).click()
+    await corrected.getByText(/Keputusan: Aktivitas terkonfirmasi/).waitFor()
+    await corrected.getByRole('button', { name: 'Buka revisi ini' }).click()
+    await corrected.getByText(/Keputusan: Salah deteksi/).waitFor()
+    assert.equal(await corrected.getByText(/Aktivitas terkonfirmasi/).count(), 0)
+    await corrected.getByRole('button', { name: 'Tutup catatan' }).click()
+    assert.equal(await corrected.getByText(/Salah deteksi/).count(), 0)
     const recovery = await require('../dist/db').db.audit.findFirstOrThrow({
       where: { action: 'RECOVERY_ISSUED' },
     })

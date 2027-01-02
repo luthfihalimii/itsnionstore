@@ -382,11 +382,28 @@ export class Operations {
   async auditNote(
     @Param('id', ParseIntPipe) id: number,
     @Req() req: AdminRequest,
+    @Query('snapshot') snapshot?: string,
   ) {
     if (id < 1 || id > 2147483647) throw new BadRequestException()
     const entry = await db.audit.findUnique({ where: { id } })
     if (!entry) throw new NotFoundException()
     const changes = entry.changes as Record<string, unknown> | null
+    if (snapshot !== undefined) {
+      if (snapshot !== 'previous' && snapshot !== 'revision')
+        throw new BadRequestException()
+      if (!['CASE_OPEN', 'CASE_UPDATED', 'CASE_CLOSED', 'CASE_CORRECTED'].includes(entry.action))
+        throw new NotFoundException()
+      const encrypted = snapshot === 'previous'
+        ? changes?.previousProtected
+        : changes?.revisionProtected
+      if (typeof encrypted !== 'string') throw new NotFoundException()
+      const { assignee, note, summary } = JSON.parse(reveal(encrypted))
+      await audit(db, req.actor, 'AUDIT_NOTE_READ', entry.target, {
+        auditId: id,
+        snapshot,
+      })
+      return { assignee, note, summary }
+    }
     const encrypted =
       entry.action === 'RECOVERY_ISSUED'
         ? changes?.reasonProtected

@@ -301,6 +301,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await api('reconciliation/import', { rows: 'doku,fee,TEST,500' }, 401)
     await api('store/campaigns', { code: 'promo-uji' }, 401)
     await api('audit/1/note', {}, 401)
+    await api('audit/1/note?snapshot=previous', {}, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)
     assert.equal((await api('me')).email, email)
   })
