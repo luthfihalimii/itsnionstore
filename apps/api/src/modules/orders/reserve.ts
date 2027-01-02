@@ -167,6 +167,25 @@ export async function reserve(
     if (funds.effective === null || maxCost > funds.effective) throw unavailable
   }
   if (total !== expectedTotal) throw changed()
+  const account = sku.supplier === 'digiflazz' ? funds : funds.secondary
+  if (account?.effective == null) throw unavailable
+  const cap =
+    process.env.UNPAID_CAP_RP === undefined
+      ? ((account.effective + account.reserved) * 90n) / 100n
+      : amount('UNPAID_CAP_RP')
+  const held = await tx.reservation.aggregate({
+    where: {
+      supplier: sku.supplier,
+      releasedAt: null,
+      order: { paymentStatus: 'PENDING' },
+    },
+    _sum: { amount: true },
+  })
+  if ((held._sum.amount ?? 0n) + maxCost > cap)
+    throw new ServiceUnavailableException({
+      code: 'UNPAID_CAP',
+      message: 'Kuota pesanan belum dibayar penuh. Coba lagi nanti.',
+    })
   await tx.reservation.create({
     data: {
       orderId,

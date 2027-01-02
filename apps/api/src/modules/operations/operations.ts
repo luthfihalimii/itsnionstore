@@ -1,3 +1,4 @@
+import { NoContactDetails } from './note'
 import {
   BadRequestException,
   Body,
@@ -41,12 +42,14 @@ import {
 } from './reports'
 
 class Note {
+  @NoContactDetails()
   @ApiProperty() @Length(3, 300) @Matches(/\S/) note!: string
 }
 class ArchiveRetry extends Note {
   @ApiProperty() @Equals(true) verified!: boolean
 }
 class Assignment extends Note {
+  @NoContactDetails()
   @ApiProperty() @Length(2, 80) @Matches(/\S/) assignee!: string
 }
 class NewCase extends Assignment {
@@ -61,6 +64,7 @@ class UpdateCase extends Assignment {
   @ValidateIf((_, v) => v !== undefined)
   @Length(3, 300)
   @Matches(/\S/)
+  @NoContactDetails()
   summary?: string
   @ApiPropertyOptional()
   @ValidateIf((_, v) => v !== undefined)
@@ -314,7 +318,9 @@ export class Operations {
         data: { state: 'QUEUED', manual: true, due: new Date(), attempts: 0 },
       })
       if (!changed.count) throw new ConflictException('Cek sedang berjalan.')
-      await audit(tx, req.actor, 'CHECK_SCHEDULED', id, { note: b.note })
+      await audit(tx, req.actor, 'CHECK_SCHEDULED', id, {
+        noteProtected: protect(b.note),
+      })
       return { scheduled: true }
     })
   }
@@ -406,7 +412,7 @@ export class Operations {
       await audit(tx, req.actor, 'EDITION_RETRY', run, {
         next,
         kind: job.kind,
-        note: body.note,
+        noteProtected: protect(body.note),
       })
       return { scheduled: true }
     })
@@ -555,8 +561,6 @@ export class Operations {
       })
       await audit(tx, req.actor, 'CASE_OPEN', order?.id ?? id, {
         id,
-        note: b.note,
-        assignee: b.assignee,
       })
       return { id }
     })
@@ -662,9 +666,7 @@ export class Operations {
         {
           id,
           version: b.version + 1,
-          assignee: b.assignee,
-          note: b.note,
-          summary: b.summary ?? null,
+          hasProof: !!b.proof,
         },
       )
       return { id, version: b.version + 1 }

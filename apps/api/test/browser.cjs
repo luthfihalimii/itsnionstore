@@ -1296,6 +1296,11 @@ module.exports = async function browserTest(t, root, mail) {
     await link('Akun')
     await click('Lupa kata sandi')
     await fill('Email pelanggan', 'browser-buyer@example.test')
+    const recipient = require('../dist/modules/auth/security').hash('browser-buyer@example.test')
+    await require('../dist/db').db.codeRequest.updateMany({
+      where: { recipient },
+      data: { sent: new Date(0) },
+    })
     await click('Kirim kode pemulihan')
     await text('Atur ulang kata sandi')
     await fill('Kode email', mail.at(-1).content.match(/[a-f0-9]{32}/)[0])

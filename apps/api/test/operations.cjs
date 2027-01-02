@@ -98,6 +98,8 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
       )
       await post('orders/' + old.invoice + '/check', { note: 'Cek hasil' }, 409)
       const data = { assignee: 'Petugas', note: 'Periksa mutasi' }
+      await post('cases', { ...data, note: 'https://example.test/pay' }, 400)
+      await post('cases', { ...data, note: 'Tujuan 0812-3456-7890' }, 400)
       const ids = await Promise.all([
         post('cases', data),
         post('cases', { ...data, invoice: success.invoice }),
@@ -106,6 +108,10 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         where: { id: { in: ids.map((x) => x.id) } },
         data: { opened: new Date(Date.now() - 901000) },
       })
+      const trace = await db.audit.findFirstOrThrow({
+        where: { action: 'CASE_OPEN', target: ids[0].id },
+      })
+      assert.deepEqual(trace.changes, { id: ids[0].id })
       const before = await api('overview')
       assert.equal(before.aged, (await api('cases?state=aged')).length)
       assert(before.aged >= 2)

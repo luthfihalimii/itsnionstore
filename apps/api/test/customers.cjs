@@ -11,6 +11,19 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
   const code = () => mail.at(-1).content.match(/[a-f0-9]{32}/)[0]
   const login = { email, password }
   const guest = { ...jar }
+  await t.test('SA-02 kuota bersama menahan pengiriman sebelum Mailketing', async () => {
+    const recipients = Array.from({ length: 30 }, () => randomUUID())
+    await db.codeRequest.createMany({
+      data: recipients.map(recipient => ({ recipient, sent: new Date() })),
+    })
+    const count = mail.length
+    try {
+      await request(jar, 'customer/register', { email: 'quota@example.test' }, 429)
+      assert.equal(mail.length, count)
+    } finally {
+      await db.codeRequest.deleteMany({ where: { recipient: { in: recipients } } })
+    }
+  })
   await t.test(
     'F35 Mailketing gagal dan kode kedaluwarsa ditolak',
     async () => {
@@ -23,6 +36,7 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       await request(jar, 'customer/verify', { code: code(), password }, 400)
       const expired = 'expired@example.test'
       await request(jar, 'customer/register', { email: expired })
+      await request(jar, 'customer/register', { email: expired }, 429)
       await db.customerCode.updateMany({
         where: { email: expired },
         data: { expires: new Date(0) },
@@ -37,6 +51,11 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       assert.equal(mail.at(-1).recipient, email)
       await request(jar, 'customer/login', login, 401)
       const verify = { code: code(), password }
+      const recipient = require('../dist/modules/auth/security').hash(email)
+      await db.codeRequest.update({
+        where: { recipient },
+        data: { sent: new Date(0) },
+      })
       mail.reject = true
       try {
         await request(jar, 'customer/register', { email }, 503)
@@ -448,6 +467,14 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
   await t.test(
     'F35 reset mencabut sesi, tidak bisa dipakai ulang',
     async () => {
+      const count = mail.length
+      await request(jar, 'customer/forgot', { email: 'unknown@example.test' })
+      assert.equal(mail.length, count)
+      const recipient = require('../dist/modules/auth/security').hash(email)
+      await db.codeRequest.updateMany({
+        where: { recipient },
+        data: { sent: new Date(0) },
+      })
       await request(jar, 'customer/forgot', { email })
       const reset = { code: code(), password: randomUUID() }
       await request(jar, 'customer/verify', reset, 400)

@@ -2,6 +2,16 @@
 
 Terapkan migrasi aditif `202612310001_status_refunds` dengan `bun run db` pada PostgreSQL simulasi terisolasi sebelum menjalankan API baru. Refund otomatis awalnya mati. Refund lama tetap manual.
 
+## Pengamanan checkout dan operasi
+
+Jalankan migrasi `202701020001_security` sebelum menyalakan API baru. Untuk Compose, ikuti [upgrade role database](docs/DOCKER.md#role-api). Uji lebih dahulu pada salinan terisolasi. Scheduler mulai membersihkan data lama satu menit setelah API berjalan.
+
+- Pagu pesanan belum dibayar dihitung terpisah untuk setiap supplier di bawah kunci saldo. Nilai awal 90% dari saldo setelah debit dan buffer. Tetapkan `UNPAID_CAP_RP` di lingkungan API untuk mengganti persentase dengan nominal rupiah tetap per supplier. Nol menghentikan reservasi baru. Batas saldo efektif tetap berlaku. Lihat jumlah dan waktu reservasi tertua di `unpaid` pada respons admin `balance`. Kode `UNPAID_CAP` tidak membatalkan invoice yang sudah ada.
+- Pendaftaran dan pemulihan berbagi kuota 30 permintaan per 60 detik per skema, jeda 60 detik per alamat dan tiga proses pengiriman bersamaan per API. Percobaan gagal tetap memakai kuota. Pemulihan alamat tak terdaftar memberi respons sukses tanpa email. Email transaksi memakai antrean terpisah.
+- Pembacaan katalog, promo, konten dan status dibatasi 120 per kelompok layanan per IP per menit dan empat permintaan bersamaan per proses. Ukur latensi dan respons 429 di staging sebelum membuka akses. Pastikan IP proxy tepercaya sudah benar.
+- Setiap menit, bersihkan hingga 500 baris per jenis. Sesi tamu kedaluwarsa tanpa invoice serta kode kedaluwarsa bisa dihapus. Setelah 90 hari, kunjungan yang sudah tidak berlaku diringkas per kampanye dan hari WIB. Kunci upaya pembayaran bertanggal dapat dibersihkan setelah 90 hari jika invoice final juga tidak berubah selama 90 hari dan tidak ada kasus terbuka. Order, penerimaan, bukti dan audit tetap disimpan. Saat mencoba pembayaran lagi pada halaman yang sama, web menggunakan kunci sebelumnya.
+- Jangan tempel identitas, tujuan lengkap, kode atau tautan pembayaran di catatan petugas. Formulir menolak pola URL, email dan deretan angka panjang. Audit baru merujuk ke kasus atau refund tanpa menyalin teksnya. Catatan pemeriksaan, percobaan ulang arsip dan alasan pemulihan tersimpan terenkripsi dengan `PROVIDER_DATA_KEY`. Perubahan ini tidak membersihkan audit atau cadangan lama.
+
 ## F89 · Status layanan publik
 
 Buka **Status layanan** di bagian bawah toko atau kunjungi `/status`. Halaman menampilkan pembayaran dan pengiriman per kategori, waktu WIB, usia data serta 20 pemberitahuan terakhir. Jeda checkout atau pemeliharaan toko menandai pembayaran dalam pemeliharaan. Jeda pengiriman berlaku untuk seluruh kategori. Pesanan terbayar yang belum selesai setelah 15 menit menandai keterlambatan pada kategorinya. Status ini menggambarkan aktivitas toko dan tidak menjamin ketersediaan penyedia eksternal.

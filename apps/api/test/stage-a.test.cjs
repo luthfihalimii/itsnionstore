@@ -574,6 +574,51 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   await require('./analytics.cjs')(t, db, api)
   await require('./automation.cjs')(t, db, api, worker)
   await require('./insights.cjs')(t, db, api, password)
+  await t.test('SA-03 batas baca terpisah per IP', async () => {
+    const read = (ip, status) =>
+      guest.call('service-status', status, undefined, undefined, false, {}, ip)
+    for (let i = 0; i < 120; i++) await read('192.0.2.192', 200)
+    await read('192.0.2.192', 429)
+    await guest.call('products', 200, undefined, undefined, false, {}, '192.0.2.192')
+    await read('192.0.2.193', 200)
+  })
+  await t.test('SA-04 retensi menjaga invoice dan laporan WIB', async () => {
+    const { Expiry } = require('../dist/modules/orders/expire')
+    const expired = new Date('2020-05-01T17:01:00Z')
+    const empty = await db.guest.create({
+      data: { hash: randomUUID(), expires: expired },
+    })
+    const order = await db.order.findFirstOrThrow({
+      where: { paymentStatus: 'EXPIRED' },
+    })
+    await db.order.update({
+      where: { id: order.id },
+      data: { updatedAt: expired },
+    })
+    const attempt = randomUUID()
+    await db.paymentAttempt.create({
+      data: {
+        guestId: order.guestId,
+        orderId: order.id,
+        attempt,
+        createdAt: expired,
+      },
+    })
+    const code = 'retensi'
+    await db.campaign.create({ data: { code } })
+    await db.campaignVisit.create({
+      data: { id: randomUUID(), code, skuId: s.id, createdAt: expired },
+    })
+    const report = () => api('reports/campaigns?from=2020-05-02')
+    const before = await report()
+    assert.equal(before.find((r) => r.code === code).selected, 1)
+    await new Expiry().cleanup()
+    assert.deepEqual(await report(), before)
+    assert.equal(await db.campaignVisit.count({ where: { code } }), 0)
+    assert.equal(await db.paymentAttempt.count({ where: { attempt } }), 0)
+    assert.equal(await db.guest.count({ where: { id: empty.id } }), 0)
+    assert.equal(await db.guest.count({ where: { id: order.guestId } }), 1)
+  })
   await api('auth/logout', {}, 201)
   if (process.env.BROWSER_TEST) {
     await db.sku.updateMany({

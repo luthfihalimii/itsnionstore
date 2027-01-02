@@ -82,7 +82,16 @@ class Edit extends Version {
 export class CatalogController {
   @Get('balance') funds() {
     return db.$transaction(
-      async (tx) => ({ ...(await balance(tx)), fixture: fixture() }),
+      async (tx) => ({
+        ...(await balance(tx)),
+        fixture: fixture(),
+        unpaid: await tx.reservation.groupBy({
+          by: ['supplier'],
+          where: { releasedAt: null, order: { paymentStatus: 'PENDING' } },
+          _sum: { amount: true },
+          _min: { createdAt: true },
+        }),
+      }),
       { isolationLevel: 'RepeatableRead' },
     )
   }

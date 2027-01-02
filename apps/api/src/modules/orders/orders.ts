@@ -166,6 +166,7 @@ class Purchase {
   destination!: Destination
 }
 export function checkOrderSettings() {
+  if (process.env.UNPAID_CAP_RP !== undefined) amount('UNPAID_CAP_RP')
   if (key('DESTINATION_KEY').equals(key()))
     throw Error('Pisahkan kunci tujuan dan MFA')
   for (const k of [

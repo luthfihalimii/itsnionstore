@@ -17,9 +17,23 @@ Buat file rahasia hanya sekali. Ulangi export di terminal baru. Simpan salinan k
 
 Web memakai http://localhost:3000. Isi `TURNSTILE_SECRET_KEY` di file Docker dan pasang site key pasangannya pada web untuk alur yang membutuhkan Turnstile. Tanpa kunci, autentikasi tersebut tetap tertutup. Tidak ada akun admin bawaan. API memakai harga dan batas simulasi dari compose.yaml. Tidak ada panggilan pembayaran atau pengiriman nyata.
 
-Compose meneruskan STORE_PASSWORD dalam bentuk asli. Entrypoint API dan migrasi mengodekan kata sandi saat menyusun URL Prisma. Jika menyusun DATABASE_URL sendiri di host, gunakan pengodean persen untuk karakter khusus pada kata sandi.
+### Role API
 
-PostgreSQL tersedia di 127.0.0.1 port 55432, database dan role aplikasi `store`. Untuk menjalankan database saja gunakan `docker compose up -d --wait db`. Jika API dijalankan di host, sesuaikan DATABASE_URL dengan STORE_PASSWORD dan port tersebut. Opsi DB_PORT dan API_PORT mengubah port host. Sesuaikan alamat API web bila port API berubah.
+Untuk volume baru, `deploy/init-env.sh` membuat dua kata sandi berbeda. Role pemilik `store` memakai `STORE_PASSWORD` untuk migrasi dan pemulihan. API hanya menerima `API_DB_PASSWORD` untuk role `store_api`. Setelah migrasi, entrypoint memperbarui hak akses dan menolak perubahan audit lama oleh role API.
+
+Untuk volume PostgreSQL 17, ikuti langkah migrasi ke volume baru di bawah. Untuk volume PostgreSQL 18 yang sudah ada, buat dan verifikasi cadangan sebelum upgrade. Hentikan API lama. Tambahkan `API_DB_PASSWORD` acak ke file rahasia masing-masing lingkungan satu kali. Simpan kredensial lain apa adanya. Jalankan langkah berikut hanya untuk volume yang belum memiliki role tersebut. Gunakan konteks Compose dan file rahasia yang sesuai.
+
+```sh
+docker compose up -d --wait db
+docker compose exec -T db psql -U postgres -d store -v ON_ERROR_STOP=1 <<'SQL'
+\getenv runtime API_DB_PASSWORD
+CREATE ROLE store_api LOGIN PASSWORD :'runtime';
+SQL
+docker compose build api
+docker compose up -d --wait --wait-timeout 120
+```
+
+Untuk API di host, PostgreSQL lokal tersedia di 127.0.0.1 port 55432, database `store`. Jalankan job migrasi Compose dahulu. Gunakan `store_api` dan `API_DB_PASSWORD` pada DATABASE_URL runtime. Entrypoint mengodekan kata sandi untuk URL Prisma. Gunakan pengodean persen jika menyusun URL sendiri. DB_PORT dan API_PORT mengubah port host.
 
 Periksa `docker compose ps -a`. Job migrate harus keluar dengan kode 0 sebelum API berjalan. Endpoint GET /api/v1/health memberikan 200 jika kueri database berhasil dan 503 jika gagal. Gunakan `docker compose down` untuk berhenti sambil mempertahankan volume. Jangan tambahkan -v. Log dibatasi tiga file masing-masing 10 MiB per container.
 
@@ -68,12 +82,12 @@ Caddy hanya menerima IP penguji. Build ini menonaktifkan SSR sehingga permintaan
 
 Untuk pemasangan yang sudah memiliki data, uji pemulihan pada lingkungan terisolasi sebelum menjadwalkan cutover. PostgreSQL 18 menyimpan data di `/var/lib/postgresql/18/docker` dengan mount volume di `/var/lib/postgresql`. Gunakan dump dan volume baru untuk memindahkan data dari format PostgreSQL 17.
 
-1. Di checkout dan konteks Compose lama, catat nama proyek aktif dari `docker compose ls`, beserta `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, dan `API_TAG` (default `local`). Hentikan API dan Caddy untuk menghentikan penulisan. Buat dump final dengan `sh deploy/backup.sh "$dump"` selama database 17 masih berjalan. Simpan salinan dump dan ketiga kunci enkripsi secara terpisah. Setelah dump berhasil, jalankan `docker compose down` tanpa `-v` agar volume lama tetap tersedia.
-2. Di checkout baru, gunakan rahasia dan berkas Compose sesuai lingkungan. Pilih nama proyek baru, misalnya `export COMPOSE_PROJECT_NAME=itsnion-staging-pg18` untuk VPS, dan tag API baru dengan `export API_TAG=$(git rev-parse --short HEAD)`. Simpan nama proyek dan tag baru bersama pengaturan Compose di server agar perintah berikutnya memakai volume 18 dan image API yang sama.
+1. Di checkout dan konteks Compose lama, hentikan API dan Caddy untuk menghentikan penulisan. Buat dump final dengan `sh deploy/backup.sh "$dump"` selama database 17 masih berjalan. Simpan salinan dump dan ketiga kunci enkripsi secara terpisah. Setelah dump berhasil, jalankan `docker compose down` tanpa `-v` agar volume lama tetap tersedia.
+2. Di checkout baru, pertahankan rahasia lama dan tambahkan `API_DB_PASSWORD` acak untuk role runtime baru. Pilih nama proyek Compose baru, misalnya `export COMPOSE_PROJECT_NAME=itsnion-staging-pg18` untuk VPS. Simpan nama itu bersama pengaturan Compose di server agar perintah berikutnya kembali ke volume 18 yang sama.
 3. Verifikasi dump dengan `sh deploy/check-restore.sh "$dump"`. Jalankan hanya layanan `db` dan pulihkan dump ke database kosong menggunakan perintah di bawah. Cocokkan jumlah invoice, penerimaan, dan saldo supplier dengan data sumber sebelum menyalakan API.
 4. Jalankan `docker compose build api` lalu `docker compose up -d --wait --wait-timeout 120`. Periksa keberhasilan job `migrate`, akses HTTPS, dan baca data transaksi lama dengan kunci yang sama. Proyek Compose baru memiliki volume Caddy tersendiri, jadi pastikan penerbitan sertifikat berhasil.
 
-Jika cutover gagal sebelum ada penulisan baru, jalankan `docker compose down` tanpa `-v` dalam konteks proyek 18. Kembali ke checkout lama. Pulihkan `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, dan `API_TAG` yang dicatat, lalu isi `old_project` dengan nama proyek PostgreSQL 17 yang dicatat. Jalankan `docker compose -p "${old_project:?Isi nama proyek PostgreSQL 17}" up -d --wait --wait-timeout 120` agar Compose memakai volume asal meski `COMPOSE_PROJECT_NAME` masih menunjuk proyek 18. Setelah ada penulisan pada 18, rekonsiliasi perubahan sebelum kembali ke 17 agar riwayat transaksi baru tidak hilang.
+Jika cutover gagal sebelum ada penulisan baru, hentikan proyek 18 dan hidupkan kembali proyek 17 dari checkout dan volume asal. Setelah ada penulisan pada 18, rekonsiliasi perubahan sebelum kembali ke 17 agar riwayat transaksi baru tidak hilang.
 
 ### Cadangan rutin dan restore
 

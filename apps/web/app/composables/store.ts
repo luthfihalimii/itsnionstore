@@ -40,8 +40,11 @@ export function useStore() {
       headers: { ...opts.headers, 'Idempotency-Key': attempt },
     })
   }
+  const paymentKeys = new Map<string, string>()
   async function pay(invoice: string, simulate = false) {
     const { token } = await get<{ token: string }>('guest-sessions/csrf')
+    const attempt = paymentKeys.get(invoice) ?? crypto.randomUUID()
+    paymentKeys.set(invoice, attempt)
     return $fetch<{ url?: string; code?: string }>(
       simulate ? 'payments/simulate' : 'payments',
       {
@@ -52,7 +55,7 @@ export function useStore() {
         retry: 0,
         headers: {
           'x-csrf-token': token,
-          'Idempotency-Key': crypto.randomUUID(),
+          'Idempotency-Key': attempt,
         },
       },
     )

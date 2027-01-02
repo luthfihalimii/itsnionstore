@@ -46,7 +46,8 @@ import {
 import type { Request, Response, NextFunction } from 'express'
 import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
-import { Auth, Guard, Storefront } from './modules/auth/auth'
+import { finalize } from 'rxjs'
+import { Auth, Guard, Storefront, limit } from './modules/auth/auth'
 import { hash, key } from './modules/auth/security'
 import { CatalogController } from './modules/catalog/catalog'
 import { Automation } from './modules/catalog/automation'
@@ -173,6 +174,29 @@ export async function createApp(jobs = true) {
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.set('Cache-Control', 'private, no-store')
     next()
+  })
+  let publicReads = 0
+  app.useGlobalInterceptors({
+    intercept(ctx, next) {
+      const req = ctx.switchToHttp().getRequest<Request>()
+      const controller = ctx.getClass()
+      if (
+        (req.method !== 'GET' && req.method !== 'HEAD') ||
+        ![Shop, PublicStatus, PublicContent, Offers].some(
+          (type) => type === controller,
+        )
+      )
+        return next.handle()
+      limit('public-read:' + controller.name + ':' + req.ip, 120)
+      if (publicReads >= 4)
+        throw new HttpException('Toko sedang sibuk. Coba lagi.', 429)
+      publicReads++
+      return next.handle().pipe(
+        finalize(() => {
+          publicReads--
+        }),
+      )
+    },
   })
   app.useGlobalPipes(
     new ValidationPipe({
