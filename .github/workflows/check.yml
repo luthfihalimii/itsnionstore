@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18.7-alpine
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ['5432:5432']
@@ -23,7 +23,15 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
-      - run: echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - name: Install PostgreSQL 18 clients
+        run: |
+          if [ ! -x /usr/lib/postgresql/18/bin/pg_dump ]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-common
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y postgresql-client-18
+          fi
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
       - run: bun run db
       - run: bun run lint
       - run: bun run typecheck

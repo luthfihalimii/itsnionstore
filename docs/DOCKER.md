@@ -1,6 +1,6 @@
 # Phase 5.5 · Docker untuk simulasi
 
-Gunakan Docker Engine dengan Compose v2.30+ di Linux, OpenSSL dan Bun 1.4.3. Perintah dijalankan dari root repo. Alur tanpa Docker tetap bisa dipakai. Jangan jalankan dua API pada database yang sama karena setiap API menjalankan scheduler.
+Gunakan Docker Engine dengan Compose v2.30+ di Linux, OpenSSL dan Bun 1.4.3. Perintah dijalankan dari root repo. Stack memakai Prisma 7 dan PostgreSQL 18. Alur tanpa Docker tetap bisa dipakai. Jangan jalankan dua API pada database yang sama karena setiap API menjalankan scheduler.
 
 ## Lokal
 
@@ -63,6 +63,19 @@ Caddy hanya menerima IP penguji. Build ini menonaktifkan SSR sehingga permintaan
 **Produksi masih diblokir.** Template VPS memakai fixture dengan pembayaran lokal. Kode menolak fixture dan integrasi DOKU sandbox dalam NODE_ENV=production. Jangan membuka akses umum, memasang kunci live atau menerima uang. Pengujian webhook eksternal memerlukan rancangan akses terpisah.
 
 ## Cadangan dan pemulihan
+
+### Pindah dari PostgreSQL 17 ke 18
+
+Untuk pemasangan yang sudah memiliki data, uji pemulihan pada lingkungan terisolasi sebelum menjadwalkan cutover. PostgreSQL 18 menyimpan data di `/var/lib/postgresql/18/docker` dengan mount volume di `/var/lib/postgresql`. Gunakan dump dan volume baru untuk memindahkan data dari format PostgreSQL 17.
+
+1. Di checkout dan konteks Compose lama, hentikan API dan Caddy untuk menghentikan penulisan. Buat dump final dengan `sh deploy/backup.sh "$dump"` selama database 17 masih berjalan. Simpan salinan dump dan ketiga kunci enkripsi secara terpisah. Setelah dump berhasil, jalankan `docker compose down` tanpa `-v` agar volume lama tetap tersedia.
+2. Di checkout baru, gunakan rahasia dan konfigurasi Compose yang sama. Pilih nama proyek Compose baru, misalnya `export COMPOSE_PROJECT_NAME=itsnion-staging-pg18` untuk VPS. Simpan nama itu bersama pengaturan Compose di server agar perintah berikutnya kembali ke volume 18 yang sama.
+3. Verifikasi dump dengan `sh deploy/check-restore.sh "$dump"`. Jalankan hanya layanan `db` dan pulihkan dump ke database kosong menggunakan perintah di bawah. Cocokkan jumlah invoice, penerimaan, dan saldo supplier dengan data sumber sebelum menyalakan API.
+4. Jalankan `docker compose build api` lalu `docker compose up -d --wait --wait-timeout 120`. Periksa keberhasilan job `migrate`, akses HTTPS, dan baca data transaksi lama dengan kunci yang sama. Proyek Compose baru memiliki volume Caddy tersendiri, jadi pastikan penerbitan sertifikat berhasil.
+
+Jika cutover gagal sebelum ada penulisan baru, hentikan proyek 18 dan hidupkan kembali proyek 17 dari checkout dan volume asal. Setelah ada penulisan pada 18, rekonsiliasi perubahan sebelum kembali ke 17 agar riwayat transaksi baru tidak hilang.
+
+### Cadangan rutin dan restore
 
 Sebelum memperbarui image atau menerapkan migrasi, gunakan konteks Compose yang aktif. Simpan dump di luar repo pada penyimpanan privat terenkripsi. Jadwalkan perintah berikut secara berkala dan simpan salinan di luar VPS.
 

@@ -10,7 +10,7 @@ x-api: &api
 
 services:
   db:
-    image: docker.io/library/postgres:17.12-alpine
+    image: docker.io/library/postgres:18.7-alpine
     restart: unless-stopped
     logging: *logging
     environment:
@@ -18,7 +18,7 @@ services:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}"
       STORE_PASSWORD: "${STORE_PASSWORD:?}"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
       - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro,z
     healthcheck:
       test: ["CMD-SHELL", 'PGPASSWORD="$$STORE_PASSWORD" psql -h 127.0.0.1 -U store -d store -c "SELECT 1" >/dev/null']

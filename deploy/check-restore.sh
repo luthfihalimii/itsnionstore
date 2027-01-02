@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 # Only the dump enters this disposable server. No connection to the running stack.
-docker run --rm -i --network none --user postgres docker.io/library/postgres:17.12-alpine sh -ec '
+docker run --rm -i --network none --user postgres docker.io/library/postgres:18.7-alpine sh -ec '
   export PGDATA=/tmp/restore
   initdb -D "$PGDATA" --auth-local=trust --auth-host=reject >/dev/null
   pg_ctl -D "$PGDATA" -o "-h \"\" -k /tmp" -l /tmp/restore.log -w start

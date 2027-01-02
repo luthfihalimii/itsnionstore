@@ -19,6 +19,7 @@
   "overrides": {
     "deepmerge-ts": "8.0.2",
     "effect": "3.22.1",
+    "mysql2": "3.25.0",
     "node-forge": "1.6.0",
     "readdir-glob": "4.0.1",
     "tar": "8.2.1"

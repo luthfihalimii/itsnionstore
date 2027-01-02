@@ -3,6 +3,7 @@
 !deploy/entrypoint.sh
 !bun.lock
 !apps/api/package.json
+!apps/api/prisma7.config.ts
 !apps/web/package.json
 !apps/api/tsconfig.json
 !apps/api/src/**
