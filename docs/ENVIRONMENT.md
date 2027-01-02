@@ -1,6 +1,6 @@
 # Phase 7 Batch 0 · Lingkungan aplikasi
 
-**Status rilis** — Gunakan simulasi lokal atau staging privat. API menolak produksi sebelum mengikat akun supplier, menulis ke database, menjalankan scheduler, atau menerima lalu lintas. Jangan memasang kunci live atau membuka akses publik.
+**Status rilis** — Gunakan simulasi lokal atau staging privat. Produksi terkunci secara default. Baca [ketentuan pilot](LIVE.md). Jangan memasang kunci live atau membuka akses publik.
 
 ## Pilih lingkungan
 
@@ -17,7 +17,7 @@ Jangan menimpa instalasi yang sudah ada. Pisahkan proyek Compose, database, akun
 
 Ikuti [langkah lokal](../README.md#menjalankan-secara-lokal) atau [panduan Docker](DOCKER.md). Sebelum upgrade, isi `CUSTOMER_SESSION_MINUTES` dan `CUSTOMER_CODE_MINUTES` bila belum ada. Contoh baru memakai 60 dan 10 menit. Nilai contoh finansial hanya untuk simulasi.
 
-- `APP_ENV` membedakan `development` (default untuk instalasi lama) dan `staging`. Node memakai `NODE_ENV=development` atau `test`. Salah satu variabel bernilai `production` memblokir startup. Nilai yang tidak dikenal juga ditolak.
+- `APP_ENV` membedakan `development` (default untuk instalasi lama) dan `staging`. Node memakai `NODE_ENV=development` atau `test`. Produksi memerlukan kedua variabel bernilai `production` dan izin eksplisit untuk transaksi live. Nilai yang tidak dikenal juga ditolak.
 - API memeriksa URL PostgreSQL, port, origin, proxy, kunci, batas pesanan, sesi dan konfigurasi provider saat startup. Isi `DATABASE_URL` secara eksplisit. Buat tiga kunci berbeda dengan menjalankan `openssl rand -hex 32` tiga kali. Untuk menggunakan pagu otomatis, hapus variabel `UNPAID_CAP_RP`. Nilai kosong tidak valid dan nol menghentikan reservasi.
 - Staging memerlukan origin HTTPS tanpa path atau garis miring akhir. Swagger dinonaktifkan. Tetapkan `PRIVATE_STAGING=true` saat build web privat agar browser mengakses API secara langsung. Batasi juga akses ke web. Biarkan `NUXT_PUBLIC_SITE_URL` kosong.
 - Untuk Worker SSR, gunakan secret runtime Cloudflare `WORKER_VISITOR_KEY` dengan nilai acak 32 byte berbentuk heksadesimal yang sama di API dan Worker. Gunakan kunci tersendiri dan atur proxy langsung tepercaya. Jangan menaruh secret di `NUXT_PUBLIC_*`.
@@ -55,4 +55,4 @@ Gunakan alamat PostgreSQL yang dapat dijangkau dari jaringan privat container. L
 sh deploy/test-production.sh
 ```
 
-Tes menggunakan data sintetis dan memeriksa bahwa template kosong ditolak. Untuk memeriksa konfigurasi yang telah diisi gunakan `docker compose --env-file .env.production -f compose.production.yaml config --quiet`. Pemeriksaan ini hanya memvalidasi struktur dan keberadaan nilai wajib. API tetap menolak startup sampai integrasi live, rekonsiliasi, pengujian operasional dan persetujuan rilis selesai.
+Tes menggunakan data sintetis dan memeriksa bahwa template kosong ditolak. Untuk memeriksa konfigurasi yang telah diisi gunakan `docker compose --env-file .env.production -f compose.production.yaml config --quiet`. Pemeriksaan ini hanya memvalidasi struktur dan keberadaan nilai wajib. API menolak startup produksi saat `LIVE_TRANSACTIONS=false`. Persetujuan rilis dan pengujian operasional harus selesai sebelum aktivasi.

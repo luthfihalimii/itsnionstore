@@ -15,7 +15,7 @@ export class Statement {
 
 function parse(line: string, index: number) {
   const match =
-    /^(doku|mayar|digiflazz|nusademo),(receipt|fee|refund|delivery),([A-Za-z0-9_.:-]{1,128}),(0|[1-9]\d{0,17})$/.exec(
+    /^(doku|mayar|digiflazz|nusademo),(receipt|fee|net|refund|delivery),([A-Za-z0-9_.:-]{1,128}),(0|[1-9]\d{0,17})$/.exec(
       line,
     )
   if (
@@ -86,7 +86,11 @@ async function loadMatches(tx: Tx, entries: Entry[]) {
       orderId: true,
       amount: true,
       refund: { select: { confirmed: true, amount: true } },
-      settlements: { orderBy: { id: 'desc' }, take: 1, select: { fee: true } },
+      settlements: {
+        orderBy: { id: 'desc' },
+        take: 1,
+        select: { id: true, fee: true },
+      },
     },
   })
   return ({ reference, provider, type }: Entry) => {
@@ -120,11 +124,19 @@ async function loadMatches(tx: Tx, entries: Entry[]) {
       (r) => r.reference === reference && r.gateway === provider,
     )
     if (!receipt) return
+    const settlement = receipt.settlements[0]
+    if (type === 'net')
+      return {
+        orderId: receipt.orderId,
+        receiptId: receipt.id,
+        settlementId: settlement?.id,
+        local: settlement ? receipt.amount - settlement.fee : null,
+      }
     const local =
       type === 'receipt'
         ? receipt.amount
         : type === 'fee'
-          ? receipt.settlements[0]?.fee
+          ? settlement?.fee
           : receipt.refund?.confirmed
             ? (receipt.refund.amount ?? receipt.amount)
             : null
@@ -139,19 +151,27 @@ export function compareStatement(b: Statement, req: AdminRequest) {
   return db.$transaction(async (tx) => {
     // Serialize imports only, so overlapping reports share one set of cases.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(782907)`
+    const lookup = await loadMatches(tx, entries)
+    // A corrected settlement needs a new comparison. Preserve all earlier imports.
+    const comparisons = entries.map((entry) => {
+      const match = lookup(entry)
+      const id =
+        entry.type === 'net' && match?.settlementId
+          ? hash(JSON.stringify([entry.id, match.settlementId]))
+          : entry.id
+      return { entry, match, id }
+    })
     const existing = await tx.statementEntry.findMany({
-      where: { id: { in: entries.map((e) => e.id) } },
+      where: { id: { in: comparisons.map((e) => e.id) } },
       select: { id: true },
     })
     const seen = new Set(existing.map((e) => e.id))
-    const lookup = await loadMatches(tx, entries)
     const reviews: Prisma.ReviewCreateManyInput[] = []
     const rows: Prisma.StatementEntryCreateManyInput[] = []
-    for (const entry of entries) {
-      const { id, source, amount, referenceHint } = entry
+    for (const { entry, match, id } of comparisons) {
+      const { source, amount, referenceHint } = entry
       if (seen.has(id)) continue
       seen.add(id)
-      const match = lookup(entry)
       const local = match?.local ?? null
       const reviewId = local === amount ? null : randomUUID()
       if (reviewId)
@@ -187,7 +207,7 @@ export function compareStatement(b: Statement, req: AdminRequest) {
       tx,
       req.actor,
       'STATEMENT_IMPORT',
-      hash(entries.map((e) => e.id).join()),
+      hash(comparisons.map((e) => e.id).join()),
       counts,
     )
     if (rows.length)

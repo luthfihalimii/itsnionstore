@@ -17,7 +17,7 @@ Bar mutu inti: **order, pembayaran, dan saldo supplier harus tetap benar dan bis
 | Bersama | Paket bersama di `packages/shared` |
 | Database | PostgreSQL 18 (default) dan 19 + Prisma 7 (`apps/api/prisma`) |
 | Supplier | DigiFlazz (deposit, webhook prabayar) |
-| Pembayaran | DOKU Checkout Non-SNAP dan Mayar V2 (QRIS, sandbox) |
+| Pembayaran | DOKU Checkout Non-SNAP dan Mayar V2 (QRIS, live terkunci secara default) |
 | Manajer paket | Bun 1.4.3 (workspaces), Node.js 24 |
 
 Jangan menambah framework, dependensi besar, atau layanan baru tanpa bertanya. Kunci versi dependensi; utamakan rilis stabil.
@@ -69,7 +69,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 
 - F87–F88 hanya untuk admin terverifikasi. Batasi tugas per provider dan periksa referensi lama setelah lease berakhir. Jangan memutar ulang karantina tanpa pemeriksaan. Impor laporan hanya untuk pencocokan berdasarkan provider dan referensi, tanpa perubahan keuangan. Jangan simpan baris mentah atau data pelanggan.
 
-- F82 memakai simulasi atau sandbox. Pisahkan skema per pasangan akun, simpan rahasia hanya di API, jangan kirim produk demo ke gateway eksternal. Tarif hanya diubah admin terverifikasi. Kunci pilihan dan estimasi di sesi pertama dalam batas biaya invoice. Jangan beralih saat hasil belum pasti. Verifikasi token webhook Mayar dan cek transaksi resmi sebelum mencatat penerimaan. Jangan gunakan ID webhook sebagai ID transaksi. Jika ID transaksi absen, verifikasi tautan pembayaran dan referensi terkait melalui API sandbox. Refund memakai kanal penerimaan asal.
+- F82 memakai simulasi atau sandbox di luar produksi dan Mayar V2 live hanya setelah aktivasi produksi. Pisahkan skema per pasangan akun, simpan rahasia hanya di API, jangan kirim produk demo ke gateway eksternal. Tarif hanya diubah admin terverifikasi. Kunci pilihan dan estimasi di sesi pertama dalam batas biaya invoice. Jangan beralih saat hasil belum pasti. Verifikasi token webhook Mayar dan cek transaksi resmi sebelum mencatat penerimaan. Jangan gunakan ID webhook sebagai ID transaksi. Jika ID transaksi absen, verifikasi tautan pembayaran dan referensi terkait melalui API Mayar sesuai lingkungan (api.mayar.io untuk sandbox, api.mayar.id untuk live). Refund memakai kanal penerimaan asal.
 
 - F75–F78 dan F80 hanya untuk admin terverifikasi. Pisahkan sesi tamu dari akun dalam agregat. Prediksi deposit tidak memindahkan dana. Kasus aktivitas tidak wajar tidak memblokir transaksi dan koreksi harus diaudit. Pertahankan setiap revisi laporan WIB. Jangan sertakan identitas atau tujuan dalam CSV. Tampilkan status usang ketika sumber dashboard gagal.
 
@@ -79,7 +79,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 - Rahasia hanya dari variabel lingkungan. Jangan commit `.env`, jangan mencatat kunci API, kata sandi, URL pembayaran, isi webhook, atau tujuan pelanggan lengkap ke log/catatan kasus.
 - Kunci enkripsi (`MFA_KEY`, `DESTINATION_KEY`, `PROVIDER_DATA_KEY`) terpisah dari cadangan database; menggantinya tanpa migrasi membuat data lama tidak terbaca.
 - Mode simulasi (`SUPPLIER=fixture`) ditolak saat `NODE_ENV=production`.
-- Dengan `SUPPLIER=fixture`, `DOKU_SANDBOX=true` memakai skema terpisah per Client ID sandbox, menutup pembayaran simulasi lokal dan mempertahankan pengiriman simulasi. Jangan kirim e-wallet, voucher atau tagihan demo ke DOKU. Dengan `SUPPLIER=digiflazz`, DOKU selalu sandbox.
+- Dengan `SUPPLIER=fixture`, `DOKU_SANDBOX=true` memakai skema terpisah per Client ID sandbox, menutup pembayaran simulasi lokal dan mempertahankan pengiriman simulasi. Jangan kirim e-wallet, voucher atau tagihan demo ke DOKU. Di luar produksi, DigiFlazz selalu memakai testing dan DOKU eksternal selalu sandbox.
 - F66–F70 hanya untuk simulasi tagihan. Ikat hasil cek ke penyedia, tujuan, periode, nominal dan tenggat. Cegah duplikat lintas sesi. Pisahkan penerimaan dari bukti pelunasan. Setelah dana masuk, tahan perubahan atau gangguan untuk pemeriksaan dengan referensi lama. Jangan kirim ke jalur prabayar, masukkan ke bundel atau sertakan nomor lengkap dalam bukti.
 - F61 hanya untuk simulasi Dompet Demo Rp10.000. Jangan kirim pesanan e-wallet ke supplier nyata atau masukkan ke bundel.
 - F62–F65 hanya untuk simulasi voucher Arena Demo, Steam Wallet Demo, Google Play Demo dan Sinema Demo. Jangan minta tujuan pemain atau kata sandi layanan, kirim ke supplier nyata atau masukkan ke bundel. Simpan kode terenkripsi dan buka hanya untuk pemilik invoice. Jangan sertakan kode dalam log, daftar, analitik, notifikasi, PDF atau cache PWA. Sukses tanpa kode valid memerlukan pemeriksaan dengan referensi yang sama.
@@ -102,7 +102,7 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 ## Konfigurasi lingkungan
 
 - Ikuti `docs/ENVIRONMENT.md`. Pertahankan validasi startup di `apps/api/src/environment.ts` sebelum pengikatan database. Perbarui template dan tes saat mengubah variabel.
-- Pisahkan Compose produksi dari overlay lokal dan staging. Pertahankan blokir produksi sampai integrasi live siap dan pemilik menyetujui rilis. Uji migrasi dan pemulihan pada PostgreSQL 18 dan 19 terisolasi.
+- Pisahkan Compose produksi dari overlay lokal dan staging. Pertahankan `LIVE_TRANSACTIONS=false` sebagai default. Ikuti `docs/LIVE.md` dan gunakan mock untuk tes jalur live. Jangan mengaktifkan transaksi nyata tanpa persetujuan rilis dari pemilik. Uji migrasi dan pemulihan pada PostgreSQL 18 dan 19 terisolasi.
 
 ## Cara kerja
 

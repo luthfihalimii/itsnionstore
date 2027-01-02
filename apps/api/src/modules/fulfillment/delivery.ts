@@ -1,3 +1,4 @@
+import { liveProviders } from '../../provider-mode'
 import { refundRejected } from '../operations/auto-refund'
 import { prepareRoute } from './routing'
 import { localSuppliers } from '../catalog/provider'
@@ -328,6 +329,17 @@ export async function deliver(id: string, manual = false, lease?: string) {
       return review(tx, 'SUPPLIER_MISMATCH', o)
     const simulation = digi.simulationCase(o)
     if (simulation && !fixture()) return review(tx, simulation, o)
+    const ref = d?.ref ?? o.lines[0]?.ref ?? randomUUID()
+    // Reject the whole pending batch before writing a delivery or sending any item.
+    if (liveProviders()) {
+      const invalid = o.lines.length
+        ? o.lines.some(
+            (line) =>
+              !line.finished && !digi.validSubmission(line.ref, line.maxCost),
+          )
+        : !digi.validSubmission(ref, o.maxCost)
+      if (invalid) return review(tx, 'DELIVERY_INVALID_LIMIT', o)
+    }
     const now = new Date()
     if (d) {
       if (+now - +d.started >= 24 * 60 * minute)
@@ -344,7 +356,7 @@ export async function deliver(id: string, manual = false, lease?: string) {
       await tx.delivery.create({
         data: {
           orderId: id,
-          ref: o.lines[0]?.ref ?? randomUUID(),
+          ref,
           started: now,
           lastSent: now,
         },

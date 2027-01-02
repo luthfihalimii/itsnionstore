@@ -12,6 +12,7 @@ interface Settings {
   }
   available: boolean
   local: boolean
+  live: boolean
   stats: { paid: string; mayar: string; difference: string }
 }
 interface Quote {
@@ -70,7 +71,13 @@ onMounted(() => run('load'))
       <section class="panel stack">
         <h2>
           Tarif versi {{ data.policy.version }} ·
-          {{ data.local ? 'Simulasi lokal' : 'Sandbox' }}
+          {{
+            data.live
+              ? 'Live · uang asli'
+              : data.local
+                ? 'Simulasi lokal'
+                : 'Sandbox'
+          }}
         </h2>
         <p>
           Biaya kanal adalah biaya tetap ditambah persentase yang dibulatkan ke
@@ -109,7 +116,7 @@ onMounted(() => run('load'))
           </fieldset>
         </div>
         <p v-if="!data.available">
-          Sandbox Mayar belum dikonfigurasi.
+          Mayar belum dikonfigurasi.
           <span v-if="data.policy.mayarEnabled"
             >Nonaktifkan Mayar sebelum menyimpan tarif.</span
           >

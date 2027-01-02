@@ -121,7 +121,9 @@ async function compare() {
       <form @submit.prevent="compare">
         <p>
           Tempel hingga 100 baris tanpa judul. Gunakan doku atau mayar untuk
-          receipt, fee dan refund dengan referensi pembayaran asal. Gunakan
+          receipt, fee, net dan refund dengan referensi pembayaran asal.
+          Net adalah penerimaan dikurangi biaya settlement terakhir, sebelum refund.
+          Impor ulang baris net setelah koreksi settlement. Gunakan
           digiflazz atau nusademo (simulasi) untuk delivery dengan referensi
           pengiriman per item.
         </p>

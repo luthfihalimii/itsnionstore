@@ -28,5 +28,8 @@ compose config --format json | node -e '
   for (const k of ["NODE_ENV","APP_ENV"]) assert.equal(env[k], "production")
   for (const k of ["CHECKOUT_PAUSED","DELIVERY_PAUSED"]) assert.equal(env[k], "true")
   assert.equal(env.UNPAID_CAP_RP, "0")
-  for (const k of ["STORE_PASSWORD","POSTGRES_PASSWORD","SUPPLIER"]) assert.ok(!(k in env))
+  assert.equal(env.SUPPLIER, "digiflazz")
+  for (const k of ["LIVE_TRANSACTIONS","DIGIFLAZZ_TESTING","DOKU_SANDBOX","MAYAR_SANDBOX","MAYAR_ENABLED"])
+    assert.equal(env[k], "false")
+  for (const k of ["STORE_PASSWORD","POSTGRES_PASSWORD"]) assert.ok(!(k in env))
 '

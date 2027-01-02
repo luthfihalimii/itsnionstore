@@ -153,7 +153,7 @@ export async function createApp(jobs = true) {
   })
   if (!bound.count)
     throw Error(
-      'Gunakan database terpisah untuk setiap akun supplier, simulasi lokal dan DOKU Sandbox.',
+      'Gunakan database terpisah untuk setiap lingkungan dan pasangan akun provider.',
     )
   const app = await NestFactory.create(jobs ? App : AdminModule, {
     rawBody: true,
