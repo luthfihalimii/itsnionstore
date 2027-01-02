@@ -15,13 +15,14 @@ export const billCategories = [
 ]
 export { isVoucher, voucherCategories } from '@topup/shared'
 export function useStore() {
+  const visitorHeaders = useRequestEvent()?.context.visitorHeaders
   const baseURL = useRuntimeConfig().public.api.replace(/admin\/?$/, '')
   function get<T>(path: string, attempt?: string) {
     return $fetch<T>(path, {
       baseURL,
       credentials: 'include',
       retry: 0,
-      headers: attempt ? { 'Idempotency-Key': attempt } : undefined,
+      headers: attempt ? { 'Idempotency-Key': attempt } : visitorHeaders,
     }) as Promise<T>
   }
   async function checkout(body: object, attempt: string, retry: boolean) {

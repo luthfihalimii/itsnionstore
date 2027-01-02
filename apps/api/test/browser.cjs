@@ -573,6 +573,20 @@ module.exports = async function browserTest(t, root, mail) {
     assert(
       (await html('/robots.txt')).includes('Sitemap: ' + site + '/sitemap.xml'),
     )
+    // Two visitors share one Nuxt egress. Spoofed forwarding must not reset quota.
+    const { limit } = require('../dist/modules/auth/auth')
+    for (let i = 0; i < 120; i++) limit('public-read:Shop:127.0.0.2', 120)
+    const render = (localAddress) => new Promise((resolve, reject) => {
+      require('node:http').get(site + '/produk/tes-browser', {
+        localAddress,
+        headers: { 'x-forwarded-for': '192.0.2.199' },
+      }, (response) => {
+        response.resume()
+        resolve(response.statusCode)
+      }).on('error', reject)
+    })
+    assert.equal(await render('127.0.0.2'), 503)
+    assert.equal(await render('127.0.0.3'), 200)
     const productHtml = (
       await html('/produk/tes-browser?utm_campaign=uji-browser&token=secret')
     ).split('</head>')

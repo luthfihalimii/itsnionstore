@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   HttpException,
+  Logger,
   Post,
   Req,
   Res,
@@ -52,8 +53,9 @@ async function issue(
   const busy = new HttpException('Tunggu satu menit sebelum mencoba lagi.', 429)
   if (sending >= 3) throw busy
   sending++
+  let background = false
   try {
-    await db.$transaction(async (tx) => {
+    const deliver = await db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(782908)`
       const sent = new Date()
       const recipient = hash(email)
@@ -61,39 +63,54 @@ async function issue(
         where: { sent: { lte: new Date(+sent - 60000) } },
       })
       if (
-        (await tx.codeRequest.count()) >= 30 ||
+        (await tx.codeRequest.count({ where: { charged: true } })) >= 30 ||
         (await tx.codeRequest.findUnique({ where: { recipient } }))
       )
         throw busy
-      await tx.codeRequest.create({ data: { recipient, sent } })
+      const charged =
+        purpose === 'register' ||
+        !!(await tx.customer.findUnique({
+          where: { email },
+          select: { id: true },
+        }))
+      await tx.codeRequest.create({ data: { recipient, sent, charged } })
+      return charged
     })
-    if (
-      purpose === 'reset' &&
-      !(await db.customer.findUnique({
-        where: { email },
-        select: { id: true },
-      }))
-    )
-      return { ok: true }
-    const ttl = minutes('CUSTOMER_CODE_MINUTES')
-    const code = randomBytes(16).toString('hex')
-    const data = {
-      hash: hash(code),
-      expires: new Date(Date.now() + ttl * 60000),
+    if (deliver) {
+      const delivery = deliverCode(email, purpose)
+      if (purpose === 'register') await delivery
+      else {
+        // Keep the slot until delivery settles without exposing provider latency.
+        background = true
+        void delivery
+          .catch(() => Logger.warn('Pengiriman kode pemulihan gagal.'))
+          .finally(() => {
+            sending--
+          })
+        return { ok: true }
+      }
     }
-    await db.customerCode.deleteMany({
-      where: { expires: { lte: new Date() } },
-    })
-    await sendCode(email, purpose, code, ttl)
-    await db.customerCode.upsert({
-      where: { email_purpose: { email, purpose } },
-      create: { email, purpose, ...data },
-      update: data,
-    })
     return { ok: true }
   } finally {
-    sending--
+    if (!background) sending--
   }
+}
+async function deliverCode(email: string, purpose: 'register' | 'reset') {
+  const ttl = minutes('CUSTOMER_CODE_MINUTES')
+  const code = randomBytes(16).toString('hex')
+  const data = {
+    hash: hash(code),
+    expires: new Date(Date.now() + ttl * 60000),
+  }
+  await db.customerCode.deleteMany({
+    where: { expires: { lte: new Date() } },
+  })
+  await sendCode(email, purpose, code, ttl)
+  await db.customerCode.upsert({
+    where: { email_purpose: { email, purpose } },
+    create: { email, purpose, ...data },
+    update: data,
+  })
 }
 async function confirm(
   req: Request,

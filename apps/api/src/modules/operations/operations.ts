@@ -43,14 +43,27 @@ import {
 
 class Note {
   @NoContactDetails()
-  @ApiProperty() @Length(3, 300) @Matches(/\S/) note!: string
+  @ApiProperty()
+  @Length(3, 300)
+  @Matches(/\S/)
+  note!: string
 }
 class ArchiveRetry extends Note {
   @ApiProperty() @Equals(true) verified!: boolean
 }
 class Assignment extends Note {
-  @NoContactDetails()
   @ApiProperty() @Length(2, 80) @Matches(/\S/) assignee!: string
+}
+function revision({
+  assignee,
+  note,
+  summary,
+}: {
+  assignee: string | null
+  note: string | null
+  summary?: string | null
+}) {
+  return protect(JSON.stringify({ assignee, note, summary: summary ?? null }))
 }
 class NewCase extends Assignment {
   @ApiPropertyOptional()
@@ -561,6 +574,8 @@ export class Operations {
       })
       await audit(tx, req.actor, 'CASE_OPEN', order?.id ?? id, {
         id,
+        version: 1,
+        revisionProtected: revision(b),
       })
       return { id }
     })
@@ -667,6 +682,11 @@ export class Operations {
           id,
           version: b.version + 1,
           hasProof: !!b.proof,
+          previousProtected: revision(c),
+          revisionProtected: revision({
+            ...b,
+            summary: b.summary ?? c.summary,
+          }),
         },
       )
       return { id, version: b.version + 1 }

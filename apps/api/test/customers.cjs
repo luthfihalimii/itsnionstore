@@ -468,14 +468,40 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
     'F35 reset mencabut sesi, tidak bisa dipakai ulang',
     async () => {
       const count = mail.length
-      await request(jar, 'customer/forgot', { email: 'unknown@example.test' })
+      const unknown = 'unknown@example.test'
+      const quota = await db.codeRequest.count({ where: { charged: true } })
+      const accepted = await request(jar, 'customer/forgot', { email: unknown })
+      assert.equal(await db.codeRequest.count({ where: { charged: true } }), quota)
+      await call('customer/forgot', 429, { email: unknown }, undefined, false, jar, '192.0.2.80')
       assert.equal(mail.length, count)
       const recipient = require('../dist/modules/auth/security').hash(email)
       await db.codeRequest.updateMany({
         where: { recipient },
         data: { sent: new Date(0) },
       })
-      await request(jar, 'customer/forgot', { email })
+      const waitFor = async (check) => {
+        for (let i = 0; i < 100; i++) {
+          if (await check()) return
+          await new Promise(resolve => setTimeout(resolve, 20))
+        }
+        assert.fail('Pengiriman kode tidak selesai')
+      }
+      const otherEmail = 'other@example.test'
+      await db.codeRequest.updateMany({
+        where: { recipient: require('../dist/modules/auth/security').hash(otherEmail) },
+        data: { sent: new Date(0) },
+      })
+      mail.reject = true
+      try {
+        assert.deepEqual(await call('customer/forgot', 201, { email: otherEmail },
+          undefined, false, jar, '192.0.2.81'), accepted)
+        await waitFor(() => mail.length > count)
+        assert.equal(await db.customerCode.count({ where: { email: otherEmail, purpose: 'reset' } }), 0)
+      } finally {
+        mail.reject = false
+      }
+      assert.deepEqual(await request(jar, 'customer/forgot', { email }), accepted)
+      await waitFor(() => db.customerCode.count({ where: { email, purpose: 'reset' } }))
       const reset = { code: code(), password: randomUUID() }
       await request(jar, 'customer/verify', reset, 400)
       await request(jar, 'customer/reset', reset)

@@ -697,6 +697,7 @@ model FixtureRefund {
 }
 
 model CodeRequest {
+  charged Boolean @default(true)
   recipient String @id
   sent DateTime
   @@index([sent])

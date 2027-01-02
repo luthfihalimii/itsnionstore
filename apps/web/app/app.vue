@@ -143,9 +143,11 @@ onUnmounted(() => {
   window.removeEventListener('pageshow', check)
   document.removeEventListener('visibilitychange', check)
 })
+const visitorHeaders = useRequestEvent()?.context.visitorHeaders
 const { data: published } = await useAsyncData('published', () =>
   $fetch<{ data: StoreContent | null }>('content', {
     baseURL,
+    headers: visitorHeaders,
     timeout: 4000,
     retry: 0,
   }),

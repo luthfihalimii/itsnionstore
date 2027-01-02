@@ -97,9 +97,11 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         1,
       )
       await post('orders/' + old.invoice + '/check', { note: 'Cek hasil' }, 409)
-      const data = { assignee: 'Petugas', note: 'Periksa mutasi' }
+      const data = { assignee: 'admin@example.test', note: 'Periksa 2027-01-02 INV-12345678901234567890' }
       await post('cases', { ...data, note: 'https://example.test/pay' }, 400)
       await post('cases', { ...data, note: 'Tujuan 0812-3456-7890' }, 400)
+      await post('cases', { ...data, note: 'Nomor ０８１２３４５６７８９' }, 400)
+      await post('cases', { ...data, note: 'Kontak buyer@example.test' }, 400)
       const ids = await Promise.all([
         post('cases', data),
         post('cases', { ...data, invoice: success.invoice }),
@@ -111,7 +113,14 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
       const trace = await db.audit.findFirstOrThrow({
         where: { action: 'CASE_OPEN', target: ids[0].id },
       })
-      assert.deepEqual(trace.changes, { id: ids[0].id })
+      const { reveal } = require('../dist/jobs/state')
+      assert.equal(trace.changes.id, ids[0].id)
+      assert.equal(trace.changes.version, 1)
+      assert.deepEqual(JSON.parse(reveal(trace.changes.revisionProtected)), {
+        ...data, summary: null,
+      })
+      assert(!JSON.stringify(trace.changes).includes(data.assignee))
+      assert(!JSON.stringify(trace.changes).includes(data.note))
       const before = await api('overview')
       assert.equal(before.aged, (await api('cases?state=aged')).length)
       assert(before.aged >= 2)

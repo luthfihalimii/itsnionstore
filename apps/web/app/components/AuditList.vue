@@ -6,7 +6,7 @@ defineProps<{ items: HistoryRow[] }>()
     <strong>{{ labels[a.action] || a.action }}</strong>
     <p>{{ wib(a.at) }} · {{ a.actor }}</p>
     <p v-for="(value, key) in a.changes" :key="key">
-      <template v-if="key === 'noteProtected' || key === 'reasonProtected'">
+      <template v-if="String(key).endsWith('Protected')">
         Catatan terenkripsi
       </template>
       <template v-else>{{ key }} · {{ value }}</template>

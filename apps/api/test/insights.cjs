@@ -268,6 +268,13 @@ module.exports = async (t, db, api, password) => {
       await resolve(2, 'Salah deteksi', 400, 'Bukti pengganti')
       await resolve(2, 'Salah deteksi', 200, null)
       assert.equal((await review()).proof, original)
+      const { changes } = await db.audit.findFirstOrThrow({
+        where: { action: 'CASE_CORRECTED', target: ids[0] },
+      })
+      const { reveal } = require('../dist/jobs/state')
+      assert.equal(JSON.parse(reveal(changes.previousProtected)).summary, 'Aktivitas terkonfirmasi')
+      assert.equal(JSON.parse(reveal(changes.revisionProtected)).summary, 'Salah deteksi')
+      assert(!JSON.stringify(changes).includes('Salah deteksi'))
       await monitor.tick()
       assert.equal(
         (await api('cases?id=' + risk[0].id))[0].summary,

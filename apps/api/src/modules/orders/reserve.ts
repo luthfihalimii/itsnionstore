@@ -167,7 +167,7 @@ export async function reserve(
     if (funds.effective === null || maxCost > funds.effective) throw unavailable
   }
   if (total !== expectedTotal) throw changed()
-  const account = sku.supplier === 'digiflazz' ? funds : funds.secondary
+  const account = sku.supplier === 'nusademo' ? funds.secondary : funds
   if (account?.effective == null) throw unavailable
   const cap =
     process.env.UNPAID_CAP_RP === undefined

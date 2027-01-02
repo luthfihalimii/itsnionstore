@@ -574,6 +574,33 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   await require('./analytics.cjs')(t, db, api)
   await require('./automation.cjs')(t, db, api, worker)
   await require('./insights.cjs')(t, db, api, password)
+  await t.test('SA-03 satu IP tidak menghabiskan semua slot baca', async () => {
+    const ip = '192.0.2.191'
+    const read = (status) => guest.call('products', status, undefined, undefined, false, {}, ip)
+    const { limit } = require('../dist/modules/auth/auth')
+    for (let i = 0; i < 116; i++) limit('public-read:Shop:' + ip, 120)
+    const gate = Promise.withResolvers()
+    const transaction = db.$transaction
+    let blocked = 0
+    db.$transaction = async (...args) => {
+      if (++blocked <= 3) await gate.promise
+      return transaction.apply(db, args)
+    }
+    const pending = Promise.all([read(200), read(200), read(200)])
+    try {
+      for (let i = 0; blocked < 3 && i < 100; i++)
+        await new Promise(resolve => setTimeout(resolve, 20))
+      assert.equal(blocked, 3)
+      await read(429)
+      await guest.call('service-status', 200, undefined, undefined, false, {}, '192.0.2.190')
+    } finally {
+      db.$transaction = transaction
+      gate.resolve()
+      await pending
+    }
+    await read(200)
+    await read(429)
+  })
   await t.test('SA-03 batas baca terpisah per IP', async () => {
     const read = (ip, status) =>
       guest.call('service-status', status, undefined, undefined, false, {}, ip)

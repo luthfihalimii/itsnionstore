@@ -175,7 +175,8 @@ export async function createApp(jobs = true) {
     res.set('Cache-Control', 'private, no-store')
     next()
   })
-  let publicReads = 0
+  const publicReads = new Map<string, number>()
+  let activeReads = 0
   app.useGlobalInterceptors({
     intercept(ctx, next) {
       const req = ctx.switchToHttp().getRequest<Request>()
@@ -187,13 +188,19 @@ export async function createApp(jobs = true) {
         )
       )
         return next.handle()
-      limit('public-read:' + controller.name + ':' + req.ip, 120)
-      if (publicReads >= 4)
+      const ip = req.ip || 'unknown'
+      const active = publicReads.get(ip) ?? 0
+      if (active >= 3 || activeReads >= 4)
         throw new HttpException('Toko sedang sibuk. Coba lagi.', 429)
-      publicReads++
+      limit('public-read:' + controller.name + ':' + ip, 120)
+      publicReads.set(ip, active + 1)
+      activeReads++
       return next.handle().pipe(
         finalize(() => {
-          publicReads--
+          activeReads--
+          const remaining = publicReads.get(ip)! - 1
+          if (remaining) publicReads.set(ip, remaining)
+          else publicReads.delete(ip)
         }),
       )
     },
