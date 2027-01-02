@@ -545,10 +545,17 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       call('customer/forgot', 201, { email }, undefined, false, jar, ip)
     const changed = 'changed-queue@example.test'
     await db.customer.create({ data: { email: changed } })
-    const gate = Promise.withResolvers()
-    mail.hold = gate.promise
+    const started = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    mail.hold = { started, release }
     try {
       const accepted = await requestReset(addresses[0], '192.0.2.84')
+      const timeout = setTimeout(() => started.reject(Error('Mail mock belum aktif')), 5000)
+      try {
+        await started.promise
+      } finally {
+        clearTimeout(timeout)
+      }
       for (let i = 0; i < 10; i++)
         assert.deepEqual(await requestReset('none' + i + '@example.test', '192.0.2.85'), accepted)
       assert.equal(mail.at(-1).recipient, addresses[0])
@@ -557,7 +564,7 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       assert.deepEqual(await requestReset(addresses[1], '192.0.2.84'), accepted)
     } finally {
       delete mail.hold
-      gate.resolve()
+      release.resolve()
     }
     const where = { email: { in: addresses }, purpose: 'reset' }
     for (let i = 0; i < 100 && await db.customerCode.count({ where }) < 2; i++)

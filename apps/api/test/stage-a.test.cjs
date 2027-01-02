@@ -118,7 +118,10 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
         process.env.MAILKETING_API_TOKEN,
       )
       mail.push(JSON.parse(options.body))
-      if (mail.hold) await mail.hold
+      if (mail.hold) {
+        mail.hold.started.resolve()
+        await mail.hold.release.promise
+      }
       if (mail.reject || mail.at(-1).recipient === 'reject@example.test')
         return Response.json({ success: false })
       return Response.json({ success: true })

@@ -1,18 +1,31 @@
 <script setup lang="ts">
 const props = defineProps<{ items: HistoryRow[] }>()
-const { api, email } = useAdmin(8000)
+const { api, email } = useAdmin()
 const current = ref<{ id: number; text: string; failed: boolean }>()
+let request: AbortController | undefined
 function close() {
+  request?.abort()
   current.value = undefined
 }
 watch([() => props.items, email], close)
 onMounted(() => window.addEventListener('pagehide', close))
-onUnmounted(() => window.removeEventListener('pagehide', close))
+onUnmounted(() => {
+  close()
+  window.removeEventListener('pagehide', close)
+})
 async function show(id: number) {
+  close()
+  request = new AbortController()
   const panel = reactive({ id, text: 'Memuat…', failed: false })
   current.value = panel
   try {
-    const result = await api<{ note: string }>(`audit/${id}/note`, {})
+    const result = await api<{ note: string }>(
+      `audit/${id}/note`,
+      {},
+      'POST',
+      undefined,
+      AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
+    )
     panel.text = result.note
   } catch {
     panel.failed = true
