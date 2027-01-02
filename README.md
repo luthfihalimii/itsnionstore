@@ -413,7 +413,7 @@ Mode simulasi menyediakan 21 SKU dan saldo Rp40.000 tanpa akses jaringan supplie
 
 ### DOKU Sandbox dengan supplier simulasi
 
-Untuk menguji QRIS tanpa akun DigiFlazz, gunakan `SUPPLIER=fixture` dan `DOKU_SANDBOX=true`. Jika opsi ini kosong atau `false`, supplier simulasi tetap memakai halaman pembayaran lokal. Dengan `SUPPLIER=digiflazz`, DOKU tetap memakai sandbox. Tidak ada mode pembayaran produksi.
+Untuk menguji QRIS tanpa akun DigiFlazz, gunakan `SUPPLIER=fixture` dan `DOKU_SANDBOX=true`. Jika opsi ini kosong atau `false`, supplier simulasi tetap memakai halaman pembayaran lokal. Di luar produksi, `SUPPLIER=digiflazz` selalu memakai DOKU sandbox. Untuk produksi, lihat [pengaman transaksi live](docs/LIVE.md).
 
 1. Masuk ke [DOKU Sandbox](https://sandbox.doku.com/bo/login). Di **Settings → API Keys**, salin **Client ID** ke `DOKU_CLIENT_ID` dan **Active Secret Key** ke `DOKU_SECRET` di `apps/api/.env`. Kolom **API Key**, kunci publik dan **SNAP Settings** tidak dipakai untuk Checkout Non-SNAP. Jangan gunakan kredensial produksi.
 2. Pakai database atau skema PostgreSQL kosong tersendiri di `DATABASE_URL`, misalnya dengan parameter `schema=doku_sandbox`. Skema ini terikat pada Client ID sandbox dan supplier simulasi. Simpan konfigurasi lokal sebelumnya untuk kembali ke simulasi. Jalankan `bun run db` dan `bun run build:api`, lalu siapkan admin dan SKU seperti pada panduan lokal.

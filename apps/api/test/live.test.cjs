@@ -195,3 +195,50 @@ test('PR-07 Mayar live hanya menerima transaksi merchant yang sesuai', async (t)
   merchant = randomUUID()
   await assert.rejects(mayar.check(order, id, transactionId), /tidak cocok/)
 })
+
+test('PR-06 tahan seluruh pengiriman sebelum menulis atau mengirim jika snapshot tidak valid', async (t) => {
+  const database = require('../dist/db')
+  const original = database.db
+  t.after(() => {
+    database.db = original
+  })
+  const { deliver } = require('../dist/modules/fulfillment/delivery')
+  const reviews = []
+  const snapshot = {
+    ...order,
+    id: randomUUID(),
+    supplier: 'digiflazz',
+    lines: [],
+    paymentStatus: 'PAID',
+    fulfillmentStatus: 'QUEUED',
+    reservation: { releasedAt: null },
+    cases: [],
+    maxCost: 0n,
+  }
+  const tx = {
+    $queryRaw: async () => [],
+    order: { findUniqueOrThrow: async () => snapshot, update: async () => {} },
+    receipt: { findFirst: async () => ({ id: randomUUID() }) },
+    audit: { create: async () => {} },
+    review: {
+      createMany: async ({ data }) => {
+        reviews.push(...data)
+        return { count: 1 }
+      },
+    },
+  }
+  const fetch = t.mock.method(global, 'fetch', async () => assert.fail())
+  database.db = { $transaction: async (fn) => fn(tx) }
+  await deliver(snapshot.id)
+  snapshot.maxCost = 22000n
+  snapshot.lines = [
+    { ref: randomUUID(), maxCost: 12000n },
+    { ref: ' ', maxCost: 10000n },
+  ]
+  await deliver(snapshot.id)
+  assert.equal(fetch.mock.callCount(), 0)
+  assert.equal(reviews.length, 2)
+  assert.ok(
+    reviews.every((r) => r.blocks && r.reason === 'DELIVERY_INVALID_LIMIT'),
+  )
+})

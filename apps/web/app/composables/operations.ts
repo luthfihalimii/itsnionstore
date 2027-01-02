@@ -35,6 +35,7 @@ export const labels: Record<string, string> = {
   PAYMENT_MISMATCH: 'Dana tidak cocok',
   LATE_PAYMENT: 'Dana terlambat',
   FEE_DIFFERENCE: 'Selisih biaya',
+  DELIVERY_INVALID_LIMIT: 'Periksa referensi dan batas modal DigiFlazz',
   DELIVERY_PENDING: 'Hasil belum pasti',
   BILL_CHANGED: 'Nominal tagihan berubah',
   SUPPLIER_FAILED: 'Gangguan supplier terkonfirmasi',

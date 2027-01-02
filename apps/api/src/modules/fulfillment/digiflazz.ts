@@ -26,6 +26,10 @@ export function simulationCase(o: Pick<Order, 'category' | 'supplierCode'>) {
 }
 
 export { target, type Result } from './contract'
+export function validSubmission(ref: string, maxCost: bigint) {
+  return !!ref.trim() && maxCost > 0n && Number.isSafeInteger(Number(maxCost))
+}
+
 export async function send(o: Order, ref: string): Promise<Result> {
   if (o.billId || simulationCase(o) === 'BILL_SIMULATION_ONLY')
     throw Error('Tagihan tidak memakai jalur prabayar.')
@@ -60,10 +64,7 @@ export async function send(o: Order, ref: string): Promise<Result> {
   if (simulationCase(o))
     throw Error('Produk demo hanya tersedia dalam simulasi.')
   const live = liveProviders()
-  if (
-    live &&
-    (!ref.trim() || o.maxCost <= 0n || !Number.isSafeInteger(Number(o.maxCost)))
-  )
+  if (live && !validSubmission(ref, o.maxCost))
     throw Error('Periksa referensi dan batas modal DigiFlazz')
   const username = setting('DIGIFLAZZ_USERNAME')
   const sign = createHash('md5')
