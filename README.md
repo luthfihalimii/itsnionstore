@@ -1,6 +1,6 @@
-# ItsNionStore • Phase 7 Batch 0
+# ItsNionStore • Phase 7 Batch 1
 
-[Konfigurasi lingkungan dan PostgreSQL 19](docs/ENVIRONMENT.md) mencakup PR-01 hingga PR-05. Produksi masih diblokir. Gunakan simulasi lokal atau staging privat.
+[Konfigurasi lingkungan dan PostgreSQL 19](docs/ENVIRONMENT.md) mencakup PR-01 hingga PR-05. [DigiFlazz, QRIS dan rekonsiliasi settlement](docs/LIVE.md) mencakup PR-06 hingga PR-08. Transaksi nyata terkunci secara default.
 
 Terapkan migrasi aditif `202612310001_status_refunds` dengan `bun run db` pada PostgreSQL simulasi terisolasi sebelum menjalankan API baru. Refund otomatis awalnya mati. Refund lama tetap manual.
 
@@ -93,13 +93,14 @@ Pilih **Bandingkan laporan provider**. Salin hanya kolom berikut dari laporan QR
 ```csv
 doku,receipt,REF001,24500
 doku,fee,REF001,500
+doku,net,REF001,24000
 mayar,refund,REF002,10000
 digiflazz,delivery,REF003,22000
 ```
 
 - Untuk DOKU gunakan kode persetujuan QRIS. Untuk Mayar gunakan ID transaksi pembayaran asal. Gunakan referensi itu juga untuk biaya dan refund. Jangan masukkan ID webhook, data pelanggan, tujuan, token atau URL.
-- `receipt` membandingkan penerimaan IDR, `fee` biaya settlement terakhir, `refund` refund terkonfirmasi dan `delivery` biaya aktual pengiriman sukses per referensi item. Untuk bundel gunakan satu baris per komponen.
-- Kombinasi provider, jenis, referensi dan nominal yang sama hanya diperiksa sekali. Nominal berbeda membuat catatan baru. Data tanpa pasangan pasti atau dengan nominal berbeda masuk ke kasus atas nama pengimpor. Simpan nomor impor bersama laporan asal. Nomor audit impor dan baris sumber tetap terhubung ke kasus meskipun catatannya disunting. Impor sebelum migrasi pelacakan tidak memiliki tautan ini. Setelah koreksi manual, tutup kasus dengan bukti. Impor ulang identik tidak menghitung ulang hasil.
+- `receipt` membandingkan penerimaan IDR, `fee` biaya settlement terakhir, `net` penerimaan dikurangi biaya settlement terakhir sebelum refund, `refund` refund terkonfirmasi dan `delivery` biaya aktual pengiriman sukses per referensi item. Untuk bundel gunakan satu baris per komponen.
+- Kombinasi provider, jenis, referensi dan nominal yang sama hanya diperiksa sekali. Nominal berbeda membuat catatan baru. Data tanpa pasangan pasti atau dengan nominal berbeda masuk ke kasus atas nama pengimpor. Simpan nomor impor bersama laporan asal. Nomor audit impor dan baris sumber tetap terhubung ke kasus meskipun catatannya disunting. Impor sebelum migrasi pelacakan tidak memiliki tautan ini. Setelah koreksi manual, tutup kasus dengan bukti. Untuk `net`, setiap versi settlement diperiksa sekali. Impor ulang setelah pencatatan atau koreksi biaya akan membandingkan nilai baru tanpa menghapus riwayat.
 - Pemeriksaan per jam menugaskan penerimaan IDR yang terhubung ke pesanan dan belum memiliki settlement setelah 48 jam ke Admin keuangan. Setiap putaran membuka maksimal 50 kasus baru dari yang terlama dan mencatatnya dalam audit pesanan. Penerimaan yang sudah berumur 48 jam saat migrasi perlu direkonsiliasi manual. Penerimaan tambahan dan dana yang telah dikembalikan tetap perlu dicocokkan dengan settlement kanal asal. Keterlambatan saja tidak berarti ada selisih rupiah. Sesuaikan penugasan kasus di panel. Ambang simulasi ini perlu dikalibrasi dengan jadwal merchant sebelum rilis.
 
 Impor hanya membandingkan data. Pencatatan settlement dan refund tetap melalui prosedur manual. Tidak ada pengambilan laporan eksternal, pemindahan dana atau pengiriman ulang.
@@ -424,8 +425,8 @@ Dalam mode ini, API menolak `payments/simulate`. Katalog simulasi hanya menyedia
 ### Staging dengan akun uji
 
 - Gunakan database terpisah, `SUPPLIER=digiflazz`, `DIGIFLAZZ_USERNAME`, `DIGIFLAZZ_KEY`, `DIGIFLAZZ_WEBHOOK_SECRET`, `DOKU_CLIENT_ID` dan `DOKU_SECRET` khusus pengujian. Jangan gunakan NODE_ENV=production. Setel WEB_ORIGIN ke origin HTTPS toko dan SUPPORT_URL ke tautan HTTPS resmi bila tersedia.
-- Adaptor [Checkout Non-SNAP](https://developers.doku.com/accept-payments/doku-checkout/integration-guide/backend-integration) hanya menggunakan sandbox dan QRIS. Pasang URL notifikasi HTTPS API dengan path `/api/v1/webhooks/doku`. Pertahankan path dan body asli sampai NestJS. Periksa [notifikasi QRIS](https://developers.doku.com/get-started-with-doku-api/notification/http-notification-sample-non-snap) dan [cek status](https://developers.doku.com/get-started-with-doku-api/check-status-api/non-snap) pada akun merchant sebelum pilot. Identitas penerimaan sementara menggabungkan merchant, kanal dan approval_code. Pastikan acquirer menjamin keunikan. Jika mata uang absen pada QRIS, adaptor memerlukan sesi IDR yang sudah terverifikasi.
-- [Top-up DigiFlazz](https://developer.digiflazz.com/api/buyer/topup/) mengirim testing=true. Aktifkan [webhook prabayar](https://developer.digiflazz.com/api/buyer/webhook/) dengan secret dan path `/api/v1/webhooks/digiflazz`. Verifikasi IP, SKU, format tujuan dan kode hasil. Fase ini memperlakukan Sukses/00 dan Gagal/02 sebagai hasil final. Hasil ambigu diperiksa dengan referensi yang sama dan diteruskan ke pemeriksaan manual setelah 15 menit. Kode serial disimpan terenkripsi. Invoice memberikan referensi toko dan waktu selesai.
+- Adaptor [Checkout Non-SNAP](https://developers.doku.com/accept-payments/doku-checkout/integration-guide/backend-integration) pada pengujian ini memakai sandbox dan QRIS. Pasang URL notifikasi HTTPS API dengan path `/api/v1/webhooks/doku`. Pertahankan path dan body asli sampai NestJS. Periksa [notifikasi QRIS](https://developers.doku.com/get-started-with-doku-api/notification/http-notification-sample-non-snap) dan [cek status](https://developers.doku.com/get-started-with-doku-api/check-status-api/non-snap) pada akun merchant sebelum pilot. Identitas penerimaan sementara menggabungkan merchant, kanal dan approval_code. Pastikan acquirer menjamin keunikan. Jika mata uang absen pada QRIS, adaptor memerlukan sesi IDR yang sudah terverifikasi.
+- [Top-up DigiFlazz](https://developer.digiflazz.com/api/buyer/topup/) dalam mode uji mengirim testing=true. Aktifkan [webhook prabayar](https://developer.digiflazz.com/api/buyer/webhook/) dengan secret dan path `/api/v1/webhooks/digiflazz`. Verifikasi IP, SKU, format tujuan dan kode hasil. Fase ini memperlakukan Sukses/00 dan Gagal/02 sebagai hasil final. Hasil ambigu diperiksa dengan referensi yang sama dan diteruskan ke pemeriksaan manual setelah 15 menit. Kode serial disimpan terenkripsi. Invoice memberikan referensi toko dan waktu selesai.
 
 ## Tahap D · Operasional dan bantuan
 

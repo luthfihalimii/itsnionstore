@@ -74,7 +74,7 @@ PRIVATE_STAGING=true bun run --cwd apps/web build:worker
 
 Caddy hanya menerima IP penguji. Build ini menonaktifkan SSR sehingga permintaan konten dan katalog berasal dari browser penguji. JavaScript wajib aktif. Build biasa tetap memakai SSR. Setelah deploy privat, periksa dari browser penguji bahwa permintaan content dan products menuju host API staging, menghasilkan 200 dan halaman produk dapat dimuat ulang. Batasi juga akses ke Worker staging. Jangan memasukkan rahasia API ke Worker.
 
-**Produksi masih diblokir.** Template VPS memakai fixture dengan pembayaran lokal. Kode menolak fixture dan integrasi DOKU sandbox dalam NODE_ENV=production. Jangan membuka akses umum, memasang kunci live atau menerima uang. Pengujian webhook eksternal memerlukan rancangan akses terpisah.
+**Staging privat saja.** Untuk persiapan produksi, lihat [panduan pilot](LIVE.md). Template VPS memakai fixture dengan pembayaran lokal. Kode menolak fixture dan integrasi DOKU sandbox dalam NODE_ENV=production. Jangan membuka akses umum, memasang kunci live atau menerima uang. Pengujian webhook eksternal memerlukan rancangan akses terpisah.
 
 ## Cadangan dan pemulihan
 

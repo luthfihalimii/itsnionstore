@@ -464,6 +464,17 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         200,
         'PATCH',
       )
+      // PR-08: the same statement must be compared again after a fee correction.
+      const event = await db.providerEvent.findUniqueOrThrow({
+        where: { id: r.eventId },
+      })
+      const { reveal } = require('../dist/jobs/state')
+      const ref = JSON.parse(reveal(event.body)).emoney_payment.approval_code.trim()
+      const path = 'reconciliation/import'
+      const net = { rows: 'doku,net,' + ref + ',' + (r.amount - 500n) }
+      await post(path, { rows: 'digiflazz,net,abc,100' }, 400)
+      assert.equal((await post(path, net)).matched, 1)
+      assert.equal((await post(path, net)).duplicates, 1)
       await fee('610')
       assert.equal(
         (await api('reconciliation')).filter(
@@ -600,6 +611,19 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
       assert(cases.some((c) => !c.invoice && c.local === null))
       assert(
         cases.some((c) => c.invoice === success.invoice && c.provider === '1'),
+      )
+      const net = { rows: 'doku,net,' + ref + ',' + (r.amount - 500n) }
+      const revised = await post(path, net)
+      assert.equal(revised.discrepancies, 1)
+      assert.equal((await post(path, net)).duplicates, 1)
+      const review = (await api('reconciliation')).find(
+        (c) => c.importId === revised.importId,
+      )
+      assert.equal(review.channel, 'doku/net')
+      assert.equal(review.difference, '110')
+      assert.equal(review.blocks, false)
+      assert.equal(
+        (await post(path, { rows: 'mayar,net,' + ref + ',1' })).discrepancies, 1,
       )
       assert.equal(await db.settlement.count({ where: { receiptId: r.id } }), 3)
     },
