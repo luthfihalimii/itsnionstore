@@ -1,3 +1,4 @@
+import { liveProviders } from '../../provider-mode'
 import type { Order } from '@prisma/client'
 import { isUUID } from 'class-validator'
 import { db, setting } from '../../db'
@@ -9,7 +10,7 @@ export function configureMayar() {
   if (!['', 'true', 'false'].includes(process.env.MAYAR_ENABLED ?? ''))
     throw Error('MAYAR_ENABLED')
   if (process.env.MAYAR_ENABLED !== 'true') return
-  sandbox()
+  mayarLive()
   if (
     !isUUID(setting('MAYAR_MERCHANT_ID')) ||
     !setting('MAYAR_API_KEY').trim() ||
@@ -17,17 +18,20 @@ export function configureMayar() {
   )
     throw Error('Konfigurasi Mayar')
   const host = setting('MAYAR_CHECKOUT_HOST')
+  if (liveProviders() && !host.endsWith('.myr.id'))
+    throw Error('MAYAR_CHECKOUT_HOST')
   if (!/^[a-z0-9-]+\.(myr\.id|myr\.io|mayar\.io)$/.test(host))
     throw Error('MAYAR_CHECKOUT_HOST')
 }
-function sandbox() {
+function mayarLive() {
+  const live = liveProviders()
   if (
     localPayments() ||
     process.env.MAYAR_ENABLED !== 'true' ||
-    process.env.MAYAR_SANDBOX !== 'true' ||
-    process.env.NODE_ENV === 'production'
+    (!live && process.env.MAYAR_SANDBOX !== 'true')
   )
-    throw Error('Sandbox Mayar tidak aktif')
+    throw Error('Kanal Mayar tidak aktif')
+  return live
 }
 // The global exception filter logs only the name. Keep provider data out of it.
 function rejected(reason: string) {
@@ -37,9 +41,8 @@ async function request(
   route: 'payments' | 'transactions',
   input: string | object,
 ) {
-  sandbox()
-  // Mayar V2 sandbox is api.mayar.io. Production uses api.mayar.id.
-  const url = new URL('https://api.mayar.io/hl/v2/payments/create')
+  const origin = mayarLive() ? 'https://api.mayar.id' : 'https://api.mayar.io'
+  const url = new URL('/hl/v2/payments/create', origin)
   if (typeof input === 'string') {
     if (!isUUID(input)) throw rejected('Referensi Mayar')
     url.pathname = '/hl/v2/' + route + '/' + encodeURIComponent(input)
@@ -63,7 +66,7 @@ async function request(
 }
 export function safeUrl(value: string, invoice: string) {
   if (localPayments()) return doku.safeUrl(value, invoice)
-  sandbox()
+  mayarLive()
   const url = new URL(value)
   if (
     url.origin !== 'https://' + setting('MAYAR_CHECKOUT_HOST') ||

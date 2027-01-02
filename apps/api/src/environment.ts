@@ -1,3 +1,4 @@
+import { liveProviders } from './provider-mode'
 import { configureMayar } from './modules/payments/mayar'
 import { client, configure } from './modules/payments/doku'
 import { hash, key } from './modules/auth/security'
@@ -11,12 +12,10 @@ import { minutes } from './modules/customers/session'
 export function validateEnvironment() {
   const mode = process.env.APP_ENV ?? 'development'
   const node = process.env.NODE_ENV ?? 'development'
-  if (mode === 'production' || node === 'production')
-    throw Error(
-      'Produksi diblokir sampai pembayaran dan supplier live tersedia.',
-    )
-  if (!['development', 'staging'].includes(mode)) throw Error('APP_ENV')
-  if (!['development', 'test'].includes(node)) throw Error('NODE_ENV')
+  const live = liveProviders()
+  if (!live && !['development', 'staging'].includes(mode))
+    throw Error('APP_ENV')
+  if (!live && !['development', 'test'].includes(node)) throw Error('NODE_ENV')
   const port = process.env.PORT ?? '3001'
   if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535)
     throw Error('PORT')
@@ -41,13 +40,45 @@ export function validateEnvironment() {
   checkOrderSettings()
   configure()
   configureMayar()
-  let source = 'fixture'
-  if (!fixture()) {
-    source = 'digiflazz:' + setting('DIGIFLAZZ_USERNAME')
-    setting('DIGIFLAZZ_KEY')
-  } else if (!localPayments()) source = 'fixture:doku:' + hash(client())
-  if (process.env.MAYAR_ENABLED === 'true')
-    source += ':mayar:' + hash(client() + ':' + setting('MAYAR_MERCHANT_ID'))
+  let source: string
+  if (live) {
+    if (
+      url.protocol !== 'https:' ||
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    )
+      throw Error('WEB_ORIGIN produksi wajib HTTPS nonlokal')
+    if (!proxy || !setting('TURNSTILE_SECRET_KEY').trim())
+      throw Error('Proxy dan Turnstile wajib untuk produksi')
+    for (const name of [
+      'DIGIFLAZZ_USERNAME',
+      'DIGIFLAZZ_KEY',
+      'DIGIFLAZZ_WEBHOOK_SECRET',
+    ])
+      if (!setting(name).trim()) throw Error(name)
+    if (!process.env.DELIVERY_PAUSED) throw Error('DELIVERY_PAUSED')
+    if (process.env.CHECKOUT_PAUSED === 'false' && !amount('UNPAID_CAP_RP'))
+      throw Error('UNPAID_CAP_RP wajib positif untuk checkout live')
+    // Isolate sandbox history and bind merchant identities, not rotating secrets.
+    source =
+      'live:' +
+      hash(
+        JSON.stringify([
+          setting('DIGIFLAZZ_USERNAME'),
+          client(),
+          process.env.MAYAR_ENABLED === 'true'
+            ? setting('MAYAR_MERCHANT_ID')
+            : null,
+        ]),
+      )
+  } else {
+    source = 'fixture'
+    if (!fixture()) {
+      source = 'digiflazz:' + setting('DIGIFLAZZ_USERNAME')
+      setting('DIGIFLAZZ_KEY')
+    } else if (!localPayments()) source = 'fixture:doku:' + hash(client())
+    if (process.env.MAYAR_ENABLED === 'true')
+      source += ':mayar:' + hash(client() + ':' + setting('MAYAR_MERCHANT_ID'))
+  }
   for (const k of [
     'CHANNEL_FEE',
     'MIN_MARGIN',

@@ -1,3 +1,4 @@
+import { liveProviders } from '../../provider-mode'
 import {
   BadRequestException,
   Body,
@@ -61,6 +62,7 @@ export class Gateways {
       stats,
       available: mayarAvailable(),
       local: localPayments(),
+      live: liveProviders(),
     }
   }
   @Post('simulate') simulate(@Body() body: Simulation) {
@@ -68,7 +70,7 @@ export class Gateways {
   }
   @Post() async save(@Body() body: Policy, @Req() req: AdminRequest) {
     if (body.mayarEnabled && !mayarAvailable())
-      throw new BadRequestException('Sandbox Mayar belum dikonfigurasi.')
+      throw new BadRequestException('Mayar belum dikonfigurasi.')
     const { version, ...fields } = body
     return db.$transaction(async (tx) => {
       const result = await tx.gatewayPolicy.updateMany({

@@ -1,3 +1,4 @@
+import { liveProviders } from '../../provider-mode'
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import type { Order } from '@prisma/client'
 import { setting } from '../../db'
@@ -12,8 +13,7 @@ export function configure() {
   if (!['', 'true', 'false'].includes(process.env.DOKU_SANDBOX ?? ''))
     throw Error('DOKU_SANDBOX')
   if (!localPayments()) {
-    if (process.env.NODE_ENV === 'production')
-      throw Error('Integrasi Tahap C hanya untuk sandbox')
+    liveProviders()
     for (const name of ['DOKU_CLIENT_ID', 'DOKU_SECRET'])
       if (!setting(name).trim()) throw Error(name)
   }
@@ -57,7 +57,10 @@ export function signature(
 async function request(path: string, id: string, body?: object) {
   const date = timestamp()
   const payload = body ? JSON.stringify(body) : undefined
-  const res = await fetch('https://api-sandbox.doku.com' + path, {
+  const origin = liveProviders()
+    ? 'https://api.doku.com'
+    : 'https://api-sandbox.doku.com'
+  const res = await fetch(origin + path, {
     method: body ? 'POST' : 'GET',
     body: payload,
     redirect: 'error',
@@ -97,8 +100,13 @@ export function safeUrl(value: string, invoice: string) {
     url.password ||
     !(localPayments()
       ? url.href === setting('WEB_ORIGIN') + '/simulasi/' + invoice
-      : url.origin === 'https://sandbox.doku.com' &&
-        url.pathname.startsWith('/checkout-link-v2/'))
+      : url.origin ===
+          (liveProviders()
+            ? 'https://jokul.doku.com'
+            : 'https://sandbox.doku.com') &&
+        /^\/checkout-link-v2\/[A-Za-z0-9_-]+$/.test(url.pathname) &&
+        !url.search &&
+        !url.hash)
   )
     throw Error('URL Checkout ditolak')
   return url.href
