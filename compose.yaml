@@ -48,6 +48,7 @@ services:
     environment:
       API_DB_PASSWORD: "${API_DB_PASSWORD:?}"
       NODE_ENV: development
+      WORKER_VISITOR_KEY: ${WORKER_VISITOR_KEY:-}
       SUPPLIER: fixture
       DOKU_SANDBOX: "false"
       WEB_ORIGIN: http://localhost:3000

@@ -36,6 +36,7 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run --cwd apps/web build:worker
+      - run: node --test apps/web/test/visitor-worker.test.mjs
       - run: bun run build:web
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:browser

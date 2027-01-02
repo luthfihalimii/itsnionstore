@@ -11,7 +11,7 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
   const code = () => mail.at(-1).content.match(/[a-f0-9]{32}/)[0]
   const login = { email, password }
   const guest = { ...jar }
-  await t.test('SA-02 kuota bersama menahan pengiriman sebelum Mailketing', async () => {
+  await t.test('SA-02 kuota pendaftaran menahan pengiriman sebelum Mailketing', async () => {
     const recipients = Array.from({ length: 30 }, () => randomUUID())
     await db.codeRequest.createMany({
       data: recipients.map(recipient => ({ recipient, sent: new Date() })),
@@ -516,4 +516,26 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       await request(old, 'customer/targets', undefined, 401)
     },
   )
+  await t.test('SA-02 kuota pemulihan penuh tidak memengaruhi respons publik', async () => {
+    const known = 'reset-budget@example.test'
+    const unknown = 'reset-unknown@example.test'
+    await db.customer.create({ data: { email: known } })
+    const recipients = Array.from({ length: 10 }, () => randomUUID())
+    await db.codeRequest.createMany({
+      data: recipients.map(recipient => ({ recipient, sent: new Date(), reset: true })),
+    })
+    const send = (path, email, status = 201) =>
+      call('customer/' + path, status, { email }, undefined, false, jar, '192.0.2.82')
+    const count = mail.length
+    try {
+      assert.deepEqual(await send('forgot', known), await send('forgot', unknown))
+      await send('forgot', known, 429)
+      await send('forgot', unknown, 429)
+      await send('register', 'separate@example.test')
+      assert.equal(mail.length, count + 1)
+      assert.equal(mail.at(-1).recipient, 'separate@example.test')
+    } finally {
+      await db.codeRequest.deleteMany({ where: { recipient: { in: recipients } } })
+    }
+  })
 }

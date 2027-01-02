@@ -41,7 +41,9 @@ class CustomerConfirm {
   @Matches(/^[a-f0-9]{32}$/) code!: string
   @Length(12, 128) @Matches(/\S/) password!: string
 }
-let sending = 0
+let registering = 0
+let pendingResets = 0
+let resetQueue = Promise.resolve()
 async function issue(
   req: Request,
   address: string,
@@ -49,51 +51,75 @@ async function issue(
 ) {
   const email = address.toLowerCase()
   limit('customer-mail:' + req.ip, 10)
-  limit('customer-email:' + hash(email), 3)
+  const recipient = hash(email)
+  limit('customer-email:' + recipient, 3)
   const busy = new HttpException('Tunggu satu menit sebelum mencoba lagi.', 429)
-  if (sending >= 3) throw busy
-  sending++
-  let background = false
+  const reset = purpose === 'reset'
+  if (!reset && registering >= 2) throw busy
+  if (!reset) registering++
   try {
-    const deliver = await db.$transaction(async (tx) => {
+    const sent = await db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(782908)`
       const sent = new Date()
-      const recipient = hash(email)
       await tx.codeRequest.deleteMany({
         where: { sent: { lte: new Date(+sent - 60000) } },
       })
+      if (await tx.codeRequest.findUnique({ where: { recipient } })) throw busy
       if (
-        (await tx.codeRequest.count({ where: { charged: true } })) >= 30 ||
-        (await tx.codeRequest.findUnique({ where: { recipient } }))
+        !reset &&
+        (await tx.codeRequest.count({
+          where: { reset: false, charged: true },
+        })) >= 20
       )
         throw busy
-      const charged =
-        purpose === 'register' ||
-        !!(await tx.customer.findUnique({
-          where: { email },
-          select: { id: true },
-        }))
-      await tx.codeRequest.create({ data: { recipient, sent, charged } })
-      return charged
+      await tx.codeRequest.create({
+        data: { recipient, sent, reset, charged: !reset },
+      })
+      return sent
     })
-    if (deliver) {
-      const delivery = deliverCode(email, purpose)
-      if (purpose === 'register') await delivery
-      else {
-        // Keep the slot until delivery settles without exposing provider latency.
-        background = true
-        void delivery
-          .catch(() => Logger.warn('Pengiriman kode pemulihan gagal.'))
-          .finally(() => {
-            sending--
-          })
-        return { ok: true }
-      }
+    if (!reset) await deliverCode(email, purpose)
+    else if (pendingResets < 10) {
+      // Only admission and cooldown affect the public reset response.
+      pendingResets++
+      resetQueue = resetQueue
+        .then(() => deliverReset(email, sent))
+        .catch(() => Logger.warn('Pengiriman kode pemulihan gagal.'))
+        .finally(() => {
+          pendingResets--
+        })
     }
     return { ok: true }
   } finally {
-    if (!background) sending--
+    if (!reset) registering--
   }
+}
+async function deliverReset(email: string, sent: Date) {
+  if (
+    !(await db.customer.findUnique({ where: { email }, select: { id: true } }))
+  )
+    return
+  const charged = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(782908)`
+    const cutoff = new Date(Date.now() - 60000)
+    if (
+      sent <= cutoff ||
+      (await tx.codeRequest.count({
+        where: { reset: true, charged: true, sent: { gt: cutoff } },
+      })) >= 10
+    )
+      return false
+    // A delayed send must not extend the publicly visible address cooldown.
+    await tx.codeRequest.create({
+      data: {
+        recipient: 'reset:' + random(),
+        sent: new Date(),
+        reset: true,
+        charged: true,
+      },
+    })
+    return true
+  })
+  if (charged) await deliverCode(email, 'reset')
 }
 async function deliverCode(email: string, purpose: 'register' | 'reset') {
   const ttl = minutes('CUSTOMER_CODE_MINUTES')

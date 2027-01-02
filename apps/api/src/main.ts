@@ -44,7 +44,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common'
 import type { Request, Response, NextFunction } from 'express'
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 import { finalize } from 'rxjs'
 import { Auth, Guard, Storefront, limit } from './modules/auth/auth'
@@ -54,6 +54,38 @@ import { Automation } from './modules/catalog/automation'
 import { fixture, localPayments } from './modules/catalog/provider'
 import { Scheduler } from './modules/catalog/sync'
 import { db, amount, setting } from './db'
+
+const usedVisitors = new Set<string>()
+function publicReadIp(req: Request, proxy?: string, secret?: string) {
+  const fallback = req.ip || 'unknown'
+  const header = req.get('x-store-visitor')
+  if (
+    !secret ||
+    !proxy ||
+    !header ||
+    req.socket.remoteAddress?.replace(/^::ffff:/, '') !== proxy
+  )
+    return fallback
+  const match =
+    /^(\d{13})\/([a-f0-9:.]{2,45})\/([a-f0-9-]{36})\/([a-z0-9+/]{43}=)$/i.exec(
+      header,
+    )
+  if (
+    !match ||
+    !isIP(match[2]) ||
+    usedVisitors.has(match[3]) ||
+    Math.abs(Date.now() - Number(match[1])) > 30000
+  )
+    return fallback
+  const mac = createHmac('sha256', secret)
+    .update([match[1], match[2], match[3], req.method].join('/') + req.path)
+    .digest()
+  if (!timingSafeEqual(mac, Buffer.from(match[4], 'base64'))) return fallback
+  const nonce = match[3]
+  usedVisitors.add(nonce)
+  setTimeout(() => usedVisitors.delete(nonce), 60001).unref()
+  return match[2]
+}
 
 @Storefront()
 @Controller('health')
@@ -130,6 +162,9 @@ export async function createApp(jobs = true) {
     throw Error('WEB_ORIGIN harus berupa origin HTTPS atau HTTP lokal.')
   const proxy = process.env.TRUSTED_PROXY_IP?.trim()
   if (proxy && !isIP(proxy)) throw Error('TRUSTED_PROXY_IP')
+  const visitorKey = process.env.WORKER_VISITOR_KEY
+  if (visitorKey && (!proxy || !/^[a-f0-9]{64}$/i.test(visitorKey)))
+    throw Error('WORKER_VISITOR_KEY / TRUSTED_PROXY_IP')
   key()
   checkOrderSettings()
   configure()
@@ -188,7 +223,7 @@ export async function createApp(jobs = true) {
         )
       )
         return next.handle()
-      const ip = req.ip || 'unknown'
+      const ip = publicReadIp(req, proxy, visitorKey)
       const active = publicReads.get(ip) ?? 0
       if (active >= 3 || activeReads >= 4)
         throw new HttpException('Toko sedang sibuk. Coba lagi.', 429)

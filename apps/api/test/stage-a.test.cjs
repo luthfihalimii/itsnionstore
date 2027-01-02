@@ -22,6 +22,7 @@ Object.assign(process.env, {
   DOKU_CLIENT_ID: randomUUID(),
   DOKU_SECRET: randomUUID(),
   TRUSTED_PROXY_IP: '127.0.0.1',
+  WORKER_VISITOR_KEY: randomBytes(32).toString('hex'),
   NICKNAME_GAMES: 'tes-browser:demo:optional',
   GGAPI_KEY: randomUUID(),
   CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
@@ -574,6 +575,31 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
   await require('./analytics.cjs')(t, db, api)
   await require('./automation.cjs')(t, db, api, worker)
   await require('./insights.cjs')(t, db, api, password)
+  await t.test('SA-03 identitas Worker terverifikasi hanya untuk kuota baca', async () => {
+    const { limit } = require('../dist/modules/auth/auth')
+    const { createHmac } = require('node:crypto')
+    const sign = (ip, time = Date.now(), path = 'service-status') => {
+      const data = [time, ip, randomUUID()].join('/')
+      return data + '/' + createHmac('sha256', process.env.WORKER_VISITOR_KEY)
+        .update(data + '/GET/api/v1/' + path).digest('base64')
+    }
+    const read = async (header) => {
+      const response = await fetch(root.replace(/admin\/$/, 'service-status'), {
+        headers: { 'x-forwarded-for': '192.0.2.201', 'x-store-visitor': header },
+      })
+      await response.text()
+      return response.status
+    }
+    for (const ip of ['192.0.2.201', '192.0.2.202'])
+      for (let i = 0; i < 120; i++) limit('public-read:PublicStatus:' + ip, 120)
+    assert.equal(await read(sign('192.0.2.202')), 429)
+    const visitor = sign('2001:db8::1')
+    assert.equal(await read(visitor), 200)
+    assert.equal(await read(visitor), 429)
+    assert.equal(await read(sign('192.0.2.203', Date.now(), 'products')), 429)
+    assert.equal(await read(sign('192.0.2.202').replace('.202/', '.203/')), 429)
+    assert.equal(await read(sign('192.0.2.203', Date.now() - 60000)), 429)
+  })
   await t.test('SA-03 satu IP tidak menghabiskan semua slot baca', async () => {
     const ip = '192.0.2.191'
     const read = (status) => guest.call('products', status, undefined, undefined, false, {}, ip)
