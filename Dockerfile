@@ -11,6 +11,7 @@ COPY apps/api/package.json apps/api/
 COPY packages/shared/ packages/shared/
 RUN bun install --frozen-lockfile --filter @topup/api
 WORKDIR /app/apps/api
+COPY apps/api/prisma7.config.ts ./
 COPY apps/api/prisma/schema.prisma prisma/
 RUN node_modules/.bin/prisma generate
 
@@ -26,6 +27,7 @@ COPY --from=build /app/packages/shared packages/shared/
 WORKDIR /app/apps/api
 COPY --from=deps /app/apps/api/node_modules node_modules/
 COPY --from=build /app/apps/api/dist dist/
+COPY apps/api/prisma7.config.ts ./
 COPY apps/api/prisma/ prisma/
 COPY deploy/entrypoint.sh /usr/local/bin/store-entrypoint.sh
 USER node

@@ -547,7 +547,13 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         discrepancies: 0,
         duplicates: 100,
       })
-      const other = orders.find((o) => o.supplier === 'nusademo')
+      const other = orders.find(
+        (o) =>
+          o.supplier === 'nusademo' &&
+          o.fulfillmentStatus === 'SUCCESS' &&
+          o.delivery?.actualCost === 32000n,
+      )
+      assert.ok(other, 'Pesanan Nusa Demo dengan pengiriman sukses harus ada')
       const wrong = [
         'digiflazz,delivery,' + other.delivery.ref + ',32000',
         'nusademo,delivery,' +

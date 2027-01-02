@@ -15,7 +15,7 @@ Bar mutu inti: **order, pembayaran, dan saldo supplier harus tetap benar dan bis
 | Web | Nuxt (Vue 3 + TypeScript) di `apps/web` |
 | API | NestJS + TypeScript di `apps/api`, prefiks `/api/v1` |
 | Bersama | Paket bersama di `packages/shared` |
-| Database | PostgreSQL + Prisma (`apps/api/prisma`) |
+| Database | PostgreSQL 18 + Prisma 7 (`apps/api/prisma`) |
 | Supplier | DigiFlazz (deposit, webhook prabayar) |
 | Pembayaran | DOKU Checkout Non-SNAP dan Mayar V2 (QRIS, sandbox) |
 | Manajer paket | Bun 1.4.3 (workspaces), Node.js 24 |

@@ -115,7 +115,7 @@ Gunakan skema baru per pasangan akun DOKU dan Mayar, dengan supplier simulasi da
 
 ## Docker untuk simulasi lokal dan staging
 
-Ikuti [panduan Docker](docs/DOCKER.md) untuk menjalankan API dan PostgreSQL 17, migrasi, Caddy HTTPS serta uji pemulihan. Web tetap dijalankan terpisah. Pembayaran produksi masih dinonaktifkan.
+Ikuti [panduan Docker](docs/DOCKER.md) untuk menjalankan API dengan Prisma 7 dan PostgreSQL 18, migrasi dari PostgreSQL 17, Caddy HTTPS serta uji pemulihan. Web tetap dijalankan terpisah. Pembayaran produksi masih dinonaktifkan.
 
 ## Batch 3–5 · Kesehatan toko dan laporan admin
 
@@ -337,7 +337,7 @@ F01–F06 menyediakan login admin dengan TOTP, sinkronisasi DigiFlazz, pemetaan 
 
 ## Menjalankan secara lokal
 
-Gunakan Node.js 24, Bun 1.4.3 dan database PostgreSQL lokal khusus pengembangan.
+Gunakan Node.js 24, Bun 1.4.3 dan database PostgreSQL 18 lokal khusus pengembangan.
 
 Jika API berada di belakang Caddy, isi `TRUSTED_PROXY_IP` dengan satu alamat IP Caddy yang terhubung langsung ke API. Batasi akses ke port internal dan pastikan proxy menimpa header penerusan dengan alamat klien yang diverifikasi. Uji batas laju dari dua klien sebelum rilis. Kosongkan untuk koneksi langsung.
 
@@ -456,7 +456,7 @@ Lihat [bukti pengujian Tahap E](docs/TAHAP-E.md) untuk cakupan simulasi dan bata
 
 ## Verifikasi
 
-- `bun run lint`, `bun run typecheck`, `bun run test` menjalankan ESLint, TypeScript dan pengujian Node.js. Pengujian membutuhkan izin membuat skema sementara pada PostgreSQL lokal, serta pg_dump dan psql yang kompatibel dengan server di PATH. Skema uji dihapus setelah selesai.
+- `bun run lint`, `bun run typecheck`, `bun run test` menjalankan ESLint, TypeScript dan pengujian Node.js. Pengujian membutuhkan izin membuat skema sementara pada PostgreSQL lokal serta `pg_dump` dan `psql` versi 18 di `PATH`. Skema uji dihapus setelah selesai.
 - `bunx playwright install chromium`, `bun run build:web`, lalu `bun run test:browser` menjalankan pengujian yang sama beserta alur browser admin dan pembeli pada port 3107. Gunakan build Node untuk pengujian ini.
 - `bun run --cwd apps/web build:worker` membuat build Cloudflare Workers di lokasi output Nuxt yang sama. Tetapkan NUXT_PUBLIC_API saat build dan runtime agar server Nuxt serta browser dapat membaca konten toko. Perintah ini tidak melakukan deploy.
 
