@@ -1,0 +1,52 @@
+# Standalone, tanpa overlay lokal, fixture, atau migrasi otomatis.
+name: itsnion-production
+services:
+  api:
+    image: localhost/itsnion-api:${API_TAG:?Set reviewed image tag}
+    pull_policy: never
+    user: node
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "on-failure:3"
+    ports: ["127.0.0.1:3001:3001"]
+    environment:
+      NODE_ENV: production
+      APP_ENV: production
+      PORT: 3001
+      DATABASE_URL: ${DATABASE_URL:?Set external PostgreSQL runtime URL}
+      WEB_ORIGIN: ${WEB_ORIGIN:?Set HTTPS frontend origin}
+      TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:?Set direct proxy IP}
+      WORKER_VISITOR_KEY: ${WORKER_VISITOR_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?}
+      MFA_KEY: ${MFA_KEY:?}
+      DESTINATION_KEY: ${DESTINATION_KEY:?}
+      PROVIDER_DATA_KEY: ${PROVIDER_DATA_KEY:?}
+      CHECKOUT_PAUSED: "true"
+      DELIVERY_PAUSED: "true"
+      SESSION_MINUTES: ${SESSION_MINUTES:?}
+      CHALLENGE_MINUTES: ${CHALLENGE_MINUTES:?}
+      CUSTOMER_SESSION_MINUTES: ${CUSTOMER_SESSION_MINUTES:?}
+      CUSTOMER_CODE_MINUTES: ${CUSTOMER_CODE_MINUTES:?}
+      GUEST_MINUTES: ${GUEST_MINUTES:?}
+      RESERVATION_MINUTES: ${RESERVATION_MINUTES:?}
+      OPEN_PER_GUEST: ${OPEN_PER_GUEST:?}
+      OPEN_PER_DESTINATION: ${OPEN_PER_DESTINATION:?}
+      CHANNEL_FEE: ${CHANNEL_FEE:?}
+      MIN_MARGIN: ${MIN_MARGIN:?}
+      BALANCE_BUFFER: ${BALANCE_BUFFER:?}
+      BALANCE_WARNING: ${BALANCE_WARNING:?}
+      MAX_TOTAL: ${MAX_TOTAL:?}
+      UNPAID_CAP_RP: ${UNPAID_CAP_RP:?}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/v1/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

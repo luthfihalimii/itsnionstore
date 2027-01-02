@@ -4,10 +4,17 @@ permissions:
   contents: read
 jobs:
   verify:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { check: verify, major: 18, version: '18.7' }
+          - { check: verify-pg19, major: 19, version: '19.0' }
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18.7-alpine
+        image: postgres:${{ matrix.version }}-alpine
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ['5432:5432']
@@ -23,15 +30,17 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
-      - name: Install PostgreSQL 18 clients
+      - name: Install matching PostgreSQL clients
+        env:
+          PG_MAJOR: ${{ matrix.major }}
         run: |
-          if [ ! -x /usr/lib/postgresql/18/bin/pg_dump ]; then
+          if [ ! -x /usr/lib/postgresql/$PG_MAJOR/bin/pg_dump ]; then
             sudo apt-get update
             sudo apt-get install -y postgresql-common
             sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-            sudo apt-get install -y postgresql-client-18
+            sudo apt-get install -y "postgresql-client-$PG_MAJOR"
           fi
-          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          echo "/usr/lib/postgresql/$PG_MAJOR/bin" >> "$GITHUB_PATH"
       - run: bun run db
       - run: bun run lint
       - run: bun run typecheck
@@ -51,6 +60,7 @@ jobs:
       STAGING_CIDR: 172.29.55.3/32
     steps:
       - uses: actions/checkout@v4
+      - run: sh deploy/test-production.sh
       - name: Start private staging
         run: |
           sh deploy/init-env.sh

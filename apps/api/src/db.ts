@@ -2,6 +2,11 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient, Prisma } from '@prisma/client'
 
 const connectionString = setting('DATABASE_URL')
+if (
+  !URL.canParse(connectionString) ||
+  !/^postgres(?:ql)?:\/\//.test(connectionString)
+)
+  throw Error('DATABASE_URL harus berupa URL PostgreSQL')
 const schema = new URL(connectionString).searchParams.get('schema') || 'public'
 const adapter = new PrismaPg(
   {

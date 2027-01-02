@@ -1,4 +1,6 @@
-# ItsNionStore • Phase 6 Batch 6
+# ItsNionStore • Phase 7 Batch 0
+
+[Konfigurasi lingkungan dan PostgreSQL 19](docs/ENVIRONMENT.md) mencakup PR-01 hingga PR-05. Produksi masih diblokir. Gunakan simulasi lokal atau staging privat.
 
 Terapkan migrasi aditif `202612310001_status_refunds` dengan `bun run db` pada PostgreSQL simulasi terisolasi sebelum menjalankan API baru. Refund otomatis awalnya mati. Refund lama tetap manual.
 
@@ -333,7 +335,7 @@ Gunakan build web pada HTTPS atau localhost. Pilih **Instal ItsNionStore** jika 
 
 Jalankan migrasi `202612270003_customer_accounts` bersama versi web dan API ini. Gunakan database uji terpisah untuk `bun run db`. Pesanan lama tetap milik tamu. Setelah login, buka **Riwayat → Pesanan tamu** dari browser yang berhak, buka satu invoice dan konfirmasikan klaim. Setelah klaim, pemulihan akses dilakukan lewat akun.
 
-- Atur `CUSTOMER_SESSION_MINUTES` dan `CUSTOMER_CODE_MINUTES` di API. Contoh lokal memakai sesi satu hari dan kode 15 menit. Kode hanya berlaku sekali untuk tujuan asalnya. Reset kata sandi mencabut semua sesi pelanggan tersebut.
+- Atur `CUSTOMER_SESSION_MINUTES` dan `CUSTOMER_CODE_MINUTES` di API. Contoh lokal memakai sesi 60 menit dan kode 10 menit. Kode hanya berlaku sekali untuk tujuan asalnya. Reset kata sandi mencabut semua sesi pelanggan tersebut.
 - Untuk pendaftaran dan lupa kata sandi, pasang `MAILKETING_API_TOKEN`, `MAILKETING_FROM_NAME` dan `MAILKETING_FROM_EMAIL` dari domain terverifikasi di server. [Mailketing API v2](https://api.mailketing.co.id/docs/) menerima email melalui `POST /send`. Respons sukses berarti masuk antrean. Mode supplier simulasi tidak menonaktifkan email. Tes otomatis mengganti panggilan eksternal dengan simulasi.
 - Untuk [Google OAuth](https://developers.google.com/identity/openid-connect/openid-connect), isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` di API. Daftarkan URI pengalihan persis `${WEB_ORIGIN}/akun/google`. Sembunyikan parameter callback dari log akses. Akun Gmail baru dapat langsung masuk. Alamat lain atau email yang sudah digunakan harus masuk melalui email dahulu lalu menautkan Google dengan sandi. Identitas Google dikenali dari `sub`.
 - Halaman `/akun` tersedia dari menu Akun. Favorit tamu tetap lokal. Favorit akun tersinkronisasi dan tujuan disimpan atas permintaan di halaman game, pulsa atau paket data. Checkout tamu tetap tersedia jika layanan email dan Google belum dikonfigurasi.
@@ -368,7 +370,7 @@ ADMIN_EMAIL="$ADMIN_EMAIL" ADMIN_PASSWORD="$ADMIN_PASSWORD" bun run --cwd apps/a
 unset ADMIN_EMAIL ADMIN_PASSWORD
 ```
 
-5. Jalankan `bun run dev`. Buka [panel admin](http://localhost:3000/admin) menggunakan nama host localhost untuk kedua aplikasi. API berjalan pada port 3001. [Swagger lokal](http://localhost:3001/docs) tersedia di luar produksi. Gunakan `NUXT_PUBLIC_API` dengan akhiran `/api/v1/admin/` jika alamat API berubah. Samakan `WEB_ORIGIN` dengan origin browser. Gunakan HTTPS di luar localhost.
+5. Jalankan `bun run dev`. Buka [panel admin](http://localhost:3000/admin) menggunakan nama host localhost untuk kedua aplikasi. API berjalan pada port 3001. [Swagger lokal](http://localhost:3001/docs) tersedia dalam mode development. Gunakan `NUXT_PUBLIC_API` dengan akhiran `/api/v1/admin/` jika alamat API berubah. Samakan `WEB_ORIGIN` dengan origin browser. Gunakan HTTPS di luar localhost.
 6. Buka Produk, tunggu sinkronisasi, lalu pilih Susun produk. Tambahkan GAME85 dan GAME170, isi label, petunjuk dan contoh tujuan. Simpan produk, simulasikan markup Rp2.500 untuk GAME85, lalu simpan harga. Aktifkan SKU dari daftar. Matikan kembali dan jalankan Sinkronkan untuk memastikan status manual dipertahankan. Untuk mengedit pemetaan, nonaktifkan SKU produk terkait lebih dulu.
 
 ## Mencoba pembelian tamu
@@ -385,13 +387,13 @@ Nilai berikut hanya contoh pengujian. Semua nominal dalam rupiah. Biaya kanal me
 
 ```dotenv
 SUPPLIER=fixture
-SESSION_MINUTES=30
+SESSION_MINUTES=10
 CHALLENGE_MINUTES=3
 CHANNEL_FEE=500
 MIN_MARGIN=1500
 BALANCE_BUFFER=0
 BALANCE_WARNING=30000
-GUEST_MINUTES=1440
+GUEST_MINUTES=60
 RESERVATION_MINUTES=15
 OPEN_PER_GUEST=3
 OPEN_PER_DESTINATION=2
