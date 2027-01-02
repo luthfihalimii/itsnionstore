@@ -5,39 +5,56 @@ const { get } = useStore()
 const items = reactive(new Map<string, Card>())
 const failed = ref(new Set<string>())
 const retry = ref(0)
-const page = ref(1),
-  busy = ref(false)
+const page = ref(1)
+const pending = ref(new Set<string>())
 const rows = computed(() =>
   favorites.value.slice((page.value - 1) * 12, page.value * 12),
 )
+// Keep both slots across page changes. Aborting a fetch cannot stop its DB read.
+const slots = [Promise.resolve(), Promise.resolve()]
+const requests = new Set<AbortController>()
+onScopeDispose(() => {
+  for (const request of requests) request.abort()
+})
+
+async function readCard(slug: string) {
+  const request = new AbortController()
+  requests.add(request)
+  const deadline = setTimeout(() => request.abort(), 8000)
+  try {
+    return await get<Card>('products/' + slug, undefined, request.signal)
+  } finally {
+    clearTimeout(deadline)
+    requests.delete(request)
+  }
+}
+
 watch(
   [rows, retry],
-  async ([slugs], _, onCleanup) => {
+  ([slugs], _, onCleanup) => {
     if (!slugs.length && page.value > 1) {
       page.value--
       return
     }
-    const controller = new AbortController()
-    const { signal } = controller
-    onCleanup(() => controller.abort())
-    busy.value = true
+    let stale = false
+    onCleanup(() => {
+      stale = true
+    })
     failed.value.clear()
-    const pending = [...new Set(slugs.filter((slug) => !items.has(slug)))]
+    pending.value = new Set(slugs.filter((slug) => !items.has(slug)))
+    const queue = [...pending.value]
     async function load() {
-      while (!signal.aborted && pending.length) {
-        const slug = pending.shift()!
+      while (!stale && queue.length) {
+        const slug = queue.shift()!
         for (let attempt = 0; attempt < 2; attempt++) {
-          if (signal.aborted) return
+          if (stale) return
           try {
-            const card = await get<Card>(
-              'products/' + slug,
-              undefined,
-              AbortSignal.any([signal, AbortSignal.timeout(8000)]),
-            )
-            if (!signal.aborted) items.set(slug, card)
+            const card = await readCard(slug)
+            if (stale) return
+            items.set(slug, card)
             break
           } catch (error) {
-            if (signal.aborted) return
+            if (stale) return
             const status = (error as { status?: number }).status
             if (status === 429 && attempt === 0) {
               await new Promise((resolve) => setTimeout(resolve, 500))
@@ -47,11 +64,12 @@ watch(
             break
           }
         }
+        pending.value.delete(slug)
       }
     }
-    // Leave one of the three per-IP slots for other storefront reads.
-    await Promise.all([load(), load()])
-    if (!signal.aborted) busy.value = false
+    slots.forEach((slot, index) => {
+      slots[index] = slot.then(load)
+    })
   },
   { immediate: true },
 )
@@ -68,11 +86,11 @@ watch(
     <p class="empty" v-if="!favorites.length">
       Pilih ikon hati pada produk di katalog untuk menyimpannya di sini.
     </p>
-    <USkeleton v-else-if="busy" class="h-44" />
     <div v-else class="tiles">
       <div v-for="slug in rows" :key="slug" class="stack">
+        <USkeleton v-if="pending.has(slug)" class="h-44" />
         <NuxtLink
-          v-if="items.get(slug)?.minimum"
+          v-else-if="items.get(slug)?.minimum"
           class="tile"
           :to="'/produk/' + slug"
         >
@@ -103,7 +121,9 @@ watch(
         >
       </div>
     </div>
-    <UButton v-if="!busy && failed.size" @click="retry++">Coba lagi</UButton>
+    <UButton v-if="!pending.size && failed.size" @click="retry++"
+      >Coba lagi</UButton
+    >
     <div class="pair" v-if="favorites.length > 12">
       <UButton :disabled="page === 1" @click="page--">Sebelumnya</UButton
       >{{ page

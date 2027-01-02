@@ -339,7 +339,7 @@ Jalankan migrasi `202612270003_customer_accounts` bersama versi web dan API ini.
 - Halaman `/akun` tersedia dari menu Akun. Favorit tamu tetap lokal. Favorit akun tersinkronisasi dan tujuan disimpan atas permintaan di halaman game, pulsa atau paket data. Checkout tamu tetap tersedia jika layanan email dan Google belum dikonfigurasi.
 - Saat pelanggan masuk, gunakan `accountId` dari `GET /api/v1/customer` untuk checkout, klaim, favorit, pengelolaan dan pemakaian tujuan tersimpan, preferensi email serta penautan atau pelepasan Google. Server memeriksa sesi pelanggan dan menolak permintaan jika akun sudah berganti. Muat ulang halaman dan periksa akun sebelum mencoba lagi.
 
-Halaman **Favorit** memuat hingga dua produk sekaligus. Jika API membatasi permintaan, halaman mencoba sekali lagi. Jika masih gagal, tautan produk tetap tersedia dan **Coba lagi** memuat ulang data yang belum berhasil diambil.
+Halaman **Favorit** memuat hingga dua produk sekaligus, termasuk saat berpindah halaman. Setiap kartu langsung tampil begitu datanya tersedia. Jika API membatasi permintaan, halaman mencoba sekali lagi. Jika masih gagal, tautan produk tetap tersedia dan **Coba lagi** memuat ulang data yang belum berhasil diambil.
 
 [Panduan G.2](docs/TAHAP-G.2.md) menjelaskan riwayat tamu, beli ulang, favorit, promo, kategori, jadwal tayang dan mode pemeliharaan.
 
