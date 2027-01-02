@@ -118,6 +118,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
         process.env.MAILKETING_API_TOKEN,
       )
       mail.push(JSON.parse(options.body))
+      if (mail.hold) await mail.hold
       if (mail.reject || mail.at(-1).recipient === 'reject@example.test')
         return Response.json({ success: false })
       return Response.json({ success: true })
@@ -296,6 +297,7 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     )
     await api('reconciliation/import', { rows: 'doku,fee,TEST,500' }, 401)
     await api('store/campaigns', { code: 'promo-uji' }, 401)
+    await api('audit/1/note', {}, 401)
     await api('auth/mfa', { code: otp.generateSync({ secret }) }, 201)
     assert.equal((await api('me')).email, email)
   })
@@ -627,6 +629,19 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
     await read(200)
     await read(429)
   })
+  await t.test('SA-03 kuota aktif tetap berlaku saat pembersihan banyak IP', (t) => {
+    const { limit } = require('../dist/modules/auth/auth')
+    let now = Date.now()
+    t.mock.method(Date, 'now', () => now)
+    limit('recent', 2)
+    for (let i = 0; i < 1100; i++) limit('old:' + i, 1)
+    now += 30000
+    limit('recent', 2)
+    now += 30000
+    for (let i = 0; i < 1100; i++) limit('old:' + i, 1)
+    limit('recent', 2)
+    assert.throws(() => limit('recent', 2), e => e.status === 429)
+  })
   await t.test('SA-03 batas baca terpisah per IP', async () => {
     const read = (ip, status) =>
       guest.call('service-status', status, undefined, undefined, false, {}, ip)
@@ -657,6 +672,19 @@ test('Tahap A–E dengan PostgreSQL', async (t) => {
         createdAt: expired,
       },
     })
+    const review = await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Guest" WHERE id=${empty.id} FOR UPDATE`
+      const row = await tx.review.create({
+        data: { identity: randomUUID(), orderId: order.id, reason: 'MANUAL', blocks: false, opened: new Date() },
+      })
+      await new Expiry().cleanup()
+      assert.equal(await db.guest.count({ where: { id: empty.id } }), 1)
+      assert.equal(await db.paymentAttempt.count({ where: { attempt } }), 1)
+      return row
+    })
+    await new Expiry().cleanup()
+    assert.equal(await db.paymentAttempt.count({ where: { attempt } }), 1)
+    await db.review.update({ where: { id: review.id }, data: { resolved: new Date() } })
     const code = 'retensi'
     await db.campaign.create({ data: { code } })
     await db.campaignVisit.create({

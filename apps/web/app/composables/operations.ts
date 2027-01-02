@@ -1,4 +1,5 @@
 export const labels: Record<string, string> = {
+  AUDIT_NOTE_READ: 'Catatan audit dibuka',
   REFUND_UNCERTAIN: 'Bukti refund belum cocok. Periksa referensi lama',
   REFUND_MANUAL: 'Tinjau refund secara manual',
   REFUND_SUBMITTED: 'Refund dikirim ke simulasi',

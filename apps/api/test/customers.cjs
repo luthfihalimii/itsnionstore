@@ -538,4 +538,31 @@ module.exports = async function customers(t, db, { call, jar }, mail, api) {
       await db.codeRequest.deleteMany({ where: { recipient: { in: recipients } } })
     }
   })
+  await t.test('SA-02 alamat asing tidak memenuhi antrean saat pengiriman tertahan', async () => {
+    const addresses = ['first-queue@example.test', 'next-queue@example.test']
+    await db.customer.createMany({ data: addresses.map(email => ({ email })) })
+    const requestReset = (email, ip) =>
+      call('customer/forgot', 201, { email }, undefined, false, jar, ip)
+    const changed = 'changed-queue@example.test'
+    await db.customer.create({ data: { email: changed } })
+    const gate = Promise.withResolvers()
+    mail.hold = gate.promise
+    try {
+      const accepted = await requestReset(addresses[0], '192.0.2.84')
+      for (let i = 0; i < 10; i++)
+        assert.deepEqual(await requestReset('none' + i + '@example.test', '192.0.2.85'), accepted)
+      assert.equal(mail.at(-1).recipient, addresses[0])
+      assert.deepEqual(await requestReset(changed, '192.0.2.84'), accepted)
+      await db.customer.update({ where: { email: changed }, data: { email: 'renamed-queue@example.test' } })
+      assert.deepEqual(await requestReset(addresses[1], '192.0.2.84'), accepted)
+    } finally {
+      delete mail.hold
+      gate.resolve()
+    }
+    const where = { email: { in: addresses }, purpose: 'reset' }
+    for (let i = 0; i < 100 && await db.customerCode.count({ where }) < 2; i++)
+      await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(await db.customerCode.count({ where }), 2)
+    assert.deepEqual(mail.slice(-2).map(m => m.recipient), addresses)
+  })
 }

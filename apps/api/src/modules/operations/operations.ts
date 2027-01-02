@@ -8,6 +8,8 @@ import {
   HttpCode,
   HttpException,
   Param,
+  ParseIntPipe,
+  NotFoundException,
   Patch,
   Post,
   Query,
@@ -374,6 +376,27 @@ export class Operations {
       orderBy: [...auditOrder],
       take: 200,
     })
+  }
+  @Post('audit/:id/note')
+  @HttpCode(200)
+  async auditNote(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AdminRequest,
+  ) {
+    if (id < 1 || id > 2147483647) throw new BadRequestException()
+    const entry = await db.audit.findUnique({ where: { id } })
+    if (!entry) throw new NotFoundException()
+    const changes = entry.changes as Record<string, unknown> | null
+    const encrypted =
+      entry.action === 'RECOVERY_ISSUED'
+        ? changes?.reasonProtected
+        : ['CHECK_SCHEDULED', 'EDITION_RETRY'].includes(entry.action)
+          ? changes?.noteProtected
+          : undefined
+    if (typeof encrypted !== 'string') throw new NotFoundException()
+    const note = reveal(encrypted)
+    await audit(db, req.actor, 'AUDIT_NOTE_READ', entry.target, { auditId: id })
+    return { note }
   }
   @Get('cases') cases(@Query() q: Filters) {
     return this.list(q, false)

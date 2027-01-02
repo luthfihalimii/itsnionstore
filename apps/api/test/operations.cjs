@@ -233,6 +233,17 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
         403,
       )
       const expired = await issue()
+      const entry = await db.audit.findFirstOrThrow({
+        where: { action: 'RECOVERY_ISSUED', target: success.id },
+      })
+      assert(!JSON.stringify(entry.changes).includes(verify.reason))
+      assert.deepEqual(await post('audit/' + entry.id + '/note', {}, 200), { note: verify.reason })
+      const read = await db.audit.findFirstOrThrow({
+        where: { action: 'AUDIT_NOTE_READ', target: success.id },
+      })
+      assert.deepEqual(read.changes, { auditId: entry.id })
+      await post('audit/' + read.id + '/note', {}, 404)
+      await post('audit/2147483648/note', {}, 400)
       await db.order.update({
         where: { id: success.id },
         data: { recoveryExpires: new Date(0) },
@@ -242,6 +253,10 @@ module.exports = async (t, db, api, password, { call, jar, input }) => {
       const { code } = await issue()
       const original = jar['__Host-guest']
       delete jar['__Host-guest']
+      await call('guest-sessions', 201, {})
+      const token = require('../dist/modules/auth/security').hash(jar['__Host-guest'])
+      await db.guest.update({ where: { hash: token }, data: { expires: new Date(0) } })
+      await redeem(code, 400)
       await call('guest-sessions', 201, {})
       const result = await Promise.all([
         redeem(code, [201, 400]),

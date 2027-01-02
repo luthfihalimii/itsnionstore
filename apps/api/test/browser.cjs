@@ -485,6 +485,29 @@ module.exports = async function browserTest(t, root, mail) {
     await link(summary.split(' · ')[0])
     await text('Jejak tindakan')
     await text('STATEMENT_IMPORT')
+    const recovery = await require('../dist/db').db.audit.findFirstOrThrow({
+      where: { action: 'RECOVERY_ISSUED' },
+    })
+    await page.goto(process.env.WEB_ORIGIN + '/admin/audit?target=' + recovery.target)
+    const auditRow = page.locator('article').filter({ hasText: 'RECOVERY_ISSUED' }).first()
+    const reason = auditRow.getByText('Bukti resmi diperiksa')
+    const openNote = auditRow.getByRole('button', { name: 'Buka catatan' })
+    const noteUrl = '**/admin/audit/*/note'
+    const delayed = Promise.withResolvers()
+    await page.route(noteUrl, async (route) => {
+      await delayed.promise
+      await route.fulfill({ json: { note: 'Balasan lama' } })
+    }, { times: 1 })
+    const [firstRequest] = await Promise.all([page.waitForRequest(noteUrl), openNote.click()])
+    await auditRow.getByRole('button', { name: 'Tutup catatan' }).click()
+    await openNote.click()
+    await reason.waitFor()
+    delayed.resolve()
+    await (await firstRequest.response()).finished()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+    assert(await reason.isVisible())
+    await auditRow.getByRole('button', { name: 'Tutup catatan' }).click()
+    await reason.waitFor({ state: 'hidden' })
     await page.route('**/admin/auto-refund', (route) => route.abort())
     await link('Refund')
     await text('Muat ulang batas')

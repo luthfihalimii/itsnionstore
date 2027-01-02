@@ -58,7 +58,7 @@ async function issue(
   if (!reset && registering >= 2) throw busy
   if (!reset) registering++
   try {
-    const sent = await db.$transaction(async (tx) => {
+    const recovery = await db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(782908)`
       const sent = new Date()
       await tx.codeRequest.deleteMany({
@@ -75,14 +75,19 @@ async function issue(
       await tx.codeRequest.create({
         data: { recipient, sent, reset, charged: !reset },
       })
-      return sent
+      if (!reset) return null
+      const account = await tx.customer.findUnique({
+        where: { email },
+        select: { id: true },
+      })
+      return account && { sent, id: account.id }
     })
     if (!reset) await deliverCode(email, purpose)
-    else if (pendingResets < 10) {
+    else if (recovery && pendingResets < 10) {
       // Only admission and cooldown affect the public reset response.
       pendingResets++
       resetQueue = resetQueue
-        .then(() => deliverReset(email, sent))
+        .then(() => deliverReset(email, recovery.id, recovery.sent))
         .catch(() => Logger.warn('Pengiriman kode pemulihan gagal.'))
         .finally(() => {
           pendingResets--
@@ -93,9 +98,13 @@ async function issue(
     if (!reset) registering--
   }
 }
-async function deliverReset(email: string, sent: Date) {
+async function deliverReset(email: string, id: string, sent: Date) {
+  // A queued email must still belong to the same account at dispatch.
   if (
-    !(await db.customer.findUnique({ where: { email }, select: { id: true } }))
+    !(await db.customer.findUnique({
+      where: { id, email },
+      select: { id: true },
+    }))
   )
     return
   const charged = await db.$transaction(async (tx) => {
