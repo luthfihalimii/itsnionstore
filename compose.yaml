@@ -48,6 +48,7 @@ services:
     environment:
       API_DB_PASSWORD: "${API_DB_PASSWORD:?}"
       NODE_ENV: development
+      APP_ENV: development
       WORKER_VISITOR_KEY: ${WORKER_VISITOR_KEY:-}
       SUPPLIER: fixture
       DOKU_SANDBOX: "false"
@@ -71,6 +72,7 @@ services:
       BALANCE_BUFFER: 0
       BALANCE_WARNING: 30000
       CHECKOUT_PAUSED: "false"
+      DELIVERY_PAUSED: "false"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/v1/health').then(r => process.exit(r.ok ? 0 : 1))"]
       interval: 15s

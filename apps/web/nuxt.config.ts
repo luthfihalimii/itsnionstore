@@ -1,3 +1,6 @@
+if (!['true', 'false'].includes(process.env.PRIVATE_STAGING ?? 'false'))
+  throw Error('PRIVATE_STAGING harus true atau false')
+
 const privatePage = {
   ssr: false,
   headers: {

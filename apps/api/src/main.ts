@@ -19,14 +19,12 @@ import { Actions } from './modules/operations/actions'
 import { Reports } from './modules/operations/reports'
 import { Reconciliation } from './modules/operations/reconciliation'
 import { Worker } from './jobs/worker'
-import { configureMayar } from './modules/payments/mayar'
 import { Gateways } from './modules/payments/gateways'
 import { Payments } from './modules/payments/payments'
 import { Webhooks } from './modules/payments/webhooks'
-import { client, configure } from './modules/payments/doku'
 import { Expiry } from './modules/orders/expire'
 import { Shop } from './modules/catalog/shop'
-import { Orders, checkOrderSettings } from './modules/orders/orders'
+import { Orders } from './modules/orders/orders'
 import {
   Controller,
   Get,
@@ -48,12 +46,11 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 import { finalize } from 'rxjs'
 import { Auth, Guard, Storefront, limit } from './modules/auth/auth'
-import { hash, key } from './modules/auth/security'
 import { CatalogController } from './modules/catalog/catalog'
 import { Automation } from './modules/catalog/automation'
-import { fixture, localPayments } from './modules/catalog/provider'
 import { Scheduler } from './modules/catalog/sync'
-import { db, amount, setting } from './db'
+import { db } from './db'
+import { validateEnvironment } from './environment'
 
 const usedVisitors = new Set<string>()
 function publicReadIp(req: Request, proxy?: string, secret?: string) {
@@ -149,42 +146,7 @@ class AdminModule {}
 })
 class App {}
 export async function createApp(jobs = true) {
-  const origin = setting('WEB_ORIGIN')
-  const url = new URL(origin)
-  if (
-    origin !== url.origin ||
-    (url.protocol !== 'https:' &&
-      !(
-        url.protocol === 'http:' &&
-        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      ))
-  )
-    throw Error('WEB_ORIGIN harus berupa origin HTTPS atau HTTP lokal.')
-  const proxy = process.env.TRUSTED_PROXY_IP?.trim()
-  if (proxy && !isIP(proxy)) throw Error('TRUSTED_PROXY_IP')
-  const visitorKey = process.env.WORKER_VISITOR_KEY
-  if (visitorKey && (!proxy || !/^[a-f0-9]{64}$/i.test(visitorKey)))
-    throw Error('WORKER_VISITOR_KEY / TRUSTED_PROXY_IP')
-  key()
-  checkOrderSettings()
-  configure()
-  configureMayar()
-  let source = 'fixture'
-  if (!fixture()) {
-    source = 'digiflazz:' + setting('DIGIFLAZZ_USERNAME')
-    setting('DIGIFLAZZ_KEY')
-  } else if (!localPayments()) source = 'fixture:doku:' + hash(client())
-  if (process.env.MAYAR_ENABLED === 'true')
-    source += ':mayar:' + hash(client() + ':' + setting('MAYAR_MERCHANT_ID'))
-  for (const k of [
-    'CHANNEL_FEE',
-    'MIN_MARGIN',
-    'BALANCE_BUFFER',
-    'BALANCE_WARNING',
-  ])
-    amount(k)
-  for (const k of ['SESSION_MINUTES', 'CHALLENGE_MINUTES'])
-    if (!amount(k) || amount(k) > 525600n) throw Error(k)
+  const { mode, origin, proxy, visitorKey, source } = validateEnvironment()
   const bound = await db.account.updateMany({
     where: { id: 1, OR: [{ source: null }, { source }] },
     data: { source },
@@ -300,7 +262,7 @@ export async function createApp(jobs = true) {
       })
     },
   })
-  if (process.env.NODE_ENV !== 'production') {
+  if (mode === 'development') {
     const spec = SwaggerModule.createDocument(
       app,
       new DocumentBuilder()
