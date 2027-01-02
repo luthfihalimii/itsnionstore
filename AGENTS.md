@@ -15,7 +15,7 @@ Bar mutu inti: **order, pembayaran, dan saldo supplier harus tetap benar dan bis
 | Web | Nuxt (Vue 3 + TypeScript) di `apps/web` |
 | API | NestJS + TypeScript di `apps/api`, prefiks `/api/v1` |
 | Bersama | Paket bersama di `packages/shared` |
-| Database | PostgreSQL 18 + Prisma 7 (`apps/api/prisma`) |
+| Database | PostgreSQL 18 (default) dan 19 + Prisma 7 (`apps/api/prisma`) |
 | Supplier | DigiFlazz (deposit, webhook prabayar) |
 | Pembayaran | DOKU Checkout Non-SNAP dan Mayar V2 (QRIS, sandbox) |
 | Manajer paket | Bun 1.4.3 (workspaces), Node.js 24 |
@@ -98,6 +98,11 @@ Jalankan tes dan lint yang relevan untuk kode yang diubah sebelum menyatakan sel
 - Setiap fitur menyertakan tes jalur sukses dan gagal.
 - Cakupan wajib: total dan margin checkout, pengulangan idempoten, pemutaran ulang webhook, otorisasi admin, reservasi/pelepasan saldo, hasil supplier ambigu, refund.
 - Jangan melemahkan, melewati, atau menghapus tes yang gagal untuk membuat perubahan lulus. Perbaiki penyebabnya atau tanyakan.
+
+## Konfigurasi lingkungan
+
+- Ikuti `docs/ENVIRONMENT.md`. Pertahankan validasi startup di `apps/api/src/environment.ts` sebelum pengikatan database. Perbarui template dan tes saat mengubah variabel.
+- Pisahkan Compose produksi dari overlay lokal dan staging. Pertahankan blokir produksi sampai integrasi live siap dan pemilik menyetujui rilis. Uji migrasi dan pemulihan pada PostgreSQL 18 dan 19 terisolasi.
 
 ## Cara kerja
 
